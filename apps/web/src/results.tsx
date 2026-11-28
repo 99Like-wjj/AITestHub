@@ -125,6 +125,7 @@ export function ResultsPage({
     kind?: 'UI' | 'API';
     lookupRequest?: ReportRecoveryRequest;
     initialStep?: number;
+    initialAction?: number;
     returnTo?: string;
     linked?: boolean;
   } | null>(null);
@@ -271,6 +272,7 @@ export function ResultsPage({
       if (resultId.success) {
         const revision = idSchema.safeParse(query.get('resultRevisionId'));
         const step = Number(query.get('step'));
+        const action = Number(query.get('action'));
         const returnTo = issueReturnLink(query, project.id);
         setSelectedResult({
           id: resultId.data,
@@ -278,6 +280,9 @@ export function ResultsPage({
           ...(revision.success ? { revisionId: revision.data } : {}),
           ...(Number.isInteger(step) && step > 0 && step <= 1000
             ? { initialStep: step }
+            : {}),
+          ...(Number.isInteger(action) && action > 0 && action <= 1000
+            ? { initialAction: action }
             : {}),
           ...(returnTo ? { returnTo } : {}),
         });
@@ -465,6 +470,7 @@ export function ResultsPage({
       {...(visibleResult?.revisionId
         ? { reportBasisRevisionId: visibleResult.revisionId }
         : {})}
+      initialAction={visibleResult?.initialAction}
       {...(visibleResult?.initialStep
         ? { initialStep: visibleResult.initialStep }
         : {})}

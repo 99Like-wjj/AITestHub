@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  evidenceDocumentFileSchema,
+  evidenceDocumentSchema,
+  evidenceDocumentReferences,
+  type EvidenceDocument,
+} from '../../../contracts/src/evidence-document.js';
 import { idSchema } from '../../../contracts/src/base.js';
 import { resultItemSchema } from '../../../contracts/src/domain.js';
 import {
@@ -6,6 +12,7 @@ import {
   problemReviewImageSchema,
   problemReviewRetestSchema,
   reportProblemReviewScopeSchema,
+  reportRetestDraftSchema,
   resultRetestSchema,
   type ReportProblemReviewScope,
 } from '../../../contracts/src/issues.js';
@@ -20,8 +27,10 @@ const reviewRetestFactSchema = problemReviewRetestSchema.omit({
 });
 export const resultRetestFactSchema = resultRetestSchema.omit({
   actorId: true,
+  actorName: true,
   createdAt: true,
   images: true,
+  files: true,
 });
 
 const confirmationFactSchema = z.object({
@@ -101,6 +110,85 @@ export async function linkReviewImages(
   }
 }
 
+export async function projectEvidenceDocumentFiles(
+  tx: SqlExecutor,
+  projectId: string,
+  referenceId: string,
+) {
+  const rows = await tx.query<{
+    id: string;
+    original_name: string;
+    media_type: string;
+    available: boolean;
+  }>(
+    `SELECT f.id,f.original_name,f.media_type,f.status='verified' AND f.deleted_at IS NULL available
+    FROM app.resource_references e JOIN app.file_resources f ON f.id=e.resource_id AND f.project_id=e.project_id
+    WHERE e.project_id=$1 AND e.reference_type='evidence' AND e.reference_id=$2`,
+    [projectId, referenceId],
+  );
+  return rows.rows.map((row) =>
+    evidenceDocumentFileSchema.parse({
+      fileId: row.id,
+      originalName: row.original_name,
+      mediaType: row.media_type,
+      fileAvailable: row.available,
+      downloadPath: `/api/v1/files/${row.id}/content`,
+    }),
+  );
+}
+
+export async function linkEvidenceDocument(
+  tx: SqlExecutor,
+  actor: ActorContext,
+  projectId: string,
+  referenceId: string,
+  record: EvidenceDocument,
+  inherited: readonly string[] = [],
+) {
+  const references = new Map(
+    evidenceDocumentReferences(record.body).map((entry) => [
+      entry.fileId,
+      entry.image,
+    ]),
+  );
+  for (const [fileId, image] of [...references].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const file = (
+      await tx.query<{ id: string; media_type: string }>(
+        `SELECT id,media_type FROM app.file_resources WHERE project_id=$1 AND id=$2
+        AND owner_scope='project' AND (owner_user_id=$3 OR $4) AND run_id IS NULL
+        AND status='verified' AND deleted_at IS NULL FOR SHARE`,
+        [projectId, fileId, actor.userId, inherited.includes(fileId)],
+      )
+    ).rows[0];
+    if (
+      !file ||
+      (image &&
+        !problemReviewImageMediaTypeSchema.safeParse(file.media_type).success)
+    )
+      throw new DomainError(
+        'FILE_NOT_READY',
+        '画板材料须在当前项目完成上传，截图支持 PNG、JPEG 或 WebP。',
+        422,
+      );
+    await tx.query(
+      `INSERT INTO app.resource_references(resource_id,project_id,reference_type,reference_id,created_by)
+      VALUES($1,$2,'evidence',$3,$4)`,
+      [fileId, projectId, referenceId, actor.userId],
+    );
+  }
+}
+
+export async function reviewActorName(tx: SqlExecutor, actorId: string) {
+  return (
+    await tx.query<{ display_name: string }>(
+      'SELECT display_name FROM app.users WHERE id=$1',
+      [actorId],
+    )
+  ).rows[0]?.display_name;
+}
+
 export type ReviewHistoryEvent = {
   id: string;
   action: string;
@@ -118,8 +206,12 @@ export async function projectResultRetest(
   return resultRetestSchema.parse({
     ...fact,
     actorId: event.actor_id,
+    actorName: await reviewActorName(tx, event.actor_id),
     createdAt: event.created_at.toISOString(),
-    images: await reviewImages(tx, projectId, fact.id),
+    images: fact.record ? [] : await reviewImages(tx, projectId, fact.id),
+    ...(fact.record
+      ? { files: await projectEvidenceDocumentFiles(tx, projectId, fact.id) }
+      : {}),
   });
 }
 
@@ -162,6 +254,12 @@ export async function issueConfirmationEvidence(
         .strictObject({
           reportReview: reportProblemReviewScopeSchema,
           retestId: idSchema.optional(),
+          draft: z
+            .strictObject({ id: idSchema, data: reportRetestDraftSchema })
+            .optional(),
+          supplement: z
+            .strictObject({ id: idSchema, record: evidenceDocumentSchema })
+            .optional(),
         })
         .parse(event.payload);
       const retest = fact.retestId
@@ -172,17 +270,55 @@ export async function issueConfirmationEvidence(
             fact.retestId,
           )
         : undefined;
+      const authorName = await reviewActorName(tx, event.actor_id);
+      const human = retest
+        ? {
+            source: 'submitted' as const,
+            record: retest.record,
+            outcome: retest.outcome,
+            observedAt: retest.observedAt,
+            actorName: retest.actorName,
+            files: retest.files,
+          }
+        : fact.draft
+          ? {
+              source: 'draft' as const,
+              record: fact.draft.data.record,
+              outcome: fact.draft.data.outcome,
+              observedAt: fact.draft.data.observedAt,
+              actorName: authorName,
+              files: await projectEvidenceDocumentFiles(
+                tx,
+                projectId,
+                fact.draft.id,
+              ),
+            }
+          : undefined;
       reviews.push({
         eventId: event.id,
         problemId: null,
+        ...(human ? { retest: human } : {}),
+        ...(fact.supplement
+          ? {
+              supplement: {
+                record: fact.supplement.record,
+                authorName: authorName ?? event.actor_id,
+                files: await projectEvidenceDocumentFiles(
+                  tx,
+                  projectId,
+                  fact.supplement.id,
+                ),
+              },
+            }
+          : {}),
         resultId: fact.reportReview.resultId,
         resultRevisionId: fact.reportReview.resultRevisionId,
         note: retest?.reproduction ?? '',
         ...(retest ? { retestNote: retest.note } : {}),
         reportReview: fact.reportReview,
-        actorId: event.actor_id,
-        createdAt: event.created_at.toISOString(),
-        images: retest ? await reviewImages(tx, projectId, retest.id) : [],
+        actorId: retest?.actorId ?? event.actor_id,
+        createdAt: retest?.createdAt ?? event.created_at.toISOString(),
+        images: retest?.images ?? [],
       });
       continue;
     }
@@ -237,8 +373,10 @@ export async function readResultRetestFact(
   retestId: string,
 ) {
   const row = (
-    await tx.query<{ payload: unknown }>(
-      `SELECT payload FROM app.audit_events
+    await tx.query<
+      Pick<ReviewHistoryEvent, 'actor_id' | 'created_at' | 'payload'>
+    >(
+      `SELECT actor_id,created_at,payload FROM app.audit_events
        WHERE project_id=$1 AND object_id=$2 AND action='result.human-retest'
          AND payload->>'id'=$3 AND payload#>>'{reportReview,resultRevisionId}'=$4
          AND payload#>>'{reportReview,reportId}'=$5`,
@@ -251,7 +389,7 @@ export async function readResultRetestFact(
       ],
     )
   ).rows[0];
-  return row ? resultRetestFactSchema.parse(row.payload) : undefined;
+  return row ? projectResultRetest(tx, projectId, row) : undefined;
 }
 
 /** Serialize against result correction and report capture on the same run. */

@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { groupDirectory } from './asset-directory';
 import type { ReactNode } from 'react';
 import { CheckOutlined } from '@ant-design/icons';
 import {
@@ -21,7 +22,6 @@ import type { ReportProblemReviewScope } from '../../../packages/contracts/src/i
 import { EvidenceGallery } from './evidence-gallery';
 import type { EvidenceGalleryItem } from './evidence-gallery';
 import { ReportResultReview } from './report-result-review';
-import type { ReviewPendingFile } from './review-image-attachments';
 import { ResultDetailPanel } from './result-detail';
 import { outcomeLabels, ResultOutcomeTag } from './result-steps';
 import {
@@ -47,6 +47,7 @@ type ReportSelection = {
   id: string;
   revisionId?: string;
   initialStep?: number;
+  initialAction?: number;
   returnTo?: string;
 };
 type SelectedReview = {
@@ -86,10 +87,13 @@ const provenanceLabels = {
 } as const;
 const resultStatus = (item: Item) =>
   item.result?.reportedOutcome ?? 'notReported';
+function frozenDirectory(item: Item) {
+  return 'directory' in item.scopeItem ? item.scopeItem.directory : undefined;
+}
 function scenarioKey(item: Item) {
   const scope = item.scopeItem;
   return 'scenarioId' in scope
-    ? (scope.scenarioId ?? 'independent-api-cases')
+    ? JSON.stringify([scope.requirementVersionId, scope.scenarioId])
     : JSON.stringify([
         scope.requirementId,
         scope.requirementVersionId,
@@ -287,7 +291,6 @@ export function ReportWorkbench({
     id: string;
     number: string;
   }>();
-  const reviewPendingFiles = useRef(new Map<string, ReviewPendingFile[]>());
   const byResult = useMemo(() => {
     const map = new Map<string, Candidate[]>();
     for (const problem of handling?.problems ?? [])
@@ -324,6 +327,9 @@ export function ReportWorkbench({
       (!needle ||
         [
           item.scopeItem.content.title,
+          item.result?.content.resultSummary?.title,
+          frozenDirectory(item)?.module?.title,
+          frozenDirectory(item)?.title,
           item.scopeItem.scenario?.title,
           itemNumber(item),
           caseReference(item),
@@ -346,8 +352,8 @@ export function ReportWorkbench({
     : undefined;
   const focused =
     linked ??
-    pageItems.find((item) => item.scopeItem.runItemId === unreportedItemId) ??
-    pageItems[0];
+    facts.items.find((item) => item.scopeItem.runItemId === unreportedItemId) ??
+    facts.items[0];
   const focusedRevision = linked ? selection?.revisionId : undefined;
   const previousRevision =
     focusedRevision && focused?.result?.revisionId !== focusedRevision;
@@ -392,7 +398,6 @@ export function ReportWorkbench({
     setSelected(new Set());
     setBatch(null);
     setPage(1);
-    clearFocusedResult();
   }
   function clearFocusedResult() {
     setUnreportedItemId(null);
@@ -402,6 +407,7 @@ export function ReportWorkbench({
           'resultId',
           'resultRevisionId',
           'step',
+          'action',
           'returnTo',
           'fromIssueId',
         ])
@@ -420,6 +426,7 @@ export function ReportWorkbench({
         'resultId',
         'resultRevisionId',
         'step',
+        'action',
         'returnTo',
         'fromIssueId',
       ])
@@ -529,6 +536,14 @@ export function ReportWorkbench({
           {...(selection?.initialStep
             ? { initialStep: selection.initialStep }
             : {})}
+          initialAction={selection?.initialAction}
+          onActionSelect={(id) =>
+            setHash((query) => {
+              query.set('resultId', result.id);
+              query.set('action', String(id));
+              query.delete('step');
+            })
+          }
           {...(selection?.returnTo ? { returnTo: selection.returnTo } : {})}
           {...(archived
             ? {
@@ -572,7 +587,20 @@ export function ReportWorkbench({
     const candidates = byResult.get(result.id) ?? [];
     const scope = reportScope(report.id, viewedRevisionId, item)!;
     if (focusedRevision) scope.resultRevisionId = focusedRevision;
-    const step = reviewStep(item, selection?.initialStep);
+    const action =
+      selection?.initialAction ??
+      result.content.resultSummary?.focusActionOrdinal;
+    const mapped = (result.content.observations ?? []).filter(
+      (entry) => action && entry.actionOrdinals?.includes(action),
+    );
+    const matching = new Set(
+      mapped.flatMap((entry) => entry.stepOrdinals ?? []),
+    );
+    const step = action
+      ? matching.size === 1
+        ? reviewStep(item, [...matching][0])
+        : undefined
+      : reviewStep(item, selection?.initialStep);
     if (step) scope.stepOrdinal = step;
     const reason = archived
       ? '历史报告只读，可查看该来源的复测与缺陷。'
@@ -598,8 +626,23 @@ export function ReportWorkbench({
           userId={userId}
           scope={scope}
           item={item}
-          runId={facts.runId}
-          environment={facts.environmentName ?? facts.scope.environmentId}
+          executionLabel={
+            facts.kind === 'UI'
+              ? 'AI 测试记录 · ' + (facts.environmentName ?? '')
+              : '接口执行记录'
+          }
+          aiFiles={facts.evidence
+            .filter((file) =>
+              result.content.evidenceRefs.includes(file.localEvidenceId),
+            )
+            .map((file) => ({
+              fileId: file.fileId,
+              originalName: file.originalName,
+              fileAvailable:
+                file.fileAvailable ?? file.lastKnownFileStatus === 'verified',
+              manifest: file.manifest,
+              source: 'original',
+            }))}
           issues={issues}
           summary={
             <div className="report-review-status">
@@ -620,11 +663,6 @@ export function ReportWorkbench({
             </div>
           }
           readOnlyReason={reason}
-          pendingFiles={reviewPendingFiles.current.get(draftKey)}
-          onPendingFiles={(files) => {
-            if (files.length) reviewPendingFiles.current.set(draftKey, files);
-            else reviewPendingFiles.current.delete(draftKey);
-          }}
           onOpenFile={onPreview}
           onIssueSaved={(issue) => {
             setReceivedIssue(issue);
@@ -909,14 +947,48 @@ export function ReportWorkbench({
               description="没有匹配结果"
             />
           )}
-          {scenePageGroups.map((group) => (
-            <section key={group.id}>
-              <div className="report-scene-label">
-                <span>{group.label}</span>
-                <small>{displayCoverage(group.total)}</small>
-              </div>
-              {group.visible.map(renderRow)}
-            </section>
+          {groupDirectory(scenePageGroups, (group) => {
+            const entry = group.visible[0];
+            const directory = entry && frozenDirectory(entry);
+            return directory && entry
+              ? {
+                  key:
+                    entry.scopeItem.requirementVersionId ??
+                    directory.requirementId,
+                  title: directory.title + ' · v' + directory.versionNo,
+                }
+              : undefined;
+          }).map((requirement) => (
+            <div key={requirement.key} className="report-requirement-group">
+              {requirement.title && (
+                <h3 className="report-directory-requirement">
+                  {requirement.title}
+                </h3>
+              )}
+              {groupDirectory(
+                requirement.rows,
+                (group) =>
+                  group.visible[0] && frozenDirectory(group.visible[0])?.module,
+              ).map((module) => (
+                <div
+                  key={module.key}
+                  className={module.title ? 'report-module-group' : undefined}
+                >
+                  {module.title && (
+                    <h4 className="report-directory-module">{module.title}</h4>
+                  )}
+                  {module.rows.map((group) => (
+                    <section key={group.id}>
+                      <div className="report-scene-label">
+                        <span>{group.label}</span>
+                        <small>{displayCoverage(group.total)}</small>
+                      </div>
+                      {group.visible.map(renderRow)}
+                    </section>
+                  ))}
+                </div>
+              ))}
+            </div>
           ))}
         </section>
         <section className="report-result-pane" aria-label="执行结果">

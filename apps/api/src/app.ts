@@ -450,6 +450,7 @@ export async function createApp(db: Database) {
   );
   const businessRegistry = createBusinessRegistry(db, {
     files: fileService,
+    fileReader,
     plans,
     testConfiguration,
     apiExecution,
@@ -513,7 +514,7 @@ export async function createApp(db: Database) {
         provide: TestConfigurationService,
         useValue: testConfiguration,
       },
-      { provide: AssetService, useValue: new AssetService(db) },
+      { provide: AssetService, useValue: new AssetService(db, fileReader) },
       { provide: BusinessToolRegistry, useValue: businessRegistry },
       { provide: ReviewService, useValue: new ReviewService(db) },
       { provide: PlanService, useValue: plans },
@@ -648,6 +649,7 @@ export async function createApp(db: Database) {
   app.getHttpServer().once('close', () => storage.close());
   mountMcp(app, db, identity, {
     files,
+    fileReader,
     testConfiguration: app.get(TestConfigurationService),
     plans,
     apiExecution,

@@ -140,6 +140,9 @@ export const MCP_TOOL_CATALOG: readonly McpToolDeclaration[] = [
     [
       read('list'),
       read('get'),
+      read('directory'),
+      read('directory-preview','assets.write'),
+      write('save-directory','assets.write'),
       write('create-set', 'assets.write'),
       write('create-scenario', 'assets.write'),
       write('create-case', 'assets.write'),
@@ -180,6 +183,8 @@ export const MCP_TOOL_CATALOG: readonly McpToolDeclaration[] = [
   ]),
   declareTool('ath_reviews', '评审意见和人工批准；AI优化说明不构成批准。', [
     read('opinions'),
+    read('case-review'),
+    write('save-case-suggestion','assets.write'),
     write('add-opinion', 'assets.write'),
     write('remove-opinion', 'reviews.approve'),
     write('optimization-notes', 'assets.write'),

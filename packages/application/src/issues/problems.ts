@@ -244,7 +244,7 @@ export async function ensureFailedProblemInTransaction(
         source.run_id,
         resultId,
         revisionId,
-        item.content.title,
+        content.resultSummary?.title ?? item.content.title,
         content.actualObservations ||
           '此原始结果判断为失败，但未提供观察正文；只登记待确认，不推断正式缺陷。',
         source.kind === 'API' ? 'apiResult' : 'uiResult',

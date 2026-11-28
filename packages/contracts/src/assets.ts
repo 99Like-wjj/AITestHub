@@ -10,6 +10,7 @@ sha256Schema,
 } from './base.js';
 import {
 basisRefSchema,
+assetModuleSchema,
 caseContentSchema,
 scenarioContentSchema,
 reviewStateSchema,
@@ -40,6 +41,7 @@ export const createScenarioInputSchema = z.strictObject({
   commandId: commandIdSchema,
   setId: idSchema,
   content: scenarioContentSchema,
+  moduleId: idSchema.optional(),
   basisRequirementVersionId: idSchema.optional(),
 });
 export const createCaseInputSchema = z.strictObject({
@@ -62,7 +64,7 @@ export const uiSceneFieldsSchema = scenarioContentSchema.omit({
   kind: true,
   requirementVersionId: true,
   setId: true,
-});
+}).extend({ moduleId: idSchema.optional() });
 export const createScopedSceneInputSchema = z.strictObject({
   commandId: commandIdSchema,
   requirementId: idSchema,
@@ -128,6 +130,7 @@ export const assetSchema = z.strictObject({
   kind: kindSchema,
   requirementVersionId: idSchema,
   requirementBasis: requirementAssetBasisSchema.optional(),
+  module: assetModuleSchema.optional(),
   setId: idSchema,
   targetType: assetTargetTypeSchema,
   parentId: idSchema.nullable(),

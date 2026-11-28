@@ -1,3 +1,4 @@
+import { freezeDirectory } from '../assets/directory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ActorContext } from '../../../contracts/src/identity.js';
@@ -333,6 +334,13 @@ export class RetestService {
                       setId: null,
                       scenarioId: snapshot.scenario?.id ?? null,
                       scenario: snapshot.scenario?.content ?? null,
+                      directory: await freezeDirectory(
+                        tx,
+                        projectId,
+                        snapshot.case.requirementVersionId,
+                        'API',
+                        snapshot.scenario?.id ?? null,
+                      ),
                       content: row.content,
                       ordinal: group.scope.items.length,
                       issueIds: [issue.id],
@@ -369,7 +377,15 @@ export class RetestService {
                 group.scope.items.push(
                   scopeItemSchema.omit({ runItemId: true }).parse({
                     caseId: asset.id,
+                    caseRevisionId: approved.approval.caseRevisionId,
                     approvalSnapshotId: approved.approval.id,
+                    directory: await freezeDirectory(
+                      tx,
+                      projectId,
+                      versionId,
+                      'UI',
+                      approved.snapshot.scenario.id,
+                    ),
                     requirementVersionId: versionId,
                     setId: asset.set_id,
                     scenarioId: approved.snapshot.scenario.id,

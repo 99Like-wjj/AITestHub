@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment } from 'react';
+import { groupDirectory } from './asset-directory';
+import {
+  readSuggestionDrafts,
+  writeSuggestionDrafts,
+  type CaseSuggestionDraft,
+} from './ui-case-suggestion-draft';
 import {
   Alert,
   Button,
@@ -188,7 +195,20 @@ export function UiCaseWorkbench({
     rowVersion: number;
   }>();
   const [selectedCases, setSelectedCases] = useState<string[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftNamespace =
+    'aitesthub:ui-case-suggestions:' + userId + ':' + scope.projectId;
+  const [drafts, setDrafts] = useState(() =>
+    readSuggestionDrafts(draftNamespace),
+  );
+  useEffect(
+    () => setDrafts(readSuggestionDrafts(draftNamespace)),
+    [draftNamespace],
+  );
+  const [approvalPrompt, setApprovalPrompt] = useState<{
+    asset: Asset;
+    draft: CaseSuggestionDraft;
+    preview: z.infer<typeof precisePreviewSchema>;
+  }>();
   const [approving, setApproving] = useState(false);
   const approvalInFlight = useRef(false);
   const approvalKey =
@@ -240,6 +260,9 @@ export function UiCaseWorkbench({
   );
   const scenarios = new Map(
     sceneAssets.map((asset) => [asset.id, asset.title]),
+  );
+  const sceneModules = new Map(
+    sceneAssets.map((asset) => [asset.id, asset.module]),
   );
   const needsLinkedRead = Boolean(
     requestedCase &&
@@ -312,9 +335,13 @@ export function UiCaseWorkbench({
   const displayedRows = cases.filter(
     (asset) =>
       (filter === 'all' || caseStage(asset) === filter) &&
-      [asset.title, asset.id, scenarios.get(asset.parentId ?? '') ?? ''].some(
-        (value) =>
-          value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      [
+        asset.title,
+        asset.id,
+        scenarios.get(asset.parentId ?? '') ?? '',
+        asset.module?.title ?? '',
+      ].some((value) =>
+        value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
       ),
   );
   const position = displayedRows.findIndex((asset) => asset.id === activeId);
@@ -322,9 +349,9 @@ export function UiCaseWorkbench({
   if (filter === 'all') {
     for (const scene of sceneAssets) {
       if (
-        scene.title
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase())
+        [scene.title, scene.module?.title ?? ''].some((part) =>
+          part.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+        )
       )
         visibleSceneIds.add(scene.id);
     }
@@ -475,11 +502,25 @@ export function UiCaseWorkbench({
       ? caseReviewRecord?.data
       : undefined;
   const draftKey = (asset: Asset) => asset.id + ':' + asset.revisionId;
+  function updateDraft(
+    key: string,
+    value: CaseSuggestionDraft | undefined,
+    matchingBody?: string,
+  ) {
+    setDrafts((previous) => {
+      if (matchingBody !== undefined && previous[key]?.body !== matchingBody)
+        return previous;
+      const next = { ...previous };
+      if (value) next[key] = value;
+      else delete next[key];
+      writeSuggestionDrafts(draftNamespace, next);
+      return next;
+    });
+  }
   const eligibleForReview = writable
     ? cases.filter(
         (asset) =>
-          statusOf(asset)?.reasons.length === 0 &&
-          !drafts[draftKey(asset)]?.trim(),
+          statusOf(asset)?.reasons.length === 0 && !drafts[draftKey(asset)],
       )
     : [];
   const eligibleIds = new Set(eligibleForReview.map((asset) => asset.id));
@@ -553,6 +594,13 @@ export function UiCaseWorkbench({
     result: ApprovalReceipt,
   ) {
     assertApprovalReceipt(record, result);
+    if (
+      record.discard &&
+      result.results.some(
+        (row) => row.id === record.discard?.id && row.status === 'approved',
+      )
+    )
+      updateDraft(record.discard.key, undefined, record.discard.body);
     forgetApproval(approvalKey);
     setRecovery(undefined);
     setReceipt(result);
@@ -560,7 +608,10 @@ export function UiCaseWorkbench({
     await onChanged();
   }
 
-  async function approveCases(targets: Asset[]) {
+  async function approveCases(
+    targets: Asset[],
+    confirmed?: NonNullable<typeof approvalPrompt>,
+  ) {
     if (
       approvalInFlight.current ||
       !writable ||
@@ -585,23 +636,41 @@ export function UiCaseWorkbench({
         revisionId: asset.revisionId,
         rowVersion: asset.rowVersion,
       }));
-      const preview = await api(
-        `/projects/${scope.projectId}/assets/approval-previews`,
-        {
-          method: 'POST',
-          body: {
-            commandId: crypto.randomUUID(),
-            kind: 'UI',
-            objectIds,
-            baselines: basis,
+      const preview =
+        confirmed?.preview ??
+        (await api(
+          `/projects/${scope.projectId}/assets/approval-previews`,
+          {
+            method: 'POST',
+            body: {
+              commandId: crypto.randomUUID(),
+              kind: 'UI',
+              objectIds,
+              baselines: basis,
+            },
           },
-        },
-        precisePreviewSchema,
-      );
+          precisePreviewSchema,
+        ));
+      const target = targets.length === 1 ? targets[0] : undefined;
+      const draft = target && drafts[draftKey(target)];
+      if (target && draft && !confirmed) {
+        setApprovalPrompt({ asset: target, draft, preview });
+        return;
+      }
+      setApprovalPrompt(undefined);
       const record = {
         commandId: crypto.randomUUID(),
         scopeDigest: preview.scopeDigest,
         objectIds,
+        ...(confirmed
+          ? {
+              discard: {
+                id: confirmed.asset.id,
+                key: draftKey(confirmed.asset),
+                body: confirmed.draft.body,
+              },
+            }
+          : {}),
       };
       rememberApproval(approvalKey, userId, record);
       let result;
@@ -610,7 +679,12 @@ export function UiCaseWorkbench({
           `/projects/${scope.projectId}/assets/approve`,
           {
             method: 'POST',
-            body: { ...record, previewId: preview.previewId },
+            body: {
+              commandId: record.commandId,
+              scopeDigest: record.scopeDigest,
+              objectIds,
+              previewId: preview.previewId,
+            },
           },
           approvalCommitReceiptSchema,
         );
@@ -662,8 +736,12 @@ export function UiCaseWorkbench({
       const node = document.querySelector<HTMLElement>(
         '[data-ui-case-workbench] [aria-current="true"]',
       );
-      const group = node?.closest('details');
-      if (group) group.open = true;
+      for (
+        let group = node?.closest('details');
+        group;
+        group = group.parentElement?.closest('details')
+      )
+        group.open = true;
       node?.scrollIntoView({ block: 'nearest' });
       node?.focus({ preventScroll: true });
     });
@@ -881,84 +959,97 @@ export function UiCaseWorkbench({
                     />
                   </div>
                   <div className="ui-case-pane-scroll ui-case-tree">
-                    {[...visibleSceneIds].map((parentId) => {
-                      const group = displayedRows.filter(
-                        (asset) => asset.parentId === parentId,
-                      );
-                      return (
-                        <details key={parentId ?? 'unknown'} open>
-                          <summary>
-                            <AppIcon name="folder-closed" />
-                            {parentId ? (
-                              <button
-                                type="button"
-                                className="ui-case-directory-scene"
-                                aria-current={parentId === activeScene?.id}
-                                disabled={busy}
-                                onClick={(event) => {
-                                  event.preventDefault();
-                                  onScene(parentId);
-                                }}
-                              >
-                                {scenarios.get(parentId) ?? '用例场景'}
-                              </button>
-                            ) : (
-                              (scenarios.get(parentId ?? '') ?? '用例场景')
-                            )}{' '}
-                            <small>{group.length}</small>
-                          </summary>
-                          {group.map((asset) => (
-                            <div
-                              className="ui-case-directory-entry"
-                              key={asset.id}
-                            >
-                              {eligibleIds.has(asset.id) && (
-                                <Checkbox
-                                  aria-label={'选择' + asset.title}
-                                  checked={selectedSet.has(asset.id)}
-                                  disabled={
-                                    busy || approving || Boolean(recovery)
-                                  }
-                                  onChange={(event) =>
-                                    setSelectedCases((previous) =>
-                                      event.target.checked
-                                        ? [...previous, asset.id]
-                                        : previous.filter(
-                                            (id) => id !== asset.id,
-                                          ),
-                                    )
-                                  }
-                                />
-                              )}
-                              <button
-                                type="button"
-                                className="ui-case-directory-case"
-                                aria-current={asset.id === activeId}
-                                disabled={busy || approving}
-                                onClick={() => select(asset.id)}
-                              >
-                                <strong>{asset.title}</strong>
-                                <span className="ui-case-directory-revision">
-                                  r{asset.revisionNo}
-                                </span>
-                                <span
-                                  className="ui-case-asset-code"
-                                  title={asset.id}
+                    {groupDirectory([...visibleSceneIds], (id) =>
+                      id ? sceneModules.get(id) : undefined,
+                    ).map((module) => (
+                      <Fragment key={module.key}>
+                        {module.title && (
+                          <h3 className="ui-case-directory-module">
+                            {module.title}
+                          </h3>
+                        )}
+                        {module.rows.map((parentId) => {
+                          const group = displayedRows.filter(
+                            (asset) => asset.parentId === parentId,
+                          );
+                          return (
+                            <details key={parentId ?? 'unknown'} open>
+                              <summary>
+                                <AppIcon name="folder-closed" />
+                                {parentId ? (
+                                  <button
+                                    type="button"
+                                    className="ui-case-directory-scene"
+                                    aria-current={parentId === activeScene?.id}
+                                    disabled={busy}
+                                    onClick={(event) => {
+                                      event.preventDefault();
+                                      onScene(parentId);
+                                    }}
+                                  >
+                                    {scenarios.get(parentId) ?? '用例场景'}
+                                  </button>
+                                ) : (
+                                  (scenarios.get(parentId ?? '') ?? '用例场景')
+                                )}{' '}
+                                <small>{group.length}</small>
+                              </summary>
+                              {group.map((asset) => (
+                                <div
+                                  className="ui-case-directory-entry"
+                                  key={asset.id}
                                 >
-                                  {asset.id}
-                                </span>
-                                <UiCaseStageBadge stage={caseStage(asset)} />
-                              </button>
-                            </div>
-                          ))}
-                          {!group.length && (
-                            <p className="caption ui-case-library-no-rows">
-                              该场景暂无用例。
-                            </p>
-                          )}
-                        </details>
-                      );
-                    })}
+                                  {eligibleIds.has(asset.id) && (
+                                    <Checkbox
+                                      aria-label={'选择' + asset.title}
+                                      checked={selectedSet.has(asset.id)}
+                                      disabled={
+                                        busy || approving || Boolean(recovery)
+                                      }
+                                      onChange={(event) =>
+                                        setSelectedCases((previous) =>
+                                          event.target.checked
+                                            ? [...previous, asset.id]
+                                            : previous.filter(
+                                                (id) => id !== asset.id,
+                                              ),
+                                        )
+                                      }
+                                    />
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="ui-case-directory-case"
+                                    aria-current={asset.id === activeId}
+                                    disabled={busy || approving}
+                                    onClick={() => select(asset.id)}
+                                  >
+                                    <strong>{asset.title}</strong>
+                                    <span className="ui-case-directory-revision">
+                                      r{asset.revisionNo}
+                                    </span>
+                                    <span
+                                      className="ui-case-asset-code"
+                                      title={asset.id}
+                                    >
+                                      {asset.id}
+                                    </span>
+                                    <UiCaseStageBadge
+                                      stage={caseStage(asset)}
+                                    />
+                                  </button>
+                                </div>
+                              ))}
+                              {!group.length && (
+                                <p className="caption ui-case-library-no-rows">
+                                  该场景暂无用例。
+                                </p>
+                              )}
+                            </details>
+                          );
+                        })}
+                      </Fragment>
+                    ))}
                     {!visibleSceneIds.size && (
                       <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -1193,13 +1284,19 @@ export function UiCaseWorkbench({
                   </header>
                   <div className="ui-case-pane-scroll ui-case-review-content">
                     {active && (
-                      <div className="ui-case-review-summary">
-                        <UiCaseStageBadge
-                          stage={caseStage(currentAsset ?? active)}
-                        />
-                        <span className="caption">
-                          r{openedRevision?.revisionNo ?? active.revisionNo}
+                      <div className="ui-case-review-current">
+                        <strong>{displayTitle ?? active.title}</strong>
+                        <span className="ui-case-asset-code" title={active.id}>
+                          {active.id}
                         </span>
+                        <div className="ui-case-review-summary">
+                          <UiCaseStageBadge
+                            stage={caseStage(currentAsset ?? active)}
+                          />
+                          <span className="caption">
+                            r{openedRevision?.revisionNo ?? active.revisionNo}
+                          </span>
+                        </div>
                       </div>
                     )}
                     {activeScene ? (
@@ -1220,15 +1317,12 @@ export function UiCaseWorkbench({
                         key={draftKey(currentAsset)}
                         asset={currentAsset}
                         review={displayedReview}
-                        draft={drafts[draftKey(currentAsset)] ?? ''}
+                        draft={drafts[draftKey(currentAsset)]}
                         writable={writable && !recovery}
                         approving={approving}
                         approvalReasons={statusOf(currentAsset)?.reasons}
                         onDraft={(value) =>
-                          setDrafts((previous) => ({
-                            ...previous,
-                            [draftKey(currentAsset)]: value,
-                          }))
+                          updateDraft(draftKey(currentAsset), value)
                         }
                         onBusy={setBusy}
                         onApprove={() => void approveCases([currentAsset])}
@@ -1244,6 +1338,36 @@ export function UiCaseWorkbench({
           )
         )}
       </div>
+      {approvalPrompt && (
+        <Modal
+          open
+          title="确认审批并放弃未保存修改"
+          cancelText="继续编辑"
+          okText="放弃修改并确认审批"
+          onCancel={() => setApprovalPrompt(undefined)}
+          okButtonProps={{
+            disabled: !approvalPrompt.preview.items.every(
+              (item) => item.eligible,
+            ),
+          }}
+          onOk={() => void approveCases([approvalPrompt.asset], approvalPrompt)}
+        >
+          <p>
+            <strong>{approvalPrompt.asset.title}</strong> · r
+            {approvalPrompt.asset.revisionNo}
+          </p>
+          <p className="caption">{approvalPrompt.asset.id}</p>
+          {approvalPrompt.preview.items
+            .flatMap((item) => item.reasons)
+            .map((reason) => (
+              <p key={reason}>{reason}</p>
+            ))}
+          <p>本次未保存的修改</p>
+          <p className="preserve-lines ui-case-approval-draft">
+            {approvalPrompt.draft.body || '清空建议正文'}
+          </p>
+        </Modal>
+      )}
       <Modal
         title="预览 UI 计划执行范围"
         open={scopePlan}

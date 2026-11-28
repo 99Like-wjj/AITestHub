@@ -6,6 +6,13 @@ const recordSchema = z.strictObject({
   commandId: z.uuid(),
   scopeDigest: z.string().regex(/^[a-f0-9]{64}$/),
   objectIds: z.array(z.uuid()).min(1).max(10000),
+  discard: z
+    .strictObject({
+      id: z.uuid(),
+      key: z.string(),
+      body: z.string().max(10000),
+    })
+    .optional(),
 });
 export type ApprovalRecovery = z.infer<typeof recordSchema>;
 type ApprovalReceipt = z.infer<typeof approvalCommitReceiptSchema>;

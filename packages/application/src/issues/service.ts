@@ -28,6 +28,7 @@ import { assertSafeResultContent } from '../results/safety.js';
 import { recordRequirementActivity } from '../requirements/service.js';
 import {
   issueConfirmationEvidence,
+  linkEvidenceDocument,
   lockReportResult,
   readResultRetestFact,
 } from './review-evidence.js';
@@ -281,6 +282,43 @@ export class IssueService {
             reportReview: scope,
           });
         }
+        const draft = input.retestDraft
+          ? { id: randomUUID(), data: input.retestDraft }
+          : undefined;
+        if (draft) {
+          const baselineId = draft.data.baseRetestId;
+          const baseline = baselineId
+            ? await readResultRetestFact(tx, projectId, scope, baselineId)
+            : undefined;
+          if (baselineId && !baseline)
+            throw new DomainError(
+              'NOT_FOUND',
+              '草稿关联的基准不属于当前复测范围。',
+              404,
+            );
+          await linkEvidenceDocument(
+            tx,
+            actor,
+            projectId,
+            draft.id,
+            draft.data.record,
+            [...(baseline?.files ?? []), ...(baseline?.images ?? [])].map(
+              ({ fileId }) => fileId,
+            ),
+          );
+        }
+        const supplement =
+          input.target === 'new' && input.supplement
+            ? { id: randomUUID(), record: input.supplement }
+            : undefined;
+        if (supplement)
+          await linkEvidenceDocument(
+            tx,
+            actor,
+            projectId,
+            supplement.id,
+            supplement.record,
+          );
         const current = await issueRow(tx, projectId, issue.id);
         if (input.target === 'existing')
           await recordRequirementActivity(
@@ -298,6 +336,8 @@ export class IssueService {
           {
             reportReview: scope,
             ...(retest ? { retestId: retest.id } : {}),
+            ...(draft ? { draft } : {}),
+            ...(supplement ? { supplement } : {}),
           },
         );
         return fileReportIssueReceiptSchema.parse({

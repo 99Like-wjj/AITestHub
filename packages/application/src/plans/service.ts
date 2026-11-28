@@ -1,3 +1,4 @@
+import { freezeDirectory } from '../assets/directory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { QueryResultRow } from 'pg';
 import { z } from 'zod';
@@ -460,8 +461,16 @@ export class PlanService {
       items.push({ caseId, approvalSnapshotId: approved.approval.id });
       fixed.push({
         caseId,
+        caseRevisionId: approved.approval.caseRevisionId,
         approvalSnapshotId: approved.approval.id,
         requirementVersionId: current.requirement_version_id,
+        directory: await freezeDirectory(
+          transaction,
+          projectId,
+          current.requirement_version_id,
+          'UI',
+          approved.snapshot.scenario.id,
+        ),
         setId: current.set_id,
         scenarioId: approved.snapshot.scenario.id,
         scenario,
@@ -1367,28 +1376,37 @@ export class PlanService {
           '数据行展开超过 10000 个执行项。',
           422,
         );
-      const items = entries.map(({ source: entry, row: frozen }, ordinal) =>
-        scopeItemSchema.parse({
-          runItemId: randomUUID(),
-          caseId: entry.approved.approval.caseId,
-          caseRevisionId: entry.approved.approval.caseRevisionId,
-          ...(entry.disabledNodeIds.length
-            ? { disabledNodeIds: entry.disabledNodeIds }
-            : {}),
-          approvalSnapshotId: entry.approved.approval.id,
-          requirementVersionId:
-            entry.approved.snapshot.case.requirementVersionId,
-          setId: null,
-          scenarioId: entry.approved.snapshot.scenario?.id ?? null,
-          scenario: entry.approved.snapshot.scenario?.content ?? null,
-          content: frozen.content,
-          ...(frozen.dataRow ? { dataRow: frozen.dataRow } : {}),
-          ...(entry.preparationSources.length
-            ? { preparationSources: entry.preparationSources }
-            : {}),
-          ordinal,
-          issueIds: [],
-        }),
+      const items = await Promise.all(
+        entries.map(async ({ source: entry, row: frozen }, ordinal) =>
+          scopeItemSchema.parse({
+            runItemId: randomUUID(),
+            caseId: entry.approved.approval.caseId,
+            caseRevisionId: entry.approved.approval.caseRevisionId,
+            ...(entry.disabledNodeIds.length
+              ? { disabledNodeIds: entry.disabledNodeIds }
+              : {}),
+            approvalSnapshotId: entry.approved.approval.id,
+            requirementVersionId:
+              entry.approved.snapshot.case.requirementVersionId,
+            setId: null,
+            scenarioId: entry.approved.snapshot.scenario?.id ?? null,
+            scenario: entry.approved.snapshot.scenario?.content ?? null,
+            directory: await freezeDirectory(
+              transaction,
+              request.project_id,
+              entry.approved.snapshot.case.requirementVersionId,
+              'API',
+              entry.approved.snapshot.scenario?.id ?? null,
+            ),
+            content: frozen.content,
+            ...(frozen.dataRow ? { dataRow: frozen.dataRow } : {}),
+            ...(entry.preparationSources.length
+              ? { preparationSources: entry.preparationSources }
+              : {}),
+            ordinal,
+            issueIds: [],
+          }),
+        ),
       );
       const scopeBase = {
         schemaVersion: 'ath.execution-scope.v1',

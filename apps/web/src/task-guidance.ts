@@ -13,6 +13,7 @@ const sections = {
   entry: '入口',
   'business-rules': '业务规则',
   coverage: '覆盖',
+  'ui-case-writing': 'UI 用例写作',
   contracts: '契约',
   review: '评审',
   'platform-adapter': '平台适配',

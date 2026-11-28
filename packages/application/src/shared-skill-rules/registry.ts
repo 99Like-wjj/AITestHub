@@ -37,6 +37,7 @@ const section = z.enum([
   'entry',
   'business-rules',
   'coverage',
+  'ui-case-writing',
   'contracts',
   'review',
   'platform-adapter',

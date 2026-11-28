@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Alert, Button, Empty, Select, Space, Tabs, Tag } from 'antd';
+import { RequirementQuotes } from './requirement-quotes';
 import type { AssetContent } from '../../../packages/contracts/src/assets';
 
 export type UiCaseRevision = {
@@ -87,6 +88,12 @@ export function UiCaseText({ content }: { content: AssetContent }) {
       <div className="ui-case-expected-block">
         <dt>用例整体预期</dt>
         <dd>{value.expected}</dd>
+      </div>
+      <div>
+        <dt>需求原文</dt>
+        <dd>
+          <RequirementQuotes refs={value.basisRefs} />
+        </dd>
       </div>
       {value.basisRefs.length > 0 && (
         <div>
@@ -199,8 +206,12 @@ function RevisionCompare({
     ]),
     [
       '需求依据',
-      before.basisRefs.map((ref) => ref.description).join('\n'),
-      after.basisRefs.map((ref) => ref.description).join('\n'),
+      before.basisRefs
+        .map((ref) => [ref.description, ref.quote].filter(Boolean).join('\n'))
+        .join('\n'),
+      after.basisRefs
+        .map((ref) => [ref.description, ref.quote].filter(Boolean).join('\n'))
+        .join('\n'),
     ],
   ];
   const changes = fields.filter(([, a, b]) => a !== b);

@@ -105,17 +105,22 @@ export async function caseSuggestions(
     created_by: string;
     created_at: Date;
     response: string | null;
+    row_version: number;
+    edited_at: Date;
+    editor_name: string;
   }>(
-    `SELECT o.asset_id,o.id,o.revision_id,r.revision_no,o.body,o.created_by,o.created_at,answer.note response
+    `SELECT o.asset_id,o.id,o.revision_id,r.revision_no,o.body,o.created_by,o.created_at,answer.note response,
+      o.row_version,COALESCE(o.edited_at,o.created_at) edited_at,u.display_name editor_name
     FROM app.review_opinions o JOIN app.test_assets a ON a.id=o.asset_id
     JOIN app.asset_revisions r ON r.id=o.revision_id
+    JOIN app.users u ON u.id=COALESCE(o.edited_by,o.created_by)
     LEFT JOIN LATERAL (
       SELECT n.note FROM app.optimization_notes n WHERE n.asset_id=a.id AND n.opinion_id=o.id
         AND n.target_revision_id=a.current_revision_id AND o.revision_id<>a.current_revision_id
       ORDER BY n.created_at DESC,n.id DESC LIMIT 1
     ) answer ON true
     WHERE o.project_id=$1 AND o.asset_id=ANY($2::uuid[]) AND o.removed_at IS NULL AND o.resolved_approval_id IS NULL
-    ORDER BY o.created_at,o.id`,
+    ORDER BY o.edited_at DESC NULLS LAST,o.created_at DESC,o.id DESC`,
     [projectId, caseIds],
   );
   return rows.map((row) => ({
@@ -128,6 +133,9 @@ export async function caseSuggestions(
       createdBy: row.created_by,
       createdAt: row.created_at.toISOString(),
       response: row.response,
+      rowVersion: row.row_version,
+      editedByName: row.editor_name,
+      editedAt: row.edited_at.toISOString(),
     },
   }));
 }

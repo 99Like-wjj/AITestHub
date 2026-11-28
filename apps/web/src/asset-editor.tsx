@@ -24,8 +24,9 @@ import {
 import type { Asset } from '../../../packages/contracts/src/assets';
 import {
   basisRefSchema,
-  uiCaseContentSchema,
+  authoredUiCaseContentSchema,
 } from '../../../packages/contracts/src/domain';
+import { assetDirectoryContentSchema } from '../../../packages/contracts/src/asset-directory';
 import type { CoverageCheckpoint } from '../../../packages/contracts/src/coverage-checkpoints';
 import { api, isUncertainMutationError, describeError } from './api';
 import { idSchema } from '../../../packages/contracts/src/base';
@@ -50,6 +51,7 @@ export type AssetEditorTarget = {
 type Basis = z.infer<typeof basisRefSchema>;
 interface Fields {
   scenarioId?: string;
+  moduleId?: string;
   title: string;
   objective: string;
   preconditions: string;
@@ -70,7 +72,9 @@ const caseCommon = (values: Fields, basis: Basis[]) => ({
   expected: values.expected,
   basisRefs: basis,
 });
-const caseAuthoredFields = uiCaseContentSchema.omit({ scenarioId: true });
+const caseAuthoredFields = authoredUiCaseContentSchema.omit({
+  scenarioId: true,
+});
 const writeOperation = (target: AssetEditorTarget) =>
   target.asset
     ? 'assets.revise'
@@ -110,6 +114,30 @@ export function AssetEditor({
 }) {
   const [form] = Form.useForm<Fields>();
   const [basis, setBasis] = useState<Basis[]>([]);
+  const [modules, setModules] = useState<
+    z.infer<typeof assetDirectoryContentSchema>['modules']
+  >([]);
+  useEffect(() => {
+    setModules([]);
+    if (target?.targetType !== 'scenario' || target.asset) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      kind: 'UI',
+      requirementVersionId: target.requirementVersionId,
+    });
+    void api(
+      `/projects/${projectId}/assets/directory?${query}`,
+      { signal: controller.signal },
+      assetDirectoryContentSchema,
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setModules(result.modules);
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setError(describeError(failure));
+      });
+    return () => controller.abort();
+  }, [target, projectId]);
   const [adoptCurrentBasis, setAdoptCurrentBasis] = useState(false);
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -230,6 +258,9 @@ export function AssetEditor({
           ? uiSceneFieldsSchema.parse({
               title: values.title,
               objective: values.objective,
+              ...(!target.asset && values.moduleId
+                ? { moduleId: values.moduleId }
+                : {}),
               sharedPreconditions: lines(values.preconditions),
               basisRefs: basis,
             })
@@ -466,6 +497,22 @@ export function AssetEditor({
           onValuesChange={() => setDirty(true)}
           onFinish={(values: Fields) => void save(values)}
         >
+          {target?.targetType === 'scenario' &&
+            !target.asset &&
+            modules.length > 0 && (
+              <Form.Item
+                name="moduleId"
+                label="所属模块"
+                rules={[{ required: true }]}
+              >
+                <Select
+                  options={modules.map((module) => ({
+                    label: module.title,
+                    value: module.id,
+                  }))}
+                />
+              </Form.Item>
+            )}
           {target?.targetType === 'case' && !target.asset && (
             <Form.Item
               name="scenarioId"

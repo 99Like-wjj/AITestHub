@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { groupDirectory } from './asset-directory';
 import { Button, Dropdown, Empty, Input, Select, Skeleton } from 'antd';
 import { EllipsisOutlined, SearchOutlined } from '@ant-design/icons';
 import { z } from 'zod';
@@ -88,7 +89,8 @@ export function UiCaseLibraryPane({
     (scene) =>
       !keyword ||
       (rows.get(scene.id)?.length ?? 0) > 0 ||
-      scene.title.toLocaleLowerCase().includes(keyword),
+      scene.title.toLocaleLowerCase().includes(keyword) ||
+      Boolean(scene.module?.title.toLocaleLowerCase().includes(keyword)),
   );
   const scopeMeta = scope
     ? [
@@ -201,101 +203,114 @@ export function UiCaseLibraryPane({
           ) : !available ? (
             <Empty description="当前需求不在所选范围。" />
           ) : visibleScenarios.length ? (
-            visibleScenarios.map((scene) => {
-              const group = rows.get(scene.id) ?? [];
-              const open = !closed.has(scene.id);
-              const owner = !scope
-                ? requirements.find((item) =>
-                    item.versions.some(
-                      (version) => version.id === scene.requirementVersionId,
-                    ),
-                  )
-                : undefined;
-              return (
-                <section className="ui-case-library-scene" key={scene.id}>
-                  <header>
-                    <button
-                      type="button"
-                      className="ui-case-scene-toggle"
-                      aria-expanded={open}
-                      onClick={() => toggle(scene.id)}
-                    >
-                      {scene.title}
-                    </button>
-                    <span>
-                      {group.length} 条{owner ? ` · ${owner.title}` : ''}
-                    </span>
-                  </header>
-                  {open &&
-                    group.map((asset) => (
-                      <div className="ui-case-library-row" key={asset.id}>
-                        <div className="ui-case-library-row-detail">
-                          <strong>{asset.title}</strong>
-                          <span className="ui-case-asset-code" title={asset.id}>
-                            {asset.id} · r{asset.revisionNo}
-                            {asset.removedAt ? ' · 已移除，历史保留' : ''}
-                          </span>
-                        </div>
-                        <UiCaseStageBadge stage={stageOf(asset)} />
-                        <div className="row">
-                          <Button
-                            size="small"
-                            onClick={() => onOpenCase(asset)}
+            groupDirectory(visibleScenarios, (scene) => scene.module).map(
+              (module) => (
+                <Fragment key={module.key}>
+                  {module.title && (
+                    <h3 className="ui-case-directory-module">{module.title}</h3>
+                  )}
+                  {module.rows.map((scene) => {
+                    const group = rows.get(scene.id) ?? [];
+                    const open = !closed.has(scene.id);
+                    const owner = !scope
+                      ? requirements.find((item) =>
+                          item.versions.some(
+                            (version) =>
+                              version.id === scene.requirementVersionId,
+                          ),
+                        )
+                      : undefined;
+                    return (
+                      <section className="ui-case-library-scene" key={scene.id}>
+                        <header>
+                          <button
+                            type="button"
+                            className="ui-case-scene-toggle"
+                            aria-expanded={open}
+                            onClick={() => toggle(scene.id)}
                           >
-                            {asset.removedAt ? '查看历史' : '打开用例'}{' '}
-                            <span aria-hidden="true">›</span>
-                          </Button>
-                          {canEdit(asset) && (
-                            <Dropdown
-                              trigger={['click']}
-                              menu={{
-                                items: [
-                                  { key: 'edit', label: '编辑用例' },
-                                  ...(canRemove(asset)
-                                    ? [
-                                        {
-                                          key: 'remove',
-                                          label: '删除用例',
-                                          danger: true,
-                                        },
-                                      ]
-                                    : []),
-                                ],
-                                onClick: ({ key }) =>
-                                  key === 'edit'
-                                    ? onEdit(asset)
-                                    : onRemove(asset),
-                              }}
-                            >
+                            {scene.title}
+                          </button>
+                          <span>
+                            {group.length} 条{owner ? ` · ${owner.title}` : ''}
+                          </span>
+                        </header>
+                        {open &&
+                          group.map((asset) => (
+                            <div className="ui-case-library-row" key={asset.id}>
+                              <div className="ui-case-library-row-detail">
+                                <strong>{asset.title}</strong>
+                                <span
+                                  className="ui-case-asset-code"
+                                  title={asset.id}
+                                >
+                                  {asset.id} · r{asset.revisionNo}
+                                  {asset.removedAt ? ' · 已移除，历史保留' : ''}
+                                </span>
+                              </div>
+                              <UiCaseStageBadge stage={stageOf(asset)} />
+                              <div className="row">
+                                <Button
+                                  size="small"
+                                  onClick={() => onOpenCase(asset)}
+                                >
+                                  {asset.removedAt ? '查看历史' : '打开用例'}{' '}
+                                  <span aria-hidden="true">›</span>
+                                </Button>
+                                {canEdit(asset) && (
+                                  <Dropdown
+                                    trigger={['click']}
+                                    menu={{
+                                      items: [
+                                        { key: 'edit', label: '编辑用例' },
+                                        ...(canRemove(asset)
+                                          ? [
+                                              {
+                                                key: 'remove',
+                                                label: '删除用例',
+                                                danger: true,
+                                              },
+                                            ]
+                                          : []),
+                                      ],
+                                      onClick: ({ key }) =>
+                                        key === 'edit'
+                                          ? onEdit(asset)
+                                          : onRemove(asset),
+                                    }}
+                                  >
+                                    <Button
+                                      size="small"
+                                      icon={<EllipsisOutlined />}
+                                      aria-label={`用例操作 · ${asset.title}`}
+                                    />
+                                  </Dropdown>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        {open && group.length === 0 && (
+                          <p className="caption ui-case-library-no-rows">
+                            {search.trim() || review !== 'all'
+                              ? '此场景暂无匹配用例。'
+                              : '该场景暂无用例。'}
+                            {canUseScope && canWrite && !scene.removedAt && (
                               <Button
                                 size="small"
-                                icon={<EllipsisOutlined />}
-                                aria-label={`用例操作 · ${asset.title}`}
-                              />
-                            </Dropdown>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  {open && group.length === 0 && (
-                    <p className="caption ui-case-library-no-rows">
-                      {search.trim() || review !== 'all'
-                        ? '此场景暂无匹配用例。'
-                        : '该场景暂无用例。'}
-                      {canUseScope && canWrite && !scene.removedAt && (
-                        <Button
-                          size="small"
-                          type="link"
-                          onClick={() => onAddToScene(scene)}
-                        >
-                          新增用例
-                        </Button>
-                      )}
-                    </p>
-                  )}
-                </section>
-              );
-            })
+                                type="link"
+                                onClick={() => onAddToScene(scene)}
+                              >
+                                新增用例
+                              </Button>
+                            )}
+                          </p>
+                        )}
+                      </section>
+                    );
+                  })}
+                </Fragment>
+              ),
+            )
           ) : (
             <Empty
               description={

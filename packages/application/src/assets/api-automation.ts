@@ -43,6 +43,13 @@ import {
   requirementOwnerOfVersion,
 } from '../requirements/material-lock.js';
 import { assertSafeModelInput } from '../security/model-input.js';
+import {
+  assetModuleProjection,
+  attachScenarioModule,
+  detachScenarioModule,
+  lockDirectory,
+  readDirectory,
+} from './directory.js';
 
 type ApiProjectTarget = ApiProjectAsset['targetType'];
 type ApiProjectContent = ApiProjectScenarioContent | ApiCaseContent;
@@ -54,6 +61,7 @@ interface ApiProjectAssetRow extends QueryResultRow {
   target_type: ApiProjectTarget;
   parent_id: string | null;
   effective_requirement_id: string | null;
+  directory_module: unknown;
   requirement_basis: unknown;
   revision_id: string;
   revision_no: number;
@@ -66,10 +74,12 @@ const effectiveRequirementVersion = `CASE WHEN a.target_type='scenario' THEN r.r
   ELSE parent.requirement_version_id END`;
 const selectAsset = `SELECT a.id,a.project_id,a.target_type,a.parent_id,a.row_version,a.removed_at,
   r.id revision_id,r.revision_no,r.content,
-  ${effectiveRequirementVersion} effective_requirement_id,${requirementBasisProjection}
+  ${effectiveRequirementVersion} effective_requirement_id,${assetModuleProjection} directory_module,${requirementBasisProjection}
   FROM app.test_assets a
   JOIN app.asset_revisions r ON r.asset_id=a.id AND r.project_id=a.project_id AND r.kind='API'
   LEFT JOIN app.test_assets parent ON parent.id=a.parent_id AND parent.project_id=a.project_id
+  LEFT JOIN app.asset_directories directory ON directory.project_id=a.project_id AND directory.kind='API'
+    AND directory.requirement_version_id=${effectiveRequirementVersion}
   ${requirementBasisJoins('a.project_id', `COALESCE(r.basis_requirement_version_id,${effectiveRequirementVersion})`)}
   WHERE a.project_id=$1 AND a.kind='API' AND a.set_id IS NULL`;
 
@@ -89,6 +99,7 @@ function apiProjectAssetDto(row: ApiProjectAssetRow): ApiProjectAsset {
       ? { requirementBasis: row.requirement_basis }
       : {}),
     title: content.title,
+    ...(row.directory_module ? { module: row.directory_module } : {}),
     revisionId: row.revision_id,
     revisionNo: row.revision_no,
     rowVersion: row.row_version,
@@ -499,7 +510,7 @@ export class ApiAutomationService {
       input.commandId,
       'scenario',
       input.content,
-      { requirementId: input.requirementId },
+      { requirementId: input.requirementId, moduleId: input.moduleId },
     );
   }
 
@@ -524,6 +535,7 @@ export class ApiAutomationService {
     scope: {
       requirementId?: string | undefined;
       basisRequirementVersionId?: string | undefined;
+      moduleId?: string | undefined;
     },
   ) {
     return this.write(
@@ -531,7 +543,7 @@ export class ApiAutomationService {
       projectId,
       `create-${targetType}`,
       commandId,
-      scope.requirementId || scope.basisRequirementVersionId
+      scope.requirementId || scope.basisRequirementVersionId || scope.moduleId
         ? {
             content,
             ...Object.fromEntries(
@@ -575,6 +587,16 @@ export class ApiAutomationService {
         const linkedVersion = authoredScenario
           ? (basis?.lockedVersionId ?? null)
           : null;
+        const directoryScope = linkedVersion
+          ? { kind: 'API' as const, requirementVersionId: linkedVersion }
+          : undefined;
+        if (scope.moduleId && !directoryScope)
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            '独立接口资产没有需求模块。',
+            422,
+          );
+        if (directoryScope) await lockDirectory(tx, projectId, directoryScope);
         const activityVersion =
           linkedVersion ?? parent?.requirementVersionId ?? null;
         if ('scenarioId' in content) {
@@ -609,6 +631,14 @@ export class ApiAutomationService {
             ? { ...authoredScenario, requirementVersionId: linkedVersion }
             : content,
         });
+        if (directoryScope)
+          await attachScenarioModule(
+            tx,
+            projectId,
+            directoryScope,
+            id,
+            scope.moduleId,
+          );
         if (activityVersion)
           await recordBusinessActivity(tx, projectId, activityVersion);
         await audit(tx, actor, 'assets.api-automation.created', id, projectId, {
@@ -661,6 +691,46 @@ export class ApiAutomationService {
         const versionId = keepsLink
           ? submittedVersion
           : (basis?.lockedVersionId ?? null);
+        const scope = versionId
+          ? { kind: 'API' as const, requirementVersionId: versionId }
+          : undefined;
+        if (versionId !== current.requirementVersionId) {
+          if (current.requirementVersionId)
+            await detachScenarioModule(
+              tx,
+              projectId,
+              {
+                kind: 'API',
+                requirementVersionId: current.requirementVersionId,
+              },
+              current.id,
+            );
+          if (scope) {
+            await lockDirectory(tx, projectId, scope);
+            await attachScenarioModule(
+              tx,
+              projectId,
+              scope,
+              current.id,
+              input.moduleId,
+            );
+          }
+        }
+        if (
+          input.moduleId &&
+          (!scope ||
+            (versionId === current.requirementVersionId &&
+              !(await readDirectory(tx, projectId, scope)).assignments.some(
+                (entry) =>
+                  entry.scenarioId === current.id &&
+                  entry.moduleId === input.moduleId,
+              )))
+        )
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            '请使用归组预览来调整当前场景模块。',
+            422,
+          );
         const changed = await storeRevision(
           tx,
           actor,
@@ -743,6 +813,13 @@ export class ApiAutomationService {
             'PRECONDITIONS_MISSING',
             '请先归档场景中的用例。',
             422,
+          );
+        if (current.targetType === 'scenario' && current.requirementVersionId)
+          await detachScenarioModule(
+            tx,
+            projectId,
+            { kind: 'API', requirementVersionId: current.requirementVersionId },
+            current.id,
           );
         await tx.query(
           'UPDATE app.test_assets SET removed_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1',

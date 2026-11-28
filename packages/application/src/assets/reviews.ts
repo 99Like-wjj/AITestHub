@@ -14,6 +14,7 @@ import {
   removeOpinionInputSchema,
 } from '../../../contracts/src/assets.js';
 import {
+  saveCaseSuggestionSchema,
   uiCaseReviewDetailSchema,
   uiCaseReviewStageListSchema,
   uiPendingSuggestionsSchema,
@@ -36,6 +37,7 @@ import {
   lockSet,
   reviewContext,
   type OpinionRow,
+  type AssetRow,
 } from './repository.js';
 
 import {
@@ -261,6 +263,106 @@ export class ReviewService {
       };
     });
   }
+  async saveCaseSuggestion(
+    actor: ActorContext,
+    projectId: string,
+    id: string,
+    raw: unknown,
+  ) {
+    const input = saveCaseSuggestionSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'reviews.save-case-suggestion',
+      input.commandId,
+      { id, ...input },
+      async (tx) => {
+        await requireProject(tx, actor, projectId, 'assets.write');
+      },
+      async (tx) => {
+        const initial = await getAsset(tx, projectId, id);
+        if (initial.kind !== 'UI' || initial.target_type !== 'case')
+          throw new DomainError('NOT_FOUND', '此范围内没有该 UI 用例。', 404);
+        await lockSet(tx, projectId, initial.set_id);
+        return this.writeCaseSuggestion(
+          tx,
+          actor,
+          await getAsset(tx, projectId, id),
+          input,
+        );
+      },
+      projectId,
+    );
+  }
+
+  private async writeCaseSuggestion(
+    tx: SqlExecutor,
+    actor: ActorContext,
+    asset: AssetRow,
+    input: Omit<z.infer<typeof saveCaseSuggestionSchema>, 'commandId'>,
+  ) {
+    const { id, project_id: projectId } = asset;
+    if (asset.current_revision_id !== input.targetRevisionId) stale();
+    await lockCaseReviewRequirements(tx, projectId, [id]);
+    const [row] = await caseReviewRows(tx, projectId, { caseIds: [id] });
+    if (!row || row.archived || row.review_state === 'approved')
+      throw new DomainError(
+        'PRECONDITIONS_MISSING',
+        '当前用例评审已结束或为只读。',
+        422,
+      );
+    const current = (
+      await tx.query<{ id: string; row_version: number; revision_id: string }>(
+        `SELECT id,row_version,revision_id FROM app.review_opinions WHERE asset_id=$1
+       AND removed_at IS NULL AND resolved_approval_id IS NULL
+       ORDER BY edited_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1 FOR UPDATE`,
+        [id],
+      )
+    ).rows[0];
+    if (
+      current?.id !== input.base?.id ||
+      current?.row_version !== input.base?.rowVersion
+    )
+      stale();
+    let opinionId: string;
+    if (current?.revision_id === input.targetRevisionId) {
+      opinionId = current.id;
+      await tx.query(
+        `UPDATE app.review_opinions SET body=$2,edited_by=$3,edited_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1`,
+        [opinionId, input.body, actor.userId],
+      );
+    } else {
+      if (current)
+        await tx.query(
+          `UPDATE app.review_opinions SET removed_at=clock_timestamp(),removed_by=$2,row_version=row_version+1 WHERE id=$1`,
+          [current.id, actor.userId],
+        );
+      opinionId = randomUUID();
+      await tx.query(
+        `INSERT INTO app.review_opinions(id,project_id,kind,set_id,asset_id,revision_id,body,created_by,edited_by,edited_at)
+        VALUES($1,$2,'UI',$3,$4,$5,$6,$7,$7,clock_timestamp())`,
+        [
+          opinionId,
+          projectId,
+          asset.set_id,
+          id,
+          input.targetRevisionId,
+          input.body,
+          actor.userId,
+        ],
+      );
+    }
+    await tx.query(
+      `UPDATE app.test_assets SET review_state='needsOptimization',row_version=row_version+1 WHERE id=$1`,
+      [id],
+    );
+    await recordBusinessActivity(tx, projectId, asset.requirement_version_id);
+    await audit(tx, actor, 'reviews.case-suggestion-saved', id, projectId, {
+      opinionId,
+      revisionId: input.targetRevisionId,
+    });
+    return { opinionId, asset: assetDto(await getAsset(tx, projectId, id)) };
+  }
+
   async addOpinion(
     actor: ActorContext,
     projectId: string,
@@ -280,19 +382,12 @@ export class ReviewService {
         const initial = await getAsset(transaction, projectId, id);
         await lockSet(transaction, projectId, initial.set_id);
         const asset = await getAsset(transaction, projectId, id);
-        if (asset.kind === 'UI' && asset.target_type === 'case') {
-          if (asset.current_revision_id !== input.targetRevisionId) stale();
-          await lockCaseReviewRequirements(transaction, projectId, [id]);
-          const [current] = await caseReviewRows(transaction, projectId, {
-            caseIds: [id],
-          });
-          if (current?.archived)
-            throw new DomainError(
-              'PRECONDITIONS_MISSING',
-              '归档需求仅可查看评审记录。',
-              422,
-            );
-        }
+        if (asset.kind === 'UI' && asset.target_type === 'case')
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            'UI 用例使用共用评审建议。',
+            422,
+          );
         if (
           !(
             await transaction.query(

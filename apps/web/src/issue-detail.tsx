@@ -36,9 +36,11 @@ import type { IssueMember, IssueNavigation } from './issue-context';
 import type { ActionTarget, EditorTarget, HandlingAction } from './issue-forms';
 import type { MergeTarget } from './issue-batch';
 import type { Project } from './types';
-import { outcomeLabels } from './result-detail';
+import { EvidenceGapList, ResultUiSteps, outcomeLabels } from './result-steps';
 import { EvidenceGallery } from './evidence-gallery';
 import type { EvidenceType } from './evidence-gallery';
+
+import { EvidenceCanvasPreview } from './evidence-canvas';
 
 export type IssueSelection = { kind: 'issue' | 'problem'; id: string };
 type IssueResultLink = { resultId: string; revisionId?: string };
@@ -84,28 +86,64 @@ function HumanReviewEvidence({
   describeActor: (id: string) => string;
   onOpen: (id: string, evidenceType?: EvidenceType) => void;
 }) {
-  if (!entries.length) return null;
+  const manual = entries.filter(
+    (entry) =>
+      entry.retest || entry.retestNote || entry.note || entry.images.length,
+  );
   return (
-    <section className="issue-human-review-evidence" aria-label="人工复核证据">
-      <h3>人工复核证据</h3>
-      {entries.map((entry) => (
+    <section className="issue-human-review-evidence" aria-label="人工复测记录">
+      <h3>人工复测记录</h3>
+      {!manual.length && (
+        <p className="caption">尚无随缺陷提供的人工复测资料。</p>
+      )}
+      {manual.map((entry) => (
         <Card
           key={entry.eventId}
           size="small"
-          title={describeActor(entry.actorId)}
+          title={
+            <>
+              {entry.retest?.actorName ?? describeActor(entry.actorId)}{' '}
+              {entry.retest?.source === 'draft' && <Tag>复测草稿</Tag>}
+            </>
+          }
           extra={
             <Typography.Text type="secondary">
-              <BeijingTime value={entry.createdAt} detail />
+              {entry.retest?.outcome && (
+                <span>
+                  {
+                    (
+                      {
+                        reproduced: '已复现',
+                        notReproduced: '未复现',
+                        inconclusive: '证据不足',
+                      } as const
+                    )[entry.retest.outcome]
+                  }{' '}
+                  ·{' '}
+                </span>
+              )}
+              <BeijingTime
+                value={entry.retest?.observedAt ?? entry.createdAt}
+                detail
+              />
             </Typography.Text>
           }
         >
-          {entry.retestNote && (
+          {entry.retest?.record && (
+            <EvidenceCanvasPreview
+              value={{
+                body: entry.retest.record.body,
+                files: entry.retest.files ?? [],
+              }}
+            />
+          )}
+          {!entry.retest?.record && entry.retestNote && (
             <div className="issue-review-evidence-text">
               <label>复测观察</label>
               <p className="preserve-lines">{entry.retestNote}</p>
             </div>
           )}
-          {entry.note && (
+          {!entry.retest?.record && entry.note && (
             <div className="issue-review-evidence-text">
               <label>复核说明</label>
               <p className="preserve-lines">{entry.note}</p>
@@ -238,115 +276,67 @@ function LinkedResultEvidence({
     requested?.content ??
     (detail?.id === id && !link?.revisionId ? detail?.content : undefined);
   const scope = detail?.id === id ? detail?.scopeItem : undefined;
-  const observations = new Map(
-    originalContent?.stepObservations?.map((observation) => [
-      observation.ordinal,
-      observation,
-    ]),
+  const originEvidence = (
+    detail && detail.id === id ? detail.evidence : []
+  ).filter((file) =>
+    originalContent?.evidenceRefs.includes(file.manifest.localEvidenceId),
   );
-  const visibleCase = scope?.kind === 'UI' ? scope : undefined;
-  const gaps = originalContent?.evidenceGaps ?? [];
+  const evidence = items.filter((file) =>
+    originEvidence.some((expected) => expected.id === file.evidenceId),
+  );
   return (
-    <div className="issue-repro-evidence-grid">
-      <Card
-        size="small"
-        title="复现步骤"
-        extra={
-          link && <a href={resultLocation(projectId, link)}>打开关联结果 ↗</a>
-        }
-      >
-        {id && !detail && !loadError && (
-          <Skeleton active paragraph={{ rows: 2 }} />
-        )}
-        {loadError && <Alert type="warning" title={loadError} />}
-        {!id && (
-          <Typography.Text type="secondary">
-            暂无关联用例步骤，详见问题描述。
-          </Typography.Text>
-        )}
-        {requested && (
+    <Card
+      size="small"
+      className="issue-execution-evidence"
+      title={scope?.kind === 'API' ? '接口执行记录' : 'AI 测试记录'}
+      extra={
+        link && <a href={resultLocation(projectId, link)}>打开关联结果 ↗</a>
+      }
+    >
+      {id && !detail && !loadError && (
+        <Skeleton active paragraph={{ rows: 2 }} />
+      )}
+      {loadError && <Alert type="warning" title={loadError} />}
+      {detail && link?.revisionId && !requested && (
+        <Alert type="warning" title="关联采集修订暂不可读取" />
+      )}
+      {originalContent && (
+        <>
+          <strong>
+            {originalContent.resultSummary?.title ?? scope?.title}
+          </strong>
           <div className="row wrap issue-review-snapshot">
-            <Tag>结果 r{requested.revisionNo}</Tag>
-            {visibleCase?.revisionNo && (
-              <Tag>用例 r{visibleCase.revisionNo}</Tag>
-            )}
-            <Tag
-              color={
-                originalContent?.originalOutcome === 'failed'
-                  ? 'red'
-                  : 'default'
-              }
-            >
-              {outcomeLabels[requested.content.originalOutcome]}
-            </Tag>
+            {requested && <Tag>结果 r{requested.revisionNo}</Tag>}
+            {scope?.revisionNo && <Tag>用例 r{scope.revisionNo}</Tag>}
+            <Tag>{outcomeLabels[originalContent.originalOutcome]}</Tag>
           </div>
-        )}
-        {detail && link?.revisionId && !requested && (
-          <Alert type="warning" title="关联采集修订暂不可读取" />
-        )}
-        {visibleCase?.preconditions.length ? (
-          <p className="caption">
-            前置条件　{visibleCase.preconditions.join(' · ')}
-          </p>
-        ) : null}
-        {visibleCase &&
-          (visibleCase.steps.length ? (
-            <ol className="issue-repro-steps">
-              {visibleCase.steps.map((step, index) => {
-                const ordinal = index + 1;
-                const observed = observations.get(ordinal);
-                return (
-                  <li
-                    className={observed?.outcome === 'failed' ? 'failed' : ''}
-                    key={ordinal}
-                  >
-                    <strong>{step.action}</strong>
-                    <div>
-                      <span>预期</span> {step.expected ?? '原步骤未记录预期'}
-                    </div>
-                    <div>
-                      <span>实际</span> {observed?.actual ?? '此步骤无独立观察'}
-                    </div>
-                    {observed?.outcome === 'failed' && link && (
-                      <a href={resultLocation(projectId, link, ordinal)}>
-                        查看第 {ordinal} 步实测
-                      </a>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
+          {scope?.kind === 'UI' ? (
+            <ResultUiSteps
+              content={originalContent}
+              scope={scope}
+              evidence={evidence}
+              onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
+            />
           ) : (
-            <Alert type="info" title="原版本未记录分步" />
-          ))}
-        {originalContent && !observations.size && (
-          <p className="preserve-lines mt">
-            {originalContent.actualObservations}
-          </p>
-        )}
-      </Card>
-      <Card size="small" title="证据预览">
-        <EvidenceGallery
-          items={items}
-          onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
-          emptyText="此缺陷暂没有可查看的证据"
-        />
-        {gaps.map((gap, index) => (
-          <p className="issue-evidence-gap" key={`${gap.label}:${index}`}>
-            <strong>{gap.label}</strong> ·{' '}
-            {
-              {
-                notCaptured: '未采集',
-                pendingUpload: '已采集待上传',
-                uploadFailed: '上传失败',
-              }[gap.state]
-            }
-            <br />
-            {gap.reason}
-          </p>
-        ))}
-      </Card>
-    </div>
+            <>
+              <p className="preserve-lines">
+                {originalContent.actualObservations}
+              </p>
+              <EvidenceGapList gaps={originalContent.evidenceGaps ?? []} />
+            </>
+          )}
+          {evidence.length > 0 && (
+            <details className="issue-source-files">
+              <summary>本次执行证据 · {evidence.length} 项</summary>
+              <EvidenceGallery
+                items={evidence}
+                onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
+              />
+            </details>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -559,13 +549,15 @@ export function IssueDetailPanel({
                 <span className="badge red">负责人权限失效，身份保留</span>
               )}
             </div>
-            {issue.resultLinks.length > 0 && <h3>原始执行证据</h3>}
-            <LinkedResultEvidence
-              projectId={project.id}
-              link={issue.resultLinks[0]}
-              items={issue.evidence}
-              onOpen={onEvidence}
-            />
+            {issue.resultLinks.map((link) => (
+              <LinkedResultEvidence
+                key={link.resultId}
+                projectId={project.id}
+                link={link}
+                items={issue.evidence}
+                onOpen={onEvidence}
+              />
+            ))}
             <HumanReviewEvidence
               projectId={project.id}
               entries={issue.reviewEvidence ?? []}
@@ -574,10 +566,33 @@ export function IssueDetailPanel({
             />
             <div className="divider" />
             <h3>问题描述</h3>
-            <IssueDescription
-              projectId={project.id}
-              text={activeIssue.description}
-            />
+            {issue.reviewEvidence?.some((entry) => entry.supplement) ? (
+              issue.reviewEvidence.map(
+                (entry) =>
+                  entry.supplement && (
+                    <section
+                      key={entry.eventId}
+                      className="issue-review-evidence-text"
+                      aria-label="提单补充说明"
+                    >
+                      <p className="caption">
+                        提单补充说明 · {entry.supplement.authorName}
+                      </p>
+                      <EvidenceCanvasPreview
+                        value={{
+                          body: entry.supplement.record.body,
+                          files: entry.supplement.files,
+                        }}
+                      />
+                    </section>
+                  ),
+              )
+            ) : (
+              <IssueDescription
+                projectId={project.id}
+                text={activeIssue.description}
+              />
+            )}
             <div className="detail-grid mt">
               <div className="detail-block">
                 <label>原始判断</label>

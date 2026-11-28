@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { evidenceDocumentSchema, evidenceDocumentFileSchema } from './evidence-document.js';
 import {
 idSchema,
 commandIdSchema,
@@ -103,12 +104,21 @@ export const resultRetestInputSchema = z.strictObject({
   commandId: commandIdSchema,
   reportReview: reportProblemReviewScopeSchema,
   baseRetestId: idSchema.nullable(),
-  ...resultRetestFields,
+  outcome:resultRetestFields.outcome,
+  observedAt:timestampSchema,
+  record:evidenceDocumentSchema,
+});
+export const reportRetestDraftSchema = z.strictObject({
+  record: evidenceDocumentSchema,
+  outcome: resultRetestFields.outcome.optional(),
+  observedAt: timestampSchema.optional(),
+  baseRetestId: idSchema.optional(),
 });
 const reportIssueFields = {
   commandId: commandIdSchema,
   reportReview: reportProblemReviewScopeSchema,
   retestId: idSchema.optional(),
+  retestDraft: reportRetestDraftSchema.optional(),
 };
 export const fileReportIssueInputSchema = z.discriminatedUnion('target', [
   z.strictObject({
@@ -116,6 +126,7 @@ export const fileReportIssueInputSchema = z.discriminatedUnion('target', [
     target: z.literal('new'),
     title: titleSchema,
     description,
+    supplement: evidenceDocumentSchema.optional(),
     severity: issueSeveritySchema,
     assigneeId: idSchema,
     requirementId: idSchema.optional(),
@@ -127,7 +138,7 @@ export const fileReportIssueInputSchema = z.discriminatedUnion('target', [
     issueId: idSchema,
     issueRowVersion: persistedRowVersionSchema,
   }),
-]);
+]).refine((input)=> !input.retestId || !input.retestDraft,'请明确选择一份随单的人工复测资料。');
 export const recordProblemReviewRetestInputSchema = z.strictObject({
   commandId: commandIdSchema,
   rowVersion: persistedRowVersionSchema,
@@ -387,8 +398,11 @@ export const resultRetestSchema = z.strictObject({
   id: idSchema,
   reportReview: reportProblemReviewScopeSchema,
   ...resultRetestFields,
+  record: evidenceDocumentSchema.optional(),
+  files: z.array(evidenceDocumentFileSchema).optional(),
   images: z.array(problemReviewImageSchema),
   actorId: idSchema,
+  actorName: z.string().optional(),
   createdAt: timestampSchema,
 });
 export const resultRetestListSchema = z.strictObject({
@@ -595,6 +609,15 @@ export const issueDetailSchema = z.strictObject({
     reportReview: reportProblemReviewScopeSchema.optional(),
     note: z.string(),
     retestNote: z.string().optional(),
+    retest: z.strictObject({
+      source: z.enum(['draft','submitted']),
+      record: evidenceDocumentSchema.optional(),
+      files: z.array(evidenceDocumentFileSchema).optional(),
+      outcome: resultRetestFields.outcome.optional(),
+      observedAt: timestampSchema.optional(),
+      actorName: z.string().optional(),
+    }).optional(),
+    supplement: z.strictObject({ record: evidenceDocumentSchema, files: z.array(evidenceDocumentFileSchema), authorName: z.string() }).optional(),
     actorId: idSchema,
     createdAt: timestampSchema,
     images: z.array(problemReviewImageSchema),

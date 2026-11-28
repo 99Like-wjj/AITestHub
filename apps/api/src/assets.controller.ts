@@ -11,6 +11,7 @@ import {
   commandIdSchema,
 } from '../../../packages/contracts/src/base.js';
 import { AssetService } from '../../../packages/application/src/assets/service.js';
+import { AssetDirectoryService } from '../../../packages/application/src/assets/directory.js';
 import { CoverageCheckpointService } from '../../../packages/application/src/assets/coverage-checkpoints.js';
 import { readCaseSupplementOrigin } from '../../../packages/application/src/assets/supplement-origin.js';
 import { ReviewService } from '../../../packages/application/src/assets/reviews.js';
@@ -50,6 +51,13 @@ export class AssetsController {
     );
     if (actor.entrypoint !== 'web')
       throw new DomainError('FORBIDDEN', '个人Key请使用官方MCP。', 403);
+    const directory = new AssetDirectoryService(this.assets.db);
+    if (path === 'directory' && req.method === 'GET')
+      return res.json(await directory.read(actor, projectId, req.query));
+    if (path === 'directory-preview' && req.method === 'POST')
+      return res.json(await directory.preview(actor, projectId, req.body));
+    if (path === 'directory' && req.method === 'POST')
+      return res.json(await directory.commit(actor, projectId, req.body));
     if (path === 'coverage-checkpoints' && req.method === 'GET')
       return res.json(
         await new CoverageCheckpointService(this.assets.db).list(
@@ -200,6 +208,15 @@ export class AssetsController {
       throw new DomainError('VALIDATION_ERROR', '请选择需求或资料快照。', 400);
     }
     const caseReview = /^([^/]+)\/case-review$/.exec(path)?.[1];
+    if (caseReview && req.method === 'POST')
+      return res.json(
+        await this.reviews.saveCaseSuggestion(
+          actor,
+          projectId,
+          idSchema.parse(caseReview),
+          req.body,
+        ),
+      );
     if (caseReview && req.method === 'GET')
       return res.json(
         await this.reviews.caseDetail(

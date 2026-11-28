@@ -9,6 +9,7 @@ export type RuleSection =
   | 'entry'
   | 'business-rules'
   | 'coverage'
+  | 'ui-case-writing'
   | 'contracts'
   | 'review'
   | 'platform-adapter'

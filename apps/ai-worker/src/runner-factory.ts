@@ -225,6 +225,7 @@ export function createConversationRunnerFactory(
       toolCalling: true,
       businessServices: {
         ...options.personalBusiness,
+        fileReader: options.fileReader,
         configuration,
         externalMcp,
         testConfiguration,

@@ -60,6 +60,9 @@ export const basisRefSchema = z.strictObject({
   locator: z.string().max(2000).optional(),
   description: z.string().min(1).max(4000),
   readability: readabilitySchema,
+  quote: z.string().trim().min(1).max(4000).optional(),
+  sourceName: z.string().trim().min(1).max(512).optional(),
+  sourceVersionNo: z.number().int().positive().optional(),
 });
 export const versionReferenceSchema = z.strictObject({
   id: idSchema,
@@ -182,6 +185,16 @@ export const uiCaseContentSchema = z.strictObject({
   expected: safeTextSchema,
   basisRefs: z.array(basisRefSchema).max(100),
 });
+
+export const authoredUiCaseContentSchema = uiCaseContentSchema.required({ steps: true, assertions: true });
+export function uiCaseWritingGaps(content: Pick<UiCaseContent, 'steps' | 'assertions' | 'expected' | 'testPoint'>) {
+  return [
+    ...(!content.testPoint.trim() ? ['请填写要验证的业务测试点。'] : []),
+    ...(!content.steps?.length ? ['请填写可执行的业务参考步骤。'] : []),
+    ...(!content.assertions?.length ? ['请填写有稳定编号且可判定的业务断言。'] : []),
+    ...(!content.expected.trim() ? ['请填写可判定的整体预期。'] : []),
+  ];
+}
 
 export const httpMethodSchema = z.enum([
   'GET',
@@ -546,6 +559,7 @@ export const assetOperationSchema = z.discriminatedUnion('operation', [
     targetType: z.enum(['set', 'scenario', 'case']),
     parentId: idSchema.optional(),
     parentLocalId: localIdSchema.optional(),
+    moduleId: idSchema.optional(),
     content: z.union([
       scenarioContentSchema,
       caseContentSchema,
@@ -593,6 +607,8 @@ export const assetChangeSetSchema = z
       context.addIssue({code:'custom',path:['requirementId'],message:'请选择提交所属的需求。'});
     for (const [index, operation] of changeSet.operations.entries()) {
       if (operation.operation === 'explicitRemove') continue;
+      if (operation.operation === 'create' && operation.moduleId && operation.targetType !== 'scenario')
+        context.addIssue({code:'custom',path:['operations',index,'moduleId'],message:'只有场景可指定模块。'});
       const content = operation.content;
       const isCase = 'scenarioId' in content;
       const isScenario = 'objective' in content;
@@ -723,6 +739,13 @@ export const missingRequirementSchema = z.strictObject({
   objectId: idSchema.optional(),
   message: z.string().min(1).max(2000),
 });
+export const assetModuleSchema = z.strictObject({ id: idSchema, title: titleSchema });
+export const frozenDirectorySchema = z.strictObject({
+  requirementId: idSchema,
+  title: titleSchema,
+  versionNo: z.number().int().positive(),
+  module: assetModuleSchema.optional(),
+});
 export const apiRunScenarioSchema = z.strictObject({
   title: titleSchema,
   objective: safeTextSchema,
@@ -740,6 +763,7 @@ export const scopeItemSchema = z.strictObject({
   setId: idSchema.nullable(),
   scenarioId: idSchema.nullable(),
   scenario: z.union([scenarioContentSchema, apiRunScenarioSchema]).nullable(),
+  directory: frozenDirectorySchema.optional(),
   content: caseContentSchema,
   ordinal: z.number().int().min(0),
   issueIds: z.array(idSchema),
@@ -874,10 +898,16 @@ export const resultEvidenceGapSchema = z.strictObject({
   state: z.enum(['notCaptured', 'pendingUpload', 'uploadFailed']),
   reason: z.string().trim().min(1).max(2000),
 });
+export const resultSummarySchema = z.strictObject({
+  title: titleSchema,
+  impact: z.string().trim().min(1).max(4000).optional(),
+  focusActionOrdinal: z.number().int().min(1).max(1000).optional(),
+});
 export const resultItemSchema = z.strictObject({
   runItemId: idSchema,
   localResultId: localIdSchema,
   originalOutcome: uiOutcomeSchema,
+  resultSummary: resultSummarySchema.optional(),
   actualObservations: safeTextSchema,
   actualActions: z.array(z.string().max(10_000)).max(1000).optional(),
   reason: z.string().max(10_000).optional(),

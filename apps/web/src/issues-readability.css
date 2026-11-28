@@ -30,41 +30,17 @@
   font-weight: 400;
 }
 
-.issue-repro-evidence-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 14px;
+.issue-execution-evidence {
   margin-block: 14px;
-  align-items: start;
 }
 .issue-review-snapshot {
-  margin-bottom: 8px;
+  margin-block: 8px;
 }
-.issue-repro-steps {
-  display: grid;
-  gap: 8px;
-  padding-inline-start: 22px;
+.issue-source-files {
+  margin-top: 10px;
 }
-.issue-repro-steps li {
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-}
-.issue-repro-steps li.failed {
-  border-color: var(--danger, #ae4c41);
-}
-.issue-repro-steps li div {
-  font-size: 12px;
-}
-.issue-repro-steps li div span {
-  font-weight: 650;
-  color: var(--muted);
-}
-.issue-evidence-gap {
-  font-size: 12px;
-  padding: 7px 0;
-  margin: 0;
-  color: var(--muted);
+.issue-source-files summary {
+  cursor: pointer;
 }
 .issue-human-review-evidence {
   display: grid;
@@ -84,11 +60,6 @@
 }
 .issue-human-review-evidence .result-evidence-gallery-section {
   margin-top: 9px;
-}
-@media (max-width: 760px) {
-  .issue-repro-evidence-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .issue-directory-results-header {
   display: flex;

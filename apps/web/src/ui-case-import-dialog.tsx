@@ -464,6 +464,7 @@ export function UiCaseImportDialog({
                                 )
                               }
                             />
+                            {scene.module && <Tag>{scene.module.title}</Tag>}
                             {target?.kind === 'new' && (
                               <Input
                                 className="ui-case-import-scene-name"
@@ -534,6 +535,39 @@ export function UiCaseImportDialog({
                                 {item.expected && (
                                   <p>整体预期 · {item.expected}</p>
                                 )}
+                                {item.preconditions?.length ||
+                                item.steps?.length ||
+                                item.basisRefs?.length ? (
+                                  <details>
+                                    <summary>条件、步骤、断言与来源</summary>
+                                    {item.preconditions?.map((text, index) => (
+                                      <p key={index}>{text}</p>
+                                    ))}
+                                    <ol>
+                                      {item.steps?.map((step, index) => (
+                                        <li key={index}>
+                                          {step.action}
+                                          {step.expected &&
+                                            ' · ' + step.expected}
+                                        </li>
+                                      ))}
+                                    </ol>
+                                    <ul>
+                                      {item.assertions?.map((assertion) => (
+                                        <li key={assertion.id}>
+                                          {assertion.id} · {assertion.expected}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    {item.basisRefs?.map((ref, index) => (
+                                      <p key={index}>
+                                        {ref.description}
+                                        {ref.locator && ' · ' + ref.locator}
+                                        {ref.quote && ' · ' + ref.quote}
+                                      </p>
+                                    ))}
+                                  </details>
+                                ) : null}
                                 {item.problems.length > 0 && (
                                   <ul>
                                     {item.problems.map((reason, index) => (

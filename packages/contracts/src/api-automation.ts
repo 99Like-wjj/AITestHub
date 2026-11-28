@@ -9,6 +9,7 @@ import {
 import {
   apiCaseContentSchema,
   apiRunScenarioSchema,
+  assetModuleSchema,
   localIdSchema,
   requirementAssetBasisSchema,
 } from './domain.js';
@@ -26,6 +27,7 @@ const apiProjectAssetIdentitySchema = z.strictObject({
   removedAt: timestampSchema.nullable(),
   requirementVersionId: idSchema.nullable(),
   requirementBasis: requirementAssetBasisSchema.optional(),
+  module: assetModuleSchema.optional(),
 });
 export const apiProjectScenarioSchema = apiProjectAssetIdentitySchema.extend({
   targetType: z.literal('scenario'),
@@ -67,6 +69,7 @@ export const apiAutomationRevisionsSchema = z.strictObject({
 export const apiAutomationCreateScenarioInputSchema = z.strictObject({
   commandId: commandIdSchema,
   requirementId: idSchema.optional(),
+  moduleId: idSchema.optional(),
   content: apiProjectScenarioContentSchema,
 });
 export const apiAutomationCreateCaseInputSchema = z.strictObject({
@@ -82,6 +85,7 @@ const editBaseSchema = z.strictObject({
 });
 export const apiAutomationReviseScenarioInputSchema = editBaseSchema.extend({
   requirementId: idSchema.optional(),
+  moduleId: idSchema.optional(),
   content: apiProjectScenarioContentSchema,
 });
 export const apiAutomationReviseCaseInputSchema = editBaseSchema.extend({

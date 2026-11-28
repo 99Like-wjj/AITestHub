@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { evidenceDocumentReferences } from '../../../contracts/src/evidence-document.js';
 import {
   reportProblemReviewScopeSchema,
   resultRetestInputSchema,
@@ -9,7 +10,8 @@ import { requireProject } from '../access/policy.js';
 import { DomainError, stale } from '../errors.js';
 import { audit } from '../events.js';
 import {
-  linkReviewImages,
+  linkEvidenceDocument,
+  readResultRetestFact,
   lockReportResult,
   projectResultRetest,
   type ReviewHistoryEvent,
@@ -108,14 +110,34 @@ export function recordHumanRetest(
       ).rows[0];
       if ((previous?.id ?? null) !== baseRetestId) stale();
       const id = randomUUID();
-      await linkReviewImages(
+      const base = baseRetestId
+        ? await readResultRetestFact(tx, projectId, scope, baseRetestId)
+        : undefined;
+      await linkEvidenceDocument(
         tx,
         actor,
         projectId,
         id,
-        fields.reviewAttachmentFileIds,
+        fields.record,
+        [...(base?.files ?? []), ...(base?.images ?? [])].map(
+          ({ fileId }) => fileId,
+        ),
       );
-      const payload = { id, reportReview: scope, ...fields };
+      const plain = evidenceDocumentReferences(fields.record.body)
+        .reduceRight(
+          (body, ref) => body.slice(0, ref.start) + body.slice(ref.end),
+          fields.record.body,
+        )
+        .trim()
+        .slice(0, 10_000);
+      const payload = {
+        id,
+        reportReview: scope,
+        ...fields,
+        reproduction: plain || '参见人工复测材料。',
+        note: '已登记人工复测。',
+        reviewAttachmentFileIds: [],
+      };
       await audit(
         tx,
         actor,

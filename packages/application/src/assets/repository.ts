@@ -14,6 +14,8 @@ import {
   requirementBasisProjection,
 } from '../requirements/material-lock.js';
 
+import { assetModuleProjection } from './directory.js';
+
 export interface AssetRow extends QueryResultRow {
   id: string;
   project_id: string;
@@ -29,6 +31,7 @@ export interface AssetRow extends QueryResultRow {
   removed_at: Date | null;
   content: unknown;
   requirement_basis?: unknown;
+  directory_module?: unknown;
 }
 export interface OpinionRow extends QueryResultRow {
   id: string;
@@ -40,8 +43,10 @@ export interface OpinionRow extends QueryResultRow {
   removed_at: Date | null;
   row_version: number;
 }
-export const assetSelect = `SELECT a.*,r.content,${requirementBasisProjection}
+export const assetSelect = `SELECT a.*,r.content,${assetModuleProjection} AS directory_module,${requirementBasisProjection}
   FROM app.test_assets a JOIN app.asset_revisions r ON r.id=a.current_revision_id
+  LEFT JOIN app.asset_directories directory ON directory.project_id=a.project_id AND directory.kind=a.kind
+    AND directory.requirement_version_id=a.requirement_version_id
   ${requirementBasisJoins('a.project_id', 'COALESCE(r.basis_requirement_version_id,a.requirement_version_id)')}`;
 export function assetDto(row: AssetRow): Asset {
   const content = assetContentSchema.parse(row.content);
@@ -53,6 +58,7 @@ export function assetDto(row: AssetRow): Asset {
     ...(row.requirement_basis
       ? { requirementBasis: row.requirement_basis }
       : {}),
+    ...(row.directory_module ? { module: row.directory_module } : {}),
     setId: row.set_id,
     targetType: row.target_type,
     parentId: row.parent_id,

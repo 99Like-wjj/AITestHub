@@ -86,7 +86,7 @@
   width: 100%;
   text-align: start;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 7px;
   padding: 8px;
@@ -96,6 +96,12 @@
   color: var(--text);
   cursor: pointer;
   font: inherit;
+}
+.result-review-step-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  justify-items: start;
 }
 .result-review-step-button:hover {
   background: var(--subtle);

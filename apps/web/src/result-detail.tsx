@@ -265,12 +265,15 @@ function EvidenceAddition({
   );
 }
 
+import { RequirementQuotes } from './requirement-quotes';
+
 export function ResultDetailPanel({
   project,
   executionKind,
   resultId,
   reportBasisRevisionId,
   initialStep,
+  initialAction,
   returnTo,
   inline = false,
   archivedAssessment,
@@ -278,6 +281,7 @@ export function ResultDetailPanel({
   readOnly = false,
   onRevisionSelect,
   onStepSelect,
+  onActionSelect,
   onClose,
   onChanged,
 }: {
@@ -286,6 +290,7 @@ export function ResultDetailPanel({
   resultId: string | null;
   reportBasisRevisionId?: string;
   initialStep?: number;
+  initialAction?: number | undefined;
   returnTo?: string;
   inline?: boolean;
   archivedAssessment?: { outcome: string | null; reason: string | null };
@@ -293,6 +298,7 @@ export function ResultDetailPanel({
   readOnly?: boolean;
   onRevisionSelect?: (id: string) => void;
   onStepSelect?: (ordinal: number) => void;
+  onActionSelect?: (ordinal: number) => void;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -562,7 +568,18 @@ export function ResultDetailPanel({
         <div className="result-review">
           <div className="result-review-header">
             <div>
-              {inline && <h2>{result.scopeItem?.title ?? '执行结果详情'}</h2>}
+              {inline && (
+                <h2>
+                  {content?.resultSummary?.title ??
+                    result.scopeItem?.title ??
+                    '执行结果详情'}
+                </h2>
+              )}
+              {inline && content?.resultSummary && result.scopeItem && (
+                <p className="caption">
+                  用例 · {result.scopeItem.title} · {result.scopeItem.caseId}
+                </p>
+              )}
               {result.scopeItem?.dataRow && (
                 <Tag color="cyan">
                   数据行 {result.scopeItem.dataRow.name} ·{' '}
@@ -654,6 +671,34 @@ export function ResultDetailPanel({
               </Button>
             )}
           </div>
+          {inline && content && resolvedKind === 'UI' && (
+            <div className="result-reading-summary">
+              <div className="result-review-comparison">
+                <div>
+                  <span className="result-review-muted">预期结果</span>
+                  <p className="preserve-lines">
+                    {result.scopeItem?.expected ?? '此修订未记录整体预期。'}
+                  </p>
+                </div>
+                <div>
+                  <span className="result-review-muted">实际观察</span>
+                  <p className="preserve-lines">
+                    {content.actualObservations ||
+                      content.observations
+                        ?.map((entry) => entry.actual)
+                        .join('\n') ||
+                      content.reason ||
+                      '此修订未记录实际观察。'}
+                  </p>
+                </div>
+              </div>
+              {content.resultSummary?.impact && (
+                <p className="caption">影响 · {content.resultSummary.impact}</p>
+              )}
+              <h3>需求原文</h3>
+              <RequirementQuotes refs={result.scopeItem?.basisRefs ?? []} />
+            </div>
+          )}
           {kindError && (
             <Alert
               type="warning"
@@ -705,7 +750,9 @@ export function ResultDetailPanel({
                         scope={result.scopeItem}
                         evidence={linkedEvidence}
                         initialStep={initialStep}
+                        initialAction={initialAction}
                         onStepSelect={onStepSelect}
+                        onActionSelect={onActionSelect}
                         onOpen={setEvidence}
                       />
                     ),

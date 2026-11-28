@@ -6,6 +6,8 @@ import {
   type UiCaseImportPreview,
   type UiCaseImportPreviewInput,
 } from '../../../contracts/src/ui-case-import.js';
+import { uiCaseWritingGaps } from '../../../contracts/src/domain.js';
+import { readDirectory } from './directory.js';
 import type { SqlExecutor } from '../../../persistence/src/database.js';
 import { DomainError } from '../errors.js';
 import { canonicalJson } from '../operations/service.js';
@@ -19,6 +21,7 @@ type ImportAsset = {
   target_type: 'set' | 'scenario' | 'case';
   parent_id: string | null;
   current_revision_id: string;
+  requirement_version_id: string;
   row_version: number;
   title: string;
 };
@@ -105,13 +108,18 @@ export async function inspectUiCaseImport(
     requirement.material_lock_version_id ??
     (await currentRequirementMaterialHead(tx, projectId, input.requirementId))
       .id;
+  const directoryScope = {
+    kind: 'UI' as const,
+    requirementVersionId: availableBasis,
+  };
+  const directory = await readDirectory(tx, projectId, directoryScope);
   const versions = await tx.query<{ id: string }>(
     'SELECT id FROM app.requirement_versions WHERE project_id=$1 AND requirement_id=$2',
     [projectId, input.requirementId],
   );
   const allowedBasis = new Set(versions.rows.map(({ id }) => id));
   const rows = await tx.query<ImportAsset>(
-    `SELECT a.id,a.target_type,a.parent_id,a.current_revision_id,a.row_version,rev.content->>'title' AS title
+    `SELECT a.id,a.target_type,a.parent_id,a.current_revision_id,a.requirement_version_id,a.row_version,rev.content->>'title' AS title
      FROM app.test_assets a
      JOIN app.requirement_versions v ON v.id=a.requirement_version_id AND v.project_id=a.project_id
      JOIN app.asset_revisions rev ON rev.id=a.current_revision_id
@@ -170,6 +178,33 @@ export async function inspectUiCaseImport(
     view.oldBasis =
       allowedBasis.has(draft.requirementVersionId) &&
       draft.requirementVersionId !== availableBasis;
+    const proposed = draft.modules;
+    const modules = proposed ?? directory.modules;
+    if (proposed) {
+      view.modules = proposed;
+      const ids = new Set(proposed.map(({ id }) => id));
+      const names = new Set(
+        proposed.map(({ title }) => normalizedTitle(title)),
+      );
+      const used = new Set(
+        draft.scenarios.flatMap(({ moduleId }) => (moduleId ? [moduleId] : [])),
+      );
+      if (
+        ids.size !== proposed.length ||
+        names.size !== proposed.length ||
+        (!directory.modules.length &&
+          (used.size !== ids.size ||
+            draft.scenarios.some(({ moduleId }) => !moduleId)))
+      )
+        view.errors.push('每个模块须有单独标识、名称和至少一个场景。');
+      if (
+        directory.modules.length &&
+        canonicalJson(directory.modules) !== canonicalJson(proposed)
+      )
+        view.errors.push(
+          '模块归组已保存。调整模块名称或关系请先进行目录预览。',
+        );
+    }
     view.gaps = draft.gaps.map(({ description, blocksSubmission }) => ({
       description,
       blocksSubmission,
@@ -209,6 +244,24 @@ export async function inspectUiCaseImport(
           : { kind: 'new' as const });
       const resolved =
         target?.kind === 'existing' ? byId.get(target.sceneId) : undefined;
+      const assigned = directory.assignments.find(
+        (entry) => entry.scenarioId === resolved?.id,
+      )?.moduleId;
+      const module = modules.find(
+        ({ id }) => id === (scene.moduleId ?? assigned),
+      );
+      if (scene.moduleId && !module)
+        problems.push('场景引用了此需求版本中不存在的模块。');
+      if (!proposed && directory.modules.length && !module)
+        problems.push('请为新场景指定现有模块。');
+      if (
+        module &&
+        resolved &&
+        resolved.requirement_version_id !== availableBasis
+      )
+        problems.push('模块与场景须属于同一需求版本。');
+      if (assigned && scene.moduleId && scene.moduleId !== assigned)
+        problems.push('所选正式场景的模块不同，请核对现有目录。');
       if (!target) problems.push('请明确选择复用场景或另建场景。');
       if (target?.kind === 'existing' && resolved?.target_type !== 'scenario')
         problems.push('所选场景不在此需求的可维护范围。');
@@ -233,8 +286,7 @@ export async function inspectUiCaseImport(
                 )),
           )
           .map((gap) => gap.description);
-        if (!item.steps?.length || !item.assertions?.length)
-          itemProblems.push('缺少可执行步骤或业务断言。');
+        itemProblems.push(...uiCaseWritingGaps(item));
         const base = item.existing;
         if (base?.action === 'reference')
           itemProblems.push('只引用当前用例，无需导入。');
@@ -253,6 +305,10 @@ export async function inspectUiCaseImport(
           title: item.title,
           testPoint: item.testPoint,
           expected: item.expected,
+          preconditions: item.preconditions,
+          steps: item.steps,
+          assertions: item.assertions,
+          basisRefs: item.basisRefs,
           problems: itemProblems,
           ...(!itemProblems.length
             ? { action: base ? ('revise' as const) : ('create' as const) }
@@ -262,6 +318,7 @@ export async function inspectUiCaseImport(
       return {
         sceneLocalId: scene.localId,
         title: scene.title,
+        ...(module ? { module } : {}),
         matchedSceneIds: [
           ...new Set([
             ...matching,
@@ -283,9 +340,10 @@ export async function inspectUiCaseImport(
         sources: input.sources,
         mappings: input.mappings,
         availableBasis,
+        directory,
         packages,
       }),
     )
     .digest('hex');
-  return { drafts, preview: { digest, packages } };
+  return { drafts, directoryScope, directory, preview: { digest, packages } };
 }

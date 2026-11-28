@@ -99,6 +99,8 @@ export interface BusinessServices
   extends ManagementServices, PersonalBusinessServices {
   auxiliary?: AuxiliaryService;
   files?: FilesService;
+  fileReader?:
+    import('../conversations/references.js').PersonalFileReader | undefined;
   schedules?: ScheduleBusinessService;
   testConfiguration?: TestConfigurationService;
   plans?: PlanService;
@@ -119,7 +121,7 @@ export function createBusinessRegistry(
   registerRequirementQueryTools(registry, db, services.auxiliary);
   registerUiDeliveryTools(registry, db, services.files);
   registerApiAssetTools(registry, db);
-  const assets = new AssetService(db);
+  const assets = new AssetService(db, services.fileReader);
   const reviews = new ReviewService(db);
   const plans =
     services.plans ??
@@ -991,7 +993,7 @@ export function createBusinessRegistry(
     },
   );
   registerIssueTools(registry, db, plans);
-  registerReviewWorkflowTools(registry, db, plans);
+  registerReviewWorkflowTools(registry, db, assets, plans);
   registerKnowledgeTools(registry, db);
   if (services.auxiliary) registerAuxiliaryTools(registry, services.auxiliary);
   if (services.schedules) registerScheduleTools(registry, services.schedules);

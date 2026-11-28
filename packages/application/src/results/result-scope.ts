@@ -43,6 +43,7 @@ export async function readResultScope(
       ? { preparationSources: fixed.data.preparationSources }
       : {}),
     preconditions: 'preconditions' in content ? content.preconditions : [],
+    ...('basisRefs' in content ? { basisRefs: content.basisRefs } : {}),
     expected: 'expected' in content ? content.expected : null,
     steps:
       content.kind === 'UI' && 'steps' in content ? (content.steps ?? []) : [],
@@ -102,6 +103,19 @@ export async function assertResultEvidenceScope(
 export function assertResultStepEvidenceReferences(
   item: z.infer<typeof resultItemSchema>,
 ) {
+  const focus = item.resultSummary?.focusActionOrdinal;
+  if (
+    focus !== undefined &&
+    (focus > (item.actualActions?.length ?? 0) ||
+      !item.observations?.some((entry) =>
+        entry.actionOrdinals?.includes(focus),
+      ))
+  )
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      '问题步骤须指向本轮实际动作及其观察。',
+      422,
+    );
   const declared = new Set(item.evidenceRefs);
   if (
     [...(item.stepObservations ?? []), ...(item.observations ?? [])].some(

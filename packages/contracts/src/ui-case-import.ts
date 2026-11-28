@@ -7,7 +7,7 @@ import {
   titleSchema,
 } from './base.js';
 import { uiSceneFieldsSchema, setContentSchema } from './assets.js';
-import { uiCaseContentSchema } from './domain.js';
+import { assetModuleSchema, uiCaseContentSchema } from './domain.js';
 
 const draftLocalId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
 const existing = z.strictObject({
@@ -55,6 +55,7 @@ export const uiCaseDesignDraftSchema = z.strictObject({
   requirementVersionId: idSchema,
   kind: z.literal('UI'),
   mode: z.enum(['incremental', 'completeSet']),
+  modules: z.array(assetModuleSchema).min(2).max(100).optional(),
   sets: z.array(draftSet).min(1).max(1_000),
   scenarios: z.array(draftScene).max(10_000),
   cases: z.array(draftCase).max(10_000),
@@ -93,12 +94,14 @@ export const uiCaseImportPreviewSchema = z.strictObject({
     requirementId: idSchema.optional(),
     requirementVersionId: idSchema.optional(),
     oldBasis: z.boolean().optional(),
+    modules: z.array(assetModuleSchema).optional(),
     errors: z.array(z.string()),
     gaps: z.array(draftGap.pick({ description: true, blocksSubmission: true })),
     scenes: z.array(z.strictObject({
       sceneLocalId: draftLocalId,
       title: titleSchema,
       matchedSceneIds: z.array(idSchema),
+      module: assetModuleSchema.optional(),
       target: target.optional(),
       problems: z.array(z.string()),
       cases: z.array(z.strictObject({
@@ -106,6 +109,10 @@ export const uiCaseImportPreviewSchema = z.strictObject({
         title: titleSchema,
         testPoint: z.string().optional(),
         expected: z.string().optional(),
+        preconditions: z.array(z.string()).optional(),
+        steps: uiCaseContentSchema.shape.steps,
+        assertions: uiCaseContentSchema.shape.assertions,
+        basisRefs: uiCaseContentSchema.shape.basisRefs.optional(),
         problems: z.array(z.string()),
         action: z.enum(['create', 'revise']).optional(),
       })),

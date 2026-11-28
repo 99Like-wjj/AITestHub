@@ -21,6 +21,7 @@ runStateSchema,
 apiDataRowAnchorSchema,
 apiPreparationAnchorSchema,
   uiAssertionSchema,
+  basisRefSchema,
 } from './domain.js';
 
 export const claimLocalExecutionInputSchema =
@@ -157,6 +158,7 @@ export const resultScopeItemSchema = z.strictObject({
   preparationSources: z.array(apiPreparationAnchorSchema).optional(),
   assertions: z.array(uiAssertionSchema).optional(),
   preconditions: z.array(z.string()),
+  basisRefs: z.array(basisRefSchema).optional(),
   expected: z.string().nullable(),
   steps: z.array(z.strictObject({ action: z.string(), expected: z.string().optional() })),
 });

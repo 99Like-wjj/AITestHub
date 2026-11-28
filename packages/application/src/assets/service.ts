@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import {
   assetChangeSetSchema,
   caseContentSchema,
+  uiCaseWritingGaps,
   requirementAssetBasisSchema,
   type RequirementAssetBasis,
   scenarioContentSchema,
@@ -64,6 +65,14 @@ import { linkCaseToCheckpoint } from './coverage-checkpoints.js';
 
 import { recordCaseSupplementOrigin } from './supplement-origin.js';
 import { importItemKey, inspectUiCaseImport } from './ui-case-import.js';
+import { verifyCaseBasis } from './case-basis.js';
+import type { PersonalFileReader } from '../conversations/references.js';
+import {
+  attachScenarioModule,
+  detachScenarioModule,
+  lockDirectory,
+  saveDirectoryInTransaction,
+} from './directory.js';
 
 function requireUiAsset(kind: 'UI' | 'API'): void {
   if (kind !== 'UI')
@@ -76,7 +85,10 @@ function requireUiAsset(kind: 'UI' | 'API'): void {
 
 export class AssetService {
   readonly operations: OperationService;
-  constructor(readonly db: Database) {
+  constructor(
+    readonly db: Database,
+    private readonly fileReader?: PersonalFileReader,
+  ) {
     this.operations = new OperationService(db);
   }
   async operationStatus(
@@ -382,6 +394,7 @@ export class AssetService {
               input.content,
               parent,
               basis,
+              { moduleId: input.moduleId },
             ),
           ),
         };
@@ -585,12 +598,26 @@ export class AssetService {
            ORDER BY a.id FOR UPDATE OF a`,
           [projectId, input.requirementId],
         );
-        const { preview, drafts } = await inspectUiCaseImport(
-          tx,
-          projectId,
-          input,
-        );
+        const prepared = await inspectUiCaseImport(tx, projectId, input);
+        await lockDirectory(tx, projectId, prepared.directoryScope);
+        const { preview, drafts, directoryScope, directory } =
+          await inspectUiCaseImport(tx, projectId, input);
         if (preview.digest !== input.digest) stale();
+        const grouped = [...drafts.entries()].filter(
+          ([index, draft]) =>
+            draft.modules &&
+            input.selection.some((entry) => entry.packageIndex === index),
+        );
+        const modules = directory.modules.length
+          ? undefined
+          : grouped[0]?.[1].modules;
+        if (modules && grouped.length > 1)
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            '首次设立模块时请在同一个完整草稿中预览。',
+            422,
+          );
+        const assignments = new Map<string, string>();
         const items: UiCaseImportReceipt['items'] = [];
         const formalCases = new Set<string>();
         for (const pack of preview.packages) {
@@ -612,7 +639,8 @@ export class AssetService {
             );
             if (!scene || !target || view.problems.length || !selected.length)
               continue;
-            const { localId, setLocalId, existing, ...fields } = scene;
+            const { localId, setLocalId, existing, moduleId, ...fields } =
+              scene;
             const savepoint = 'ui_import_' + items.length;
             await tx.query('SAVEPOINT ' + savepoint);
             const saved: UiCaseImportReceipt['items'] = [];
@@ -635,8 +663,10 @@ export class AssetService {
                           ...fields,
                           title: target.title ?? fields.title,
                           setId: originalSet?.id,
+                          moduleId,
                         },
                 },
+                Boolean(modules),
               );
               for (const { caseLocalId } of selected) {
                 const item = cases.get(caseLocalId);
@@ -709,6 +739,16 @@ export class AssetService {
                   },
                 );
               }
+              if (modules && moduleId) {
+                const previous = assignments.get(parent.id);
+                if (previous && previous !== moduleId)
+                  throw new DomainError(
+                    'VALIDATION_ERROR',
+                    '同一场景只能归在一个模块下。',
+                    422,
+                  );
+                assignments.set(parent.id, moduleId);
+              }
               await tx.query('RELEASE SAVEPOINT ' + savepoint);
               items.push(...saved);
             } catch (error: unknown) {
@@ -744,6 +784,16 @@ export class AssetService {
             '部分所选用例尚不可导入，请重新预览。',
             422,
           );
+        if (modules) {
+          await saveDirectoryInTransaction(tx, projectId, {
+            ...directoryScope,
+            modules,
+            assignments: [...assignments].map(([scenarioId, moduleId]) => ({
+              scenarioId,
+              moduleId,
+            })),
+          });
+        }
         return uiCaseImportReceiptSchema.parse({ items });
       },
       projectId,
@@ -758,6 +808,7 @@ export class AssetService {
       CreateScopedCaseInput,
       'kind' | 'requirementId' | 'requirementVersionId' | 'scenario'
     >,
+    initializingModules = false,
   ) {
     const requirementId =
       input.requirementId ??
@@ -857,6 +908,7 @@ export class AssetService {
       },
       set,
       basis,
+      { moduleId: pick.moduleId, initializingModules },
     );
     return { parent, basis };
   }
@@ -1060,15 +1112,9 @@ export class AssetService {
       return { ...content, requirementVersionId: versionId };
     }
     const content = caseContentSchema.parse(raw);
-    if (
-      content.kind === 'UI' &&
-      (!content.steps?.length || !content.expected.trim())
-    )
-      throw new DomainError(
-        'VALIDATION_ERROR',
-        'UI 用例需要文字业务步骤和可判定的整体预期。',
-        400,
-      );
+    const gaps = content.kind === 'UI' ? uiCaseWritingGaps(content) : [];
+    if (gaps.length)
+      throw new DomainError('VALIDATION_ERROR', gaps.join(' '), 400);
     if (content.kind !== kind || content.scenarioId !== parent?.id) {
       throw new DomainError(
         'VALIDATION_ERROR',
@@ -1088,6 +1134,10 @@ export class AssetService {
     raw: unknown,
     parent: AssetRow | null,
     basis: RequirementAssetBasis,
+    directoryOptions?: {
+      moduleId?: string | undefined;
+      initializingModules?: boolean;
+    },
   ) {
     const content = this.parseContent(
       type,
@@ -1097,8 +1147,22 @@ export class AssetService {
       versionId,
       basis.basisVersionId,
     );
+    if ('testPoint' in content)
+      content.basisRefs = await verifyCaseBasis(
+        transaction,
+        actor,
+        projectId,
+        basis.basisVersionId,
+        content.basisRefs,
+        this.fileReader,
+      );
     const id = randomUUID();
     const setId = parent?.set_id ?? id;
+    if (type === 'scenario')
+      await lockDirectory(transaction, projectId, {
+        kind,
+        requirementVersionId: versionId,
+      });
     await recordBusinessActivity(transaction, projectId, versionId);
     await transaction.query(
       `INSERT INTO app.test_assets(id,project_id,kind,requirement_version_id,set_id,target_type,parent_id,parent_type,created_by)
@@ -1136,6 +1200,14 @@ export class AssetService {
       'UPDATE app.test_assets SET current_revision_id=$2,revision_no=1 WHERE id=$1',
       [id, revisionId],
     );
+    if (type === 'scenario' && !directoryOptions?.initializingModules)
+      await attachScenarioModule(
+        transaction,
+        projectId,
+        { kind, requirementVersionId: versionId },
+        id,
+        directoryOptions?.moduleId,
+      );
     const asset = await getAsset(transaction, projectId, id);
     await invalidateAncestors(transaction, asset);
     await audit(transaction, actor, 'assets.created', id, projectId, {
@@ -1198,6 +1270,15 @@ export class AssetService {
       current.requirement_version_id,
       basis.basisVersionId,
     );
+    if ('testPoint' in content)
+      content.basisRefs = await verifyCaseBasis(
+        transaction,
+        actor,
+        projectId,
+        basis.basisVersionId,
+        content.basisRefs,
+        this.fileReader,
+      );
     const revisionId = randomUUID();
     await transaction.query(
       `INSERT INTO app.asset_revisions(id,asset_id,project_id,kind,requirement_version_id,set_id,target_type,revision_no,content,created_by,basis_requirement_version_id)
@@ -1280,6 +1361,16 @@ export class AssetService {
         422,
       );
     }
+    if (current.target_type === 'scenario')
+      await detachScenarioModule(
+        transaction,
+        projectId,
+        {
+          kind: current.kind,
+          requirementVersionId: current.requirement_version_id,
+        },
+        id,
+      );
     await transaction.query(
       'UPDATE app.test_assets SET removed_at=clock_timestamp(),row_version=row_version+1,updated_at=clock_timestamp() WHERE id=$1',
       [id],
@@ -1441,6 +1532,7 @@ export class AssetService {
                 content,
                 parent,
                 basis,
+                { moduleId: operation.moduleId },
               );
               created.set(operation.localId, asset.id);
             } else {

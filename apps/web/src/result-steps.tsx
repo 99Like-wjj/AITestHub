@@ -190,176 +190,231 @@ export function ResultUiSteps({
   scope,
   evidence,
   initialStep,
+  initialAction,
   onStepSelect,
+  onActionSelect,
   onOpen,
 }: {
   content: Content;
   scope?: Scope | undefined;
   evidence: readonly EvidenceGalleryItem[];
   initialStep?: number | undefined;
+  initialAction?: number | undefined;
   onStepSelect?: ((ordinal: number) => void) | undefined;
+  onActionSelect?: ((ordinal: number) => void) | undefined;
   onOpen: (item: EvidenceGalleryItem) => void;
 }) {
   const steps = scope?.steps ?? [];
   const observations = content.stepObservations ?? [];
-  const observedOnly = steps.length === 0 && observations.length > 0;
-  const entries = steps.length
-    ? steps.map((step, index) => ({ ordinal: index + 1, label: step.action }))
-    : [...observations]
-        .sort((left, right) => left.ordinal - right.ordinal)
-        .map((step) => ({
-          ordinal: step.ordinal,
-          label: `实际步骤 ${step.ordinal}`,
-        }));
+  const actions = content.actualActions ?? [];
+  const byAction = actions.length > 0;
+  const observedOnly = !steps.length && observations.length > 0;
+  const entries = byAction
+    ? actions.map((label, index) => ({ ordinal: index + 1, label }))
+    : steps.length
+      ? steps.map((step, index) => ({ ordinal: index + 1, label: step.action }))
+      : [...observations]
+          .sort((left, right) => left.ordinal - right.ordinal)
+          .map((step) => ({
+            ordinal: step.ordinal,
+            label: '实录步骤 ' + step.ordinal,
+          }));
+  const fromFrozen =
+    initialStep === undefined
+      ? undefined
+      : content.observations?.find((observation) =>
+          observation.stepOrdinals?.includes(initialStep),
+        )?.actionOrdinals?.[0];
   const originalStep =
-    initialStep ??
-    observations.find((step) => step.outcome === 'failed')?.ordinal ??
+    (byAction
+      ? (initialAction ??
+        fromFrozen ??
+        content.resultSummary?.focusActionOrdinal)
+      : (initialStep ??
+        observations.find((step) => step.outcome === 'failed')?.ordinal)) ??
     entries[0]?.ordinal ??
     1;
-  const [activeOrdinal, setActiveOrdinal] = useState(originalStep);
-  const ordinal = onStepSelect ? (initialStep ?? activeOrdinal) : activeOrdinal;
-  function setOrdinal(value: number) {
-    setActiveOrdinal(value);
-    onStepSelect?.(value);
-  }
-  const step = steps[ordinal - 1];
-  const observation = observations.find((record) => record.ordinal === ordinal);
+  const [picked, setPicked] = useState<number>();
+  const ordinal =
+    (byAction ? initialAction : initialStep) ?? picked ?? originalStep;
+  const selected = entries.find((entry) => entry.ordinal === ordinal);
   const linked = (content.observations ?? []).filter((entry) =>
-    entry.stepOrdinals?.includes(ordinal),
+    (byAction ? entry.actionOrdinals : entry.stepOrdinals)?.includes(ordinal),
   );
-  const observedStep = observedOnly && observation;
+  const linkedSteps = new Set(
+    linked.flatMap((entry) => entry.stepOrdinals ?? []),
+  );
+  const step = byAction ? undefined : steps[ordinal - 1];
+  const observation = byAction
+    ? undefined
+    : observations.find((entry) => entry.ordinal === ordinal);
+  const assertionIds = new Set(
+    linked.flatMap((entry) => entry.assertionIds ?? []),
+  );
+  const assertions =
+    scope?.assertions?.filter((entry) => assertionIds.has(entry.id)) ?? [];
+  const outcome =
+    observation?.outcome ??
+    (byAction &&
+    content.assertionResults?.some(
+      (entry) =>
+        assertionIds.has(entry.assertionId) && entry.outcome === 'failed',
+    )
+      ? 'failed'
+      : undefined);
   const refs = new Set([
     ...(observation?.evidenceRefs ?? []),
     ...linked.flatMap((entry) => entry.evidenceRefs ?? []),
   ]);
+  const uniqueActual = [
+    ...new Set([
+      ...(observation ? [observation.actual] : []),
+      ...linked.map((entry) => entry.actual),
+    ]),
+  ];
+  function select(value: number) {
+    setPicked(value);
+    if (byAction) onActionSelect?.(value);
+    else onStepSelect?.(value);
+  }
   return (
     <div className="result-review-content">
-      {scope && (scope.preconditions.length > 0 || scope.expected) && (
-        <Collapse
-          items={[
-            {
-              key: 'scope',
-              label: '冻结用例的前置条件与整体预期',
-              children: (
-                <div className="result-review-content">
-                  {scope.preconditions.length > 0 && (
-                    <div>
-                      <strong>前置条件</strong>
-                      <ul>
-                        {scope.preconditions.map((condition, index) => (
-                          <li key={index}>{condition}</li>
+      {scope &&
+        (scope.preconditions.length > 0 ||
+          scope.expected ||
+          steps.length > 0) && (
+          <Collapse
+            size="small"
+            items={[
+              {
+                key: 'scope',
+                label: '用例依据与参考步骤',
+                children: (
+                  <div className="result-review-content">
+                    {scope.preconditions.length > 0 && (
+                      <div>
+                        <strong>前置条件</strong>
+                        <ul>
+                          {scope.preconditions.map((condition, index) => (
+                            <li key={index}>{condition}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {scope.expected && (
+                      <div>
+                        <strong>整体预期</strong>
+                        <p className="result-review-lines">{scope.expected}</p>
+                      </div>
+                    )}
+                    {steps.length > 0 && (
+                      <ol>
+                        {steps.map((entry, index) => (
+                          <li key={index}>
+                            {entry.action}
+                            {entry.expected && (
+                              <p className="caption">{entry.expected}</p>
+                            )}
+                          </li>
                         ))}
-                      </ul>
-                    </div>
-                  )}
-                  {scope.expected && (
-                    <div>
-                      <strong>整体预期</strong>
-                      <p className="result-review-lines">{scope.expected}</p>
-                    </div>
-                  )}
-                </div>
-              ),
-            },
-          ]}
-        />
-      )}
-      {!!content.actualActions?.length && (
-        <Card title="本轮实际操作" size="small">
-          <ol className="result-review-lines">
-            {content.actualActions.map((action, index) => (
-              <li key={index}>{action}</li>
-            ))}
-          </ol>
-        </Card>
-      )}
-      <BusinessAssertions
-        scope={scope}
-        content={content}
-        evidence={evidence}
-        onOpen={onOpen}
-      />
+                      </ol>
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
+        )}
       {entries.length > 0 ? (
         <div className="result-review-layout">
           <aside className="result-review-panel" aria-label="执行步骤">
             <div className="result-review-header">
-              <h3>{observedOnly ? '实录步骤' : '参考步骤'}</h3>
+              <h3>
+                {byAction
+                  ? '本轮实际操作'
+                  : observedOnly
+                    ? '实录步骤'
+                    : '参考步骤'}
+              </h3>
               <small className="result-review-muted">
                 共 {entries.length} 步
               </small>
             </div>
             <ol className="result-review-ordered">
-              {entries.map((entry) => {
-                const number = entry.ordinal;
-                const outcome = observations.find(
-                  (record) => record.ordinal === number,
-                )?.outcome;
-                return (
-                  <li key={number}>
-                    <button
-                      type="button"
-                      className="result-review-step-button"
-                      aria-current={ordinal === number ? 'step' : undefined}
-                      onClick={() => setOrdinal(number)}
-                    >
-                      <span className="result-review-step-number">
-                        {number}
-                      </span>
+              {entries.map((entry) => (
+                <li key={entry.ordinal}>
+                  <button
+                    type="button"
+                    className="result-review-step-button"
+                    aria-current={
+                      ordinal === entry.ordinal ? 'step' : undefined
+                    }
+                    onClick={() => select(entry.ordinal)}
+                  >
+                    <span className="result-review-step-number">
+                      {entry.ordinal}
+                    </span>
+                    <span className="result-review-step-body">
                       <strong>{entry.label}</strong>
-                      {outcome && <ResultOutcomeTag outcome={outcome} />}
-                    </button>
-                  </li>
-                );
-              })}
+                      {content.resultSummary?.focusActionOrdinal ===
+                        entry.ordinal &&
+                        byAction && <Tag>问题步骤</Tag>}
+                    </span>
+                  </button>
+                </li>
+              ))}
             </ol>
           </aside>
           <section
             className="result-review-panel result-review-content"
             aria-label="步骤观察"
           >
-            {step || observedStep ? (
+            {selected ? (
               <>
                 <div className="result-review-header">
                   <div>
                     <small className="result-review-muted">
-                      {observedOnly ? '归档观察' : '冻结步骤'} · 步骤 {ordinal}
+                      {byAction
+                        ? '实际操作'
+                        : observedOnly
+                          ? '归档观察'
+                          : '冻结步骤'}{' '}
+                      · 步骤 {ordinal}
                     </small>
-                    <h3>{step?.action ?? `实际步骤 ${ordinal}`}</h3>
+                    <h3>{selected.label}</h3>
                   </div>
-                  {observation?.outcome && (
-                    <ResultOutcomeTag outcome={observation.outcome} />
-                  )}
+                  {outcome && <ResultOutcomeTag outcome={outcome} />}
                 </div>
                 <div className="result-review-comparison">
-                  {step && (
+                  {(step || assertions.length > 0) && (
                     <div>
                       <span className="result-review-muted">预期结果</span>
-                      <p className="result-review-lines">
-                        {step.expected ?? '该步骤没有单独预期'}
-                      </p>
+                      {step && (
+                        <p className="result-review-lines">
+                          {step.expected ?? '该步骤没有单独预期'}
+                        </p>
+                      )}
+                      {assertions.map((entry) => (
+                        <p key={entry.id} className="result-review-lines">
+                          {entry.expected}
+                        </p>
+                      ))}
                     </div>
                   )}
                   <div
                     className={
-                      observation?.outcome === 'failed'
+                      outcome === 'failed'
                         ? 'result-review-actual-failed'
                         : undefined
                     }
                   >
                     <span className="result-review-muted">实际观察</span>
-                    {observation && (
-                      <p className="result-review-lines">
-                        {observation.actual}
-                      </p>
-                    )}
-                    {linked.map((entry, index) => (
-                      <p key={index} className="result-review-lines">
-                        {entry.actual}
+                    {uniqueActual.map((text) => (
+                      <p key={text} className="result-review-lines">
+                        {text}
                       </p>
                     ))}
-                    {!observation && !linked.length && (
-                      <p>没有单独记录该步骤的实际观察</p>
-                    )}
+                    {!uniqueActual.length && <p>该步骤未单独记录实际观察。</p>}
                   </div>
                 </div>
                 <h3>步骤证据</h3>
@@ -371,8 +426,12 @@ export function ResultUiSteps({
                   emptyText="该步骤没有关联文件"
                 />
                 <EvidenceGapList
-                  gaps={(content.evidenceGaps ?? []).filter(
-                    (gap) => gap.ordinal === ordinal,
+                  gaps={(content.evidenceGaps ?? []).filter((gap) =>
+                    byAction
+                      ? (gap.ordinal !== undefined &&
+                          linkedSteps.has(gap.ordinal)) ||
+                        gap.assertionIds?.some((id) => assertionIds.has(id))
+                      : gap.ordinal === ordinal,
                   )}
                 />
               </>
@@ -380,8 +439,7 @@ export function ResultUiSteps({
               <Alert
                 type="warning"
                 showIcon
-                title={`原链接指向步骤 ${ordinal}，该步骤没有留档。`}
-                description="可从侧栏浏览此结果留档的步骤。"
+                title={`此结果未记录步骤 ${ordinal}。`}
               />
             )}
           </section>
@@ -394,7 +452,29 @@ export function ResultUiSteps({
           description="此结果保留整体观察和原执行动作。"
         />
       )}
+      {scope?.assertions?.length || content.assertionResults?.length ? (
+        <Collapse
+          size="small"
+          items={[
+            {
+              key: 'assertions',
+              label: '业务断言与取证',
+              children: (
+                <BusinessAssertions
+                  scope={scope}
+                  content={content}
+                  evidence={evidence}
+                  onOpen={onOpen}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : null}
       <OverallObservation content={content} hideActions />
+      {content.evidenceGaps?.length ? (
+        <EvidenceGapList gaps={content.evidenceGaps} />
+      ) : null}
     </div>
   );
 }

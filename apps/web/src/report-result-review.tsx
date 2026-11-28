@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import {
   Alert,
   Button,
+  Checkbox,
+  Collapse,
   Form,
   Input,
   InputNumber,
@@ -11,10 +13,11 @@ import {
   Space,
   Tag,
 } from 'antd';
-import { BugOutlined, LinkOutlined, PictureOutlined } from '@ant-design/icons';
+import { BugOutlined, LinkOutlined } from '@ant-design/icons';
 import { z } from 'zod';
 import {
   fileReportIssueInputSchema,
+  reportRetestDraftSchema,
   fileReportIssueReceiptSchema,
   issueListResponseSchema,
   reportIssueAssigneesSchema,
@@ -29,15 +32,19 @@ import { api, describeError } from './api';
 import { BeijingTime } from './beijing-time';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { EvidenceGallery, type EvidenceGalleryItem } from './evidence-gallery';
+import { evidenceDocumentFileSchema } from '../../../packages/contracts/src/evidence-document';
+import {
+  EvidenceCanvasEditor,
+  EvidenceCanvasPreview,
+  canvasFileReference,
+  emptyCanvas,
+  type CanvasValue,
+} from './evidence-canvas';
 import { severityLabels, useIssueContext } from './issue-context';
 import {
   ReportReceiptControl,
   useReportCommandRecovery,
 } from './report-command-recovery';
-import {
-  ReviewImageAttachments,
-  type ReviewPendingFile,
-} from './review-image-attachments';
 import { IssueStateTag } from './semantic-status';
 
 type Retest = z.infer<typeof resultRetestListSchema>['retests'][number];
@@ -51,11 +58,13 @@ const retestOptions = {
 } as const;
 const draftSchema = z.object({
   outcome: z.enum(['reproduced', 'notReproduced', 'inconclusive']).optional(),
-  reproduction: z.string(),
-  note: z.string(),
+  value: z.strictObject({
+    body: z.string(),
+    files: z.array(evidenceDocumentFileSchema),
+  }),
   step: z.number().int().min(1).max(100).optional(),
   time: z.string(),
-  files: z.array(z.string()),
+  base: z.uuid().nullable(),
 });
 type Draft = z.infer<typeof draftSchema>;
 const localDateTime = () => {
@@ -64,13 +73,32 @@ const localDateTime = () => {
   return now.toISOString().slice(0, 16);
 };
 
+function retestCanvas(entry: Retest): CanvasValue {
+  if (entry.record)
+    return { body: entry.record.body, files: entry.files ?? [] };
+  return {
+    body: [
+      entry.reproduction,
+      entry.note,
+      ...entry.images.map((image) => canvasFileReference(image)),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    files: entry.images,
+  };
+}
+
 function ReportIssueDialog({
   projectId,
   userId,
   scope,
   mode,
-  description,
+  defaultTitle,
+  aiDescription,
+  aiFiles,
+  onOpenFile,
   retest,
+  draft,
   needsRequirement,
   onClose,
   onSaved,
@@ -79,16 +107,22 @@ function ReportIssueDialog({
   userId: string;
   scope: ReportProblemReviewScope;
   mode: IssueMode;
-  description: string;
+  defaultTitle: string;
+  aiDescription: string;
+  aiFiles: EvidenceGalleryItem[];
+  onOpenFile: (item: EvidenceGalleryItem) => void;
   retest?: Retest | undefined;
+  draft?: Draft | undefined;
   needsRequirement: boolean;
   onClose: () => void;
   onSaved: (
     issue: z.infer<typeof fileReportIssueReceiptSchema>['issue'],
   ) => void;
 }) {
-  const [title, setTitle] = useState('');
-  const [text, setText] = useState(description);
+  const [title, setTitle] = useState(defaultTitle);
+  const [supplement, setSupplement] = useState(emptyCanvas);
+  const [uploading, setUploading] = useState(false);
+  const [attachDraft, setAttachDraft] = useState(false);
   const [severity, setSeverity] = useState<'severe' | 'normal' | 'minor'>(
     'normal',
   );
@@ -153,16 +187,43 @@ function ReportIssueDialog({
   }
   async function save() {
     const target = issues.find((issue) => issue.id === issueId);
+    const filingScope = { ...scope };
+    if (attachDraft && draft) {
+      delete filingScope.stepOrdinal;
+      if (draft.step) filingScope.stepOrdinal = draft.step;
+    } else if (retest) {
+      delete filingScope.stepOrdinal;
+      if (retest.reportReview.stepOrdinal)
+        filingScope.stepOrdinal = retest.reportReview.stepOrdinal;
+    }
     const receipt = await command.run((commandId) => {
       const body = fileReportIssueInputSchema.parse({
         commandId,
-        reportReview: scope,
-        ...(retest ? { retestId: retest.id } : {}),
+        reportReview: filingScope,
+        ...(attachDraft && draft
+          ? {
+              retestDraft: reportRetestDraftSchema.parse({
+                record: { body: draft.value.body },
+                outcome: draft.outcome,
+                ...(draft.time && Number.isFinite(Date.parse(draft.time))
+                  ? { observedAt: new Date(draft.time).toISOString() }
+                  : {}),
+                ...(draft.base ? { baseRetestId: draft.base } : {}),
+              }),
+            }
+          : retest
+            ? { retestId: retest.id }
+            : {}),
         ...(mode === 'new'
           ? {
               target: mode,
               title,
-              description: text,
+              description: supplement.body.trim()
+                ? '见提单补充说明。'
+                : '见关联的测试记录。',
+              ...(supplement.body.trim()
+                ? { supplement: { body: supplement.body } }
+                : {}),
               assigneeId,
               severity,
               ...(needsRequirement && requirementId ? { requirementId } : {}),
@@ -192,8 +253,15 @@ function ReportIssueDialog({
       title={mode === 'new' ? '提缺陷并指派' : '关联已有缺陷'}
       command={command}
       dirty={Boolean(
-        title || text !== description || assigneeId || issueId || requirementId,
+        title !== defaultTitle ||
+        supplement.body ||
+        attachDraft ||
+        assigneeId ||
+        issueId ||
+        requirementId,
       )}
+      width={840}
+      busy={uploading}
       onClose={onClose}
       onSave={() => void save()}
       saveLabel={mode === 'new' ? '确认提单并指派' : '确认关联'}
@@ -202,7 +270,6 @@ function ReportIssueDialog({
         (mode === 'new'
           ? Boolean(
               title.trim() &&
-              text.trim() &&
               assigneeId &&
               (!needsRequirement || selectedRequirement),
             )
@@ -222,11 +289,37 @@ function ReportIssueDialog({
       {requirementContext.error && (
         <Alert type="error" showIcon title={requirementContext.error} />
       )}
-      <p className="caption">
-        来源已绑定当前结果修订
-        {scope.stepOrdinal ? `的步骤 ${scope.stepOrdinal}` : ''}。
-        {retest ? '已附本次人工复测及其截图。' : '报告证据可从缺陷详情查看。'}
-      </p>
+      <section className="report-source-card" aria-label="测试执行记录">
+        <h3>{aiFiles.length || aiDescription ? '测试执行记录' : '报告来源'}</h3>
+        <p className="preserve-lines">{aiDescription}</p>
+        {aiFiles.length > 0 && (
+          <EvidenceGallery items={aiFiles} onOpen={onOpenFile} />
+        )}
+      </section>
+      <section className="report-source-card" aria-label="人工复测记录">
+        <h3>人工复测记录</h3>
+        {retest && (
+          <>
+            <div className="caption">
+              已提交复核 · {retest.actorName} ·{' '}
+              <BeijingTime value={retest.observedAt} detail />
+            </div>
+            <EvidenceCanvasPreview value={retestCanvas(retest)} compact />
+          </>
+        )}
+        {draft && (
+          <>
+            <Checkbox
+              checked={attachDraft}
+              onChange={(e) => setAttachDraft(e.target.checked)}
+            >
+              随缺陷附上复测草稿
+            </Checkbox>
+            <EvidenceCanvasPreview value={draft.value} compact />
+          </>
+        )}
+        {!retest && !draft && <p className="caption">尚无人工复测记录。</p>}
+      </section>
       <Form layout="vertical">
         {mode === 'new' ? (
           <>
@@ -276,19 +369,27 @@ function ReportIssueDialog({
                 disabled={sending}
               />
             </Form.Item>
-            <Form.Item
-              label="复现说明、预期与实际"
-              htmlFor="report-issue-description"
-              required
-            >
-              <Input.TextArea
-                id="report-issue-description"
-                autoSize={{ minRows: 7, maxRows: 12 }}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                disabled={sending}
-              />
-            </Form.Item>
+            <Collapse
+              size="small"
+              ghost
+              items={[
+                {
+                  key: 'supplement',
+                  label: '提单补充说明（选填）',
+                  children: (
+                    <EvidenceCanvasEditor
+                      projectId={projectId}
+                      id="report-issue-supplement"
+                      label="提单补充说明"
+                      value={supplement}
+                      onChange={setSupplement}
+                      onBusy={setUploading}
+                      disabled={sending}
+                    />
+                  ),
+                },
+              ]}
+            />
             <Space orientation="vertical" className="report-result-form-fields">
               <Form.Item label="严重程度">
                 <Select
@@ -343,13 +444,11 @@ export function ReportResultReview({
   userId,
   scope,
   item,
-  runId,
-  environment,
+  executionLabel,
+  aiFiles,
   issues,
   summary,
   readOnlyReason,
-  pendingFiles,
-  onPendingFiles,
   onOpenFile,
   onIssueSaved,
 }: {
@@ -357,13 +456,11 @@ export function ReportResultReview({
   userId: string;
   scope: ReportProblemReviewScope;
   item: FactItem;
-  runId: string;
-  environment: string;
+  executionLabel: string;
+  aiFiles: EvidenceGalleryItem[];
   issues: readonly Issue[];
   summary: ReactNode;
   readOnlyReason?: string | undefined;
-  pendingFiles?: readonly ReviewPendingFile[] | undefined;
-  onPendingFiles: (files: ReviewPendingFile[]) => void;
   onOpenFile: (item: EvidenceGalleryItem) => void;
   onIssueSaved: (
     issue: z.infer<typeof fileReportIssueReceiptSchema>['issue'],
@@ -373,56 +470,34 @@ export function ReportResultReview({
   const content = item.scopeItem.content;
   const steps =
     content.kind === 'UI' && 'steps' in content ? (content.steps ?? []) : [];
-  const step = scope.stepOrdinal ? steps[scope.stepOrdinal - 1] : undefined;
-  const reference =
-    current.content.actualActions?.join('\n') ||
-    step?.action ||
-    (content.kind === 'API'
-      ? content.steps
-          .map((entry, index) => `${index + 1}. ${entry.method} ${entry.name}`)
-          .join('\n')
-      : steps
-          .map((entry, index) => `${index + 1}. ${entry.action}`)
-          .join('\n'));
-  const key = `aitesthub:human-retest:draft:v1:${userId}:${projectId}:${scope.resultRevisionId}`;
-  const newDraft = (): Draft => ({
-    reproduction: reference,
-    note: '',
-    time: localDateTime(),
-    files: [],
-    ...(scope.stepOrdinal ? { step: scope.stepOrdinal } : {}),
-  });
-  const [draft, setDraft] = useState<Draft>(() => {
+  const key =
+    'aitesthub:human-retest:draft:v2:' +
+    userId +
+    ':' +
+    projectId +
+    ':' +
+    scope.resultRevisionId;
+  const [savedDraft, setSavedDraft] = useState<Draft | undefined>(() => {
     try {
-      const saved = draftSchema.safeParse(
-        JSON.parse(sessionStorage.getItem(key) ?? 'null'),
-      );
-      if (saved.success) return saved.data;
+      return draftSchema.safeParse(
+        JSON.parse(localStorage.getItem(key) ?? 'null'),
+      ).data;
     } catch {
-      /* Continue with a new local draft. */
+      return undefined;
     }
-    return newDraft();
   });
+  const [draft, setDraft] = useState<Draft>();
   const [retests, setRetests] = useState<Retest[]>();
   const [loadError, setLoadError] = useState<string>();
   const [reload, setReload] = useState(0);
-  const [editMode, setEditing] = useState<boolean>();
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [issueMode, setIssueMode] = useState<IssueMode>();
   const [detail, setDetail] = useState(false);
   const latest = retests?.[0];
-  const editing = editMode ?? Boolean(!readOnlyReason && retests && !latest);
   const reproduced = latest?.outcome === 'reproduced' ? latest : undefined;
-  const issueScope = { ...scope };
-  if (reproduced) {
-    delete issueScope.stepOrdinal;
-    if (reproduced.reportReview.stepOrdinal)
-      issueScope.stepOrdinal = reproduced.reportReview.stepOrdinal;
-  }
-  const [base, setBase] = useState<string | null>(null);
   const command = useBusinessCommand(
-    editing ? `${scope.resultRevisionId}:${base ?? ''}` : null,
+    draft ? scope.resultRevisionId + ':' + (draft.base ?? '') : null,
   );
   const recovery = useReportCommandRecovery(
     projectId,
@@ -462,17 +537,31 @@ export function ReportResultReview({
   }, [resultPath, query.toString(), reload]);
   function cache(value: Draft) {
     try {
-      sessionStorage.setItem(key, JSON.stringify(value));
-      return true;
+      localStorage.setItem(key, JSON.stringify(value));
+      setSavedDraft(value);
+      setNotice('草稿已保存');
+      setDraft(undefined);
     } catch {
-      return false;
+      setNotice('浏览器无法保存草稿，当前编辑内容仍可提交。');
     }
   }
   function change(patch: Partial<Draft>) {
-    setDraft((previous) => {
-      const next = { ...previous, ...patch };
-      cache(next);
-      return next;
+    setDraft((value) => value && { ...value, ...patch });
+  }
+  function openCanvas() {
+    if (readOnlyReason || !retests || recovery.commandId) return;
+    setNotice('');
+    if (savedDraft) {
+      setDraft(savedDraft);
+      return;
+    }
+    const step = latest?.reportReview.stepOrdinal ?? scope.stepOrdinal;
+    setDraft({
+      value: latest ? retestCanvas(latest) : emptyCanvas,
+      outcome: latest?.outcome,
+      time: localDateTime(),
+      base: latest?.id ?? null,
+      ...(step ? { step } : {}),
     });
   }
   function accept(receipt: z.infer<typeof resultRetestReceiptSchema>) {
@@ -483,21 +572,20 @@ export function ReportResultReview({
       ...(current ?? []).filter((entry) => entry.id !== receipt.retest.id),
     ]);
     try {
-      sessionStorage.removeItem(key);
+      localStorage.removeItem(key);
     } catch {
       /* The accepted receipt is authoritative. */
     }
-    onPendingFiles([]);
-    setDraft(newDraft());
+    setDraft(undefined);
+    setSavedDraft(undefined);
     setNotice('复测记录已提交');
-    setEditing(false);
     command.confirmRecoveredReceipt();
   }
   const disabled = Boolean(
     readOnlyReason || command.pending || recovery.commandId,
   );
   async function save() {
-    if (disabled || attachmentBusy) return;
+    if (!draft || disabled || attachmentBusy) return;
     const source = { ...scope };
     delete source.stepOrdinal;
     const receipt = await command.run((commandId) => {
@@ -507,12 +595,10 @@ export function ReportResultReview({
           ...source,
           ...(draft.step ? { stepOrdinal: draft.step } : {}),
         },
-        baseRetestId: base,
+        baseRetestId: draft.base,
         outcome: draft.outcome,
-        reproduction: draft.reproduction,
-        note: draft.note,
+        record: { body: draft.value.body },
         observedAt: new Date(draft.time).toISOString(),
-        reviewAttachmentFileIds: draft.files,
       });
       return recovery.send(commandId, () =>
         api(resultPath, { method: 'POST', body }, resultRetestReceiptSchema),
@@ -520,21 +606,19 @@ export function ReportResultReview({
     });
     if (receipt) accept(receipt);
   }
-  const evidenceNames = current.content.evidenceRefs.length;
+  const actual =
+    current.content.actualObservations ||
+    current.content.observations?.map(({ actual }) => actual).join('\n');
   const issueDescription = [
-    `环境与前提\n${environment}${'preconditions' in content ? '\n' + content.preconditions.join('\n') : ''}`,
-    `复现过程\n${reproduced?.reproduction || reference || '请补充复现过程'}`,
-    `预期结果\n${step?.expected || ('expected' in content ? content.expected : '') || '请补充预期结果'}`,
-    `实际观察\n${
-      reproduced?.note ||
-      current.content.observations?.map((entry) => entry.actual).join('\n') ||
-      current.content.stepObservations?.find(
-        (entry) => entry.ordinal === scope.stepOrdinal,
-      )?.actual ||
-      current.content.actualObservations
-    }`,
-    `影响\n请补充受影响的业务对象或操作。\n\n来源\n执行 ${runId} · 关联报告证据 ${evidenceNames} 项`,
-  ].join('\n\n');
+    executionLabel,
+    actual,
+    current.content.resultSummary?.impact,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const preview =
+    savedDraft?.value ?? (latest ? retestCanvas(latest) : undefined);
+  const editable = !readOnlyReason && Boolean(retests) && !recovery.commandId;
   return (
     <div className="report-result-review">
       <div className="report-result-actions">
@@ -595,54 +679,111 @@ export function ReportResultReview({
           {notice}
         </p>
       )}
-      {!readOnlyReason && !editing && !!retests && (
-        <Button
-          icon={<PictureOutlined />}
-          disabled={Boolean(recovery.commandId)}
-          onClick={() => {
-            setBase(latest?.id ?? null);
-            setEditing(true);
-            setNotice('');
-          }}
-        >
-          登记人工复测
-        </Button>
+      <div
+        className="report-retest-preview"
+        aria-label="人工复测记录"
+        role={editable ? 'button' : undefined}
+        tabIndex={editable ? 0 : undefined}
+        onClick={openCanvas}
+        onKeyDown={(e) => {
+          if (editable && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            openCanvas();
+          }
+        }}
+      >
+        <div className="report-retest-preview-heading">
+          <strong>人工复测记录</strong>
+          {savedDraft ? (
+            <Tag>复测草稿</Tag>
+          ) : latest ? (
+            <Tag>{retestOptions[latest.outcome]}</Tag>
+          ) : null}
+        </div>
+        {preview ? (
+          <EvidenceCanvasPreview value={preview} compact passive />
+        ) : (
+          <p className="caption">
+            {editable
+              ? '点击填写复测记录'
+              : retests
+                ? '尚无人工复测记录。'
+                : '正在读取复测记录。'}
+          </p>
+        )}
+      </div>
+      {latest && (
+        <details className="report-review-history">
+          <summary>已提交复测 · {retests?.length} 条</summary>
+          {retests?.map((entry) => (
+            <article key={entry.id}>
+              <p className="caption">
+                {entry.actorName} · {retestOptions[entry.outcome]} ·{' '}
+                <BeijingTime value={entry.observedAt} detail />
+                {entry.reportReview.stepOrdinal
+                  ? ' · 参考步骤 ' + entry.reportReview.stepOrdinal
+                  : ' · 用例级'}
+              </p>
+              <EvidenceCanvasPreview value={retestCanvas(entry)} />
+            </article>
+          ))}
+        </details>
       )}
-      {!readOnlyReason && editing && (
-        <section className="report-retest-editor" aria-label="人工复测画布">
-          <h3>登记人工复测</h3>
-          <ReviewImageAttachments
-            projectId={projectId}
-            runId={runId}
-            disabled={disabled}
-            value={draft.files}
-            onChange={(files) => change({ files })}
-            onBusyChange={setAttachmentBusy}
-            {...(pendingFiles ? { pendingFiles } : {})}
-            onPendingFilesChange={onPendingFiles}
-          >
-            <label>
-              复测记录
-              <Input.TextArea
-                rows={3}
-                maxLength={10000}
-                value={draft.note}
-                placeholder="描述真实环境中观察到的结果，可直接粘贴截图"
-                disabled={disabled}
-                onChange={(e) => change({ note: e.target.value })}
-              />
-            </label>
-          </ReviewImageAttachments>
-          <div className="report-retest-field-row">
+      {draft && (
+        <Modal
+          open
+          title="登记人工复测"
+          width={1000}
+          onCancel={() => {
+            if (!command.pending && !attachmentBusy) setDraft(undefined);
+          }}
+          footer={
+            <Space wrap>
+              <Button
+                disabled={command.pending || attachmentBusy}
+                onClick={() => setDraft(undefined)}
+              >
+                关闭
+              </Button>
+              <Button
+                disabled={
+                  disabled || attachmentBusy || !draft.value.body.trim()
+                }
+                onClick={() => cache(draft)}
+              >
+                保存草稿
+              </Button>
+              <Button
+                type="primary"
+                loading={command.pending}
+                disabled={
+                  disabled ||
+                  attachmentBusy ||
+                  !draft.value.body.trim() ||
+                  !draft.outcome ||
+                  !Number.isFinite(Date.parse(draft.time))
+                }
+                onClick={() => void save()}
+              >
+                提交复核
+              </Button>
+            </Space>
+          }
+        >
+          <p className="caption">
+            {content.title} · 结果 r{current.revisionNo}
+          </p>
+          <div className="report-retest-fields">
             <label>
               关联步骤
-              <InputNumber
+              <InputNumber<number>
+                aria-label="关联步骤"
                 min={1}
-                max={Math.max(steps.length, scope.stepOrdinal ?? 0, 0)}
+                max={Math.max(1, steps.length)}
                 value={draft.step ?? null}
-                disabled={disabled || (!steps.length && !scope.stepOrdinal)}
+                disabled={disabled || !steps.length}
                 placeholder="用例级"
-                onChange={(value) => change({ step: value ?? undefined })}
+                onChange={(n) => change({ step: n ?? undefined })}
               />
             </label>
             <label>
@@ -650,127 +791,64 @@ export function ReportResultReview({
               <Select
                 aria-label="复测结论"
                 value={draft.outcome}
+                disabled={disabled}
                 options={Object.entries(retestOptions).map(
                   ([value, label]) => ({ value, label }),
                 )}
-                disabled={disabled}
-                onChange={(outcome) => change({ outcome })}
                 placeholder="选择实际复测结论"
-              />
-            </label>
-          </div>
-          <details className="report-retest-context" open={!reference}>
-            <summary>环境、复现过程与复测时间</summary>
-            <p className="report-retest-source">
-              {environment} · {content.title}
-            </p>
-            <label>
-              复现过程
-              <Input.TextArea
-                rows={2}
-                maxLength={10000}
-                value={draft.reproduction}
-                disabled={disabled}
-                onChange={(e) => change({ reproduction: e.target.value })}
+                onChange={(outcome) => change({ outcome })}
               />
             </label>
             <label>
               复测时间
               <Input
+                aria-label="复测时间"
                 type="datetime-local"
                 value={draft.time}
                 disabled={disabled}
                 onChange={(e) => change({ time: e.target.value })}
               />
             </label>
-          </details>
+          </div>
+          <h3 className="report-retest-label">复测记录</h3>
+          <EvidenceCanvasEditor
+            projectId={projectId}
+            id="report-retest-note"
+            label="复测记录"
+            value={draft.value}
+            onChange={(value) => change({ value })}
+            onBusy={setAttachmentBusy}
+            large
+            disabled={disabled}
+          />
           {command.error && (
             <Alert
               type="error"
+              showIcon
               title={command.error}
               action={
-                <Button
-                  size="small"
-                  onClick={() => {
-                    setEditing(false);
-                    setReload((n) => n + 1);
-                  }}
-                >
-                  核对当前基准
+                <Button size="small" onClick={() => setReload((n) => n + 1)}>
+                  核对现有复测
                 </Button>
               }
             />
           )}
-          <Space wrap className="report-retest-submit">
-            <Button
-              disabled={disabled}
-              onClick={() =>
-                setNotice(
-                  cache(draft)
-                    ? '草稿已保存在此浏览器'
-                    : '当前浏览器无法保存草稿，此页仍保留输入',
-                )
+          {draft.base !== (latest?.id ?? null) && (
+            <Alert
+              type="warning"
+              showIcon
+              title="已有新的复测记录，请核对后继续。"
+              action={
+                <Button
+                  size="small"
+                  onClick={() => change({ base: latest?.id ?? null })}
+                >
+                  使用最新基准
+                </Button>
               }
-            >
-              保存草稿
-            </Button>
-            <Button
-              type="primary"
-              disabled={
-                disabled ||
-                attachmentBusy ||
-                !draft.outcome ||
-                !draft.note.trim() ||
-                !draft.reproduction.trim() ||
-                !draft.time
-              }
-              loading={command.pending}
-              onClick={() => void save()}
-            >
-              提交复核
-            </Button>
-          </Space>
-        </section>
-      )}
-      {latest && (
-        <details
-          className="report-review-history"
-          open={Boolean(readOnlyReason)}
-        >
-          <summary>
-            人工复测记录 · {retests?.length}{' '}
-            <Tag>{retestOptions[latest.outcome]}</Tag>
-          </summary>
-          {retests?.map((entry) => (
-            <article key={entry.id}>
-              <strong>{retestOptions[entry.outcome]}</strong>
-              <p className="caption">
-                <BeijingTime value={entry.observedAt} detail />
-                {entry.reportReview.stepOrdinal
-                  ? ` · 第 ${entry.reportReview.stepOrdinal} 步`
-                  : ' · 用例级'}
-              </p>
-              <p className="preserve-lines">{entry.reproduction}</p>
-              <p className="preserve-lines">{entry.note}</p>
-              {entry.images.length > 0 && (
-                <EvidenceGallery
-                  items={entry.images.map((image) => ({
-                    fileId: image.fileId,
-                    fileAvailable: image.fileAvailable,
-                    originalName: image.originalName,
-                    manifest: {
-                      localEvidenceId: image.fileId,
-                      type: 'screenshot',
-                      captureCompleteness: 'full',
-                    },
-                    source: 'manualAddition',
-                  }))}
-                  onOpen={onOpenFile}
-                />
-              )}
-            </article>
-          ))}
-        </details>
+            />
+          )}
+        </Modal>
       )}
       {detail && (
         <Modal
@@ -799,9 +877,13 @@ export function ReportResultReview({
           projectId={projectId}
           userId={userId}
           mode={issueMode}
-          scope={issueScope}
-          description={issueDescription}
+          scope={scope}
+          defaultTitle={current.content.resultSummary?.title ?? content.title}
+          aiDescription={issueDescription}
+          aiFiles={aiFiles}
+          onOpenFile={onOpenFile}
           retest={reproduced}
+          draft={savedDraft}
           needsRequirement={
             content.kind === 'API' &&
             item.scopeItem.requirementVersionId === null

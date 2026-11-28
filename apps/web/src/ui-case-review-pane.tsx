@@ -7,14 +7,18 @@ import {
 } from '../../../packages/contracts/src/assets';
 import { idSchema } from '../../../packages/contracts/src/base';
 import { uiCaseReviewDetailSchema } from '../../../packages/contracts/src/ui-reviews';
-import { api, describeError } from './api';
+import { api, ApiError, describeError } from './api';
 import { formatBeijingTime } from './beijing-time';
+import type { CaseSuggestionDraft } from './ui-case-suggestion-draft';
 
 type ReviewDetail = z.infer<typeof uiCaseReviewDetailSchema>;
+type Suggestion = ReviewDetail['suggestions'][number];
 const savedOpinionSchema = z.strictObject({
   opinionId: idSchema,
   asset: assetSchema,
 });
+const basis = (entry: Suggestion | undefined) =>
+  entry?.rowVersion ? { id: entry.id, rowVersion: entry.rowVersion } : null;
 
 export function UiCaseReviewPane({
   asset,
@@ -30,51 +34,67 @@ export function UiCaseReviewPane({
 }: {
   asset: Asset;
   review: ReviewDetail;
-  draft: string;
+  draft: CaseSuggestionDraft | undefined;
   writable: boolean;
   approving: boolean;
   approvalReasons: string[] | undefined;
-  onDraft: (value: string) => void;
+  onDraft: (value: CaseSuggestionDraft | undefined) => void;
   onBusy: (busy: boolean) => void;
   onApprove: () => void;
   onChanged: () => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const [conflict, setConflict] = useState<ReviewDetail>();
   const savingRef = useRef(false);
-  const command = useRef<{ id: string; body: string } | undefined>(undefined);
+  const command = useRef<{ id: string; fingerprint: string } | undefined>(
+    undefined,
+  );
+  const latest = (conflict ?? review).suggestions[0];
   const editing = writable && asset.reviewState !== 'approved';
-
+  const text = draft?.body ?? latest?.body ?? '';
+  const path = `/projects/${asset.projectId}/assets/${asset.id}/case-review`;
+  function type(body: string) {
+    if (body === (latest?.body ?? '')) onDraft(undefined);
+    else onDraft({ body, base: draft ? draft.base : basis(latest) });
+  }
   async function save() {
-    const body = draft.trim();
-    if (!body || !editing || savingRef.current || approving) return;
+    const body = draft?.body.trim();
+    if (!draft || !body || !editing || savingRef.current || approving) return;
     savingRef.current = true;
     setSaving(true);
     onBusy(true);
     setError(undefined);
-    setNotice(undefined);
-    if (command.current?.body !== body)
-      command.current = { id: crypto.randomUUID(), body };
+    const fingerprint = JSON.stringify([body, draft.base]);
+    if (command.current?.fingerprint !== fingerprint)
+      command.current = { id: crypto.randomUUID(), fingerprint };
     try {
       await api(
-        `/projects/${asset.projectId}/assets/${asset.id}/opinions`,
+        path,
         {
           method: 'POST',
           body: {
             commandId: command.current.id,
             body,
             targetRevisionId: asset.revisionId,
+            base: draft.base,
           },
         },
         savedOpinionSchema,
       );
       command.current = undefined;
-      onDraft('');
-      setNotice('评审建议已保存。');
+      setConflict(undefined);
+      onDraft(undefined);
       await onChanged();
     } catch (failure: unknown) {
       setError(describeError(failure));
+      if (failure instanceof ApiError && failure.status === 412) {
+        try {
+          setConflict(await api(path, {}, uiCaseReviewDetailSchema));
+        } catch (readFailure: unknown) {
+          setError(describeError(readFailure));
+        }
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -90,16 +110,22 @@ export function UiCaseReviewPane({
           <Input.TextArea
             id="ui-case-suggestion"
             rows={4}
-            value={draft}
+            value={text}
             maxLength={10000}
             placeholder="填写需要更正的步骤、条件或预期结果"
             disabled={saving || approving}
-            onChange={(event) => onDraft(event.target.value)}
+            onChange={(event) => type(event.target.value)}
           />
+          {latest?.editedAt && (
+            <div className="ui-case-last-editor">
+              最后编辑 · {latest.editedByName ?? latest.createdBy} ·{' '}
+              {formatBeijingTime(latest.editedAt, true)}
+            </div>
+          )}
           <Space wrap size={8}>
             <Button
               size="small"
-              disabled={!draft.trim() || approving}
+              disabled={!draft?.body.trim() || approving}
               loading={saving}
               onClick={() => void save()}
             >
@@ -109,9 +135,7 @@ export function UiCaseReviewPane({
               size="small"
               type="primary"
               loading={approving}
-              disabled={
-                saving || Boolean(draft.trim()) || approvalReasons?.length !== 0
-              }
+              disabled={saving || approvalReasons?.length !== 0}
               onClick={onApprove}
             >
               审批通过
@@ -119,12 +143,31 @@ export function UiCaseReviewPane({
           </Space>
         </div>
       )}
-      {notice && (
-        <Typography.Text type="success" role="status">
-          {notice}
-        </Typography.Text>
+      {conflict && (
+        <Alert
+          type="warning"
+          showIcon
+          title="当前建议已更新"
+          description={
+            <p className="preserve-lines">
+              {latest?.body ?? '当前没有共用建议。'}
+            </p>
+          }
+          action={
+            <Button
+              size="small"
+              disabled={conflict.revisionId !== asset.revisionId}
+              onClick={() => {
+                onDraft({ body: text, base: basis(latest) });
+                setError(undefined);
+              }}
+            >
+              使用最新基准
+            </Button>
+          }
+        />
       )}
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && !conflict && <Alert type="error" showIcon title={error} />}
       {editing && Boolean(approvalReasons?.length) && (
         <Typography.Text type="secondary">
           {approvalReasons?.join(' ')}
@@ -135,24 +178,10 @@ export function UiCaseReviewPane({
           已审批通过 r{review.latestApproval.revisionNo}
         </Typography.Text>
       )}
-      {review.suggestions.length > 0 && (
-        <div className="ui-case-saved-opinions">
-          <h3>已保存建议</h3>
-          {review.suggestions.map((suggestion) => (
-            <article key={suggestion.id}>
-              <span className="caption">
-                r{suggestion.sourceRevisionNo} ·{' '}
-                {formatBeijingTime(suggestion.createdAt, true)}
-              </span>
-              <p className="preserve-lines">{suggestion.body}</p>
-              {suggestion.response && (
-                <>
-                  <strong>处理说明</strong>
-                  <p className="preserve-lines">{suggestion.response}</p>
-                </>
-              )}
-            </article>
-          ))}
+      {latest?.response && (
+        <div className="ui-case-review-response">
+          <strong>处理说明 · 建议来自 r{latest.sourceRevisionNo}</strong>
+          <p className="preserve-lines">{latest.response}</p>
         </div>
       )}
     </>

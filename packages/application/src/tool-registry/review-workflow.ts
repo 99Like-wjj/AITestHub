@@ -17,7 +17,15 @@ import {
 } from '../../../contracts/src/issues.js';
 import type { Database } from '../../../persistence/src/database.js';
 import { requireProject } from '../access/policy.js';
-import { AssetService } from '../assets/service.js';
+import {
+  assetDirectoryCommitSchema,
+  assetDirectoryProposalSchema,
+  assetDirectoryScopeSchema,
+} from '../../../contracts/src/asset-directory.js';
+import { AssetDirectoryService } from '../assets/directory.js';
+import { saveCaseSuggestionSchema } from '../../../contracts/src/ui-reviews.js';
+import { ReviewService } from '../assets/reviews.js';
+import type { AssetService } from '../assets/service.js';
 import { IssueService } from '../issues/service.js';
 import { ResultService } from '../results/service.js';
 import type { PlanService } from '../plans/service.js';
@@ -33,12 +41,57 @@ const item = <T extends z.ZodType>(op: string, schema: T) =>
 export function registerReviewWorkflowTools(
   registry: BusinessToolRegistry,
   db: Database,
+  assets: AssetService,
   plans?: PlanService,
 ) {
-  const assets = new AssetService(db);
   const issues = new IssueService(db);
+  const reviews = new ReviewService(db);
   const results = new ResultService(db);
   const add = registry.add.bind(registry);
+  add(
+    'ath_reviews',
+    '读取和保存 UI 用例的共用评审建议。',
+    'case-review',
+    z.strictObject({ op: z.literal('case-review'), ...target }),
+    'read',
+    (actor, args) => reviews.caseDetail(actor, args.projectId, args.id),
+  );
+  add(
+    'ath_reviews',
+    '读取和保存 UI 用例的共用评审建议。',
+    'save-case-suggestion',
+    item('save-case-suggestion', saveCaseSuggestionSchema),
+    'write',
+    (actor, args) =>
+      reviews.saveCaseSuggestion(actor, args.projectId, args.id, args.input),
+  );
+  const directory = new AssetDirectoryService(db);
+  const directoryDescription =
+    '读取、预览和保存需求版本与用例类型对应的场景模块归组。';
+  add(
+    'ath_assets',
+    directoryDescription,
+    'directory',
+    input('directory', assetDirectoryScopeSchema),
+    'read',
+    (actor, args) => directory.read(actor, args.projectId, args.input),
+  );
+  add(
+    'ath_assets',
+    directoryDescription,
+    'directory-preview',
+    input('directory-preview', assetDirectoryProposalSchema),
+    'read',
+    (actor, args) => directory.preview(actor, args.projectId, args.input),
+  );
+  add(
+    'ath_assets',
+    directoryDescription,
+    'save-directory',
+    input('save-directory', assetDirectoryCommitSchema),
+    'write',
+    (actor, args) => directory.commit(actor, args.projectId, args.input),
+  );
   const asset =
     '维护 UI 场景和用例。import-preview 预览导入，import-ui 经精确确认提交，import-receipt 查原回执。';
   add(
