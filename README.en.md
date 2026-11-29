@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/ath-hero.svg" alt="AITestHub workflow: design and review, execution, evidence, and retesting" width="960">
+  <img src="apps/web/public/brand-f-color.png" alt="" width="72" height="72">
 </p>
 
 <h1 align="center">AITestHub</h1>
@@ -8,6 +8,10 @@
 
 <p align="center">
   <a href="#demo">Demo</a> · <a href="#screens">Screenshots</a> · <a href="#workflow">Workflow</a> · <a href="#skills">Skill ecosystem</a> · <a href="#get-started">Quick start</a> · <a href="#development">Self-host</a> · <a href="./README.md">简体中文</a>
+</p>
+
+<p align="center">
+  <img src="docs/readme/ath-hero.svg" alt="AITestHub workflow: design and review, execution, evidence, and retesting" width="960">
 </p>
 
 AITestHub brings **requirements, test cases, UI and API execution, evidence, defects, and retests** into one project. AI can draft cases from requirements and project knowledge, run browser tests locally, or turn API documentation into regression assets. The platform records permissions, human reviews, versions, and run history so teams can trace how a result was reached.

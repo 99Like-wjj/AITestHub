@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/ath-hero.svg" alt="AITestHub：从设计评审、测试执行到证据和复测" width="960">
+  <img src="apps/web/public/brand-f-color.png" alt="" width="72" height="72">
 </p>
 
 <h1 align="center">AITestHub</h1>
@@ -8,6 +8,10 @@
 
 <p align="center">
   <a href="#demo">在线演示</a> · <a href="#screens">界面截图</a> · <a href="#workflow">测试工作流</a> · <a href="#skills">Skill 生态</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a> · <a href="./README.en.md">English</a>
+</p>
+
+<p align="center">
+  <img src="docs/readme/ath-hero.svg" alt="AITestHub：从设计评审、测试执行到证据和复测" width="960">
 </p>
 
 AITestHub 把**需求、测试用例、UI/API 执行、证据、缺陷和复测**串进同一个项目。AI 可以基于需求和项目知识起草用例，在本地执行浏览器测试，或把接口文档整理为平台原生的 API 回归资产；平台保留权限、人工评审、版本和运行历史，让团队能回查每条结论从哪来。
