@@ -5,7 +5,6 @@ import {
   App,
   Button,
   Card,
-  Empty,
   Input,
   Select,
   Skeleton,
@@ -42,7 +41,11 @@ import {
   type ExplorerNode,
 } from './explorer-tree';
 import { PageHeading } from './page-heading';
-import { ResultFilters } from './result-list';
+import {
+  ResultFilters,
+  ResultListState,
+  noMatchingResultsHint,
+} from './result-list';
 import { RequirementDirectory } from './requirement-directory';
 import {
   RequirementBasisNotice,
@@ -179,30 +182,6 @@ function navigationNodes(
 }
 
 export function ApiAutomationPage({
-  project,
-  userId,
-  onNavigate,
-}: {
-  project: Project | null;
-  userId: string;
-  onNavigate: (hash: string) => void;
-}) {
-  if (!project)
-    return (
-      <Card>
-        <Empty description="请选择可访问的项目。" />
-      </Card>
-    );
-  return (
-    <ProjectAutomation
-      project={project}
-      userId={userId}
-      onNavigate={onNavigate}
-    />
-  );
-}
-
-function ProjectAutomation({
   project,
   userId,
   onNavigate,
@@ -827,7 +806,19 @@ function ProjectAutomation({
                 size="small"
                 loading={loading}
                 dataSource={chosenCases}
-                locale={{ emptyText: '当前目录暂无用例' }}
+                locale={{
+                  emptyText:
+                    loading || error ? (
+                      false
+                    ) : (
+                      <ResultListState
+                        state={tag ? 'no-match' : 'empty'}
+                        title={tag ? '没有匹配的自动化用例' : '暂无自动化用例'}
+                        description={tag ? noMatchingResultsHint : undefined}
+                        size="compact"
+                      />
+                    ),
+                }}
                 columns={[
                   {
                     title: '用例',

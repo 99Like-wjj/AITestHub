@@ -1213,7 +1213,7 @@ export function readDiagnosticRestoration(): DiagnosticRestoration | null {
   const command = idSchema.safeParse(query.get('debugCommandId'));
   return command.success ? { kind: 'command', id: command.data } : null;
 }
-export function ApiDiagnosticPage({ project }: { project: Project | null }) {
+export function ApiDiagnosticPage({ project }: { project: Project }) {
   const [form] = Form.useForm<{ kind: 'command' | 'run'; id: string }>();
   const [restoration, setRestoration] = useState<DiagnosticRestoration | null>(
     readDiagnosticRestoration,
@@ -1230,20 +1230,13 @@ export function ApiDiagnosticPage({ project }: { project: Project | null }) {
   const queryProject = new URLSearchParams(
     window.location.hash.split('?')[1],
   ).get('projectId');
-  const contextMatches = !queryProject || queryProject === project?.id;
+  const contextMatches = !queryProject || queryProject === project.id;
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <RecoveryBlock
         title="查询原接口诊断"
         description="按原诊断轮次或提交标识查看当前项目的调试记录。"
       >
-        {!project && (
-          <Alert
-            type="info"
-            title="请选择当前有效项目，再查询该项目原诊断。"
-            showIcon
-          />
-        )}
         {!contextMatches && (
           <Alert
             type="warning"
@@ -1263,8 +1256,7 @@ export function ApiDiagnosticPage({ project }: { project: Project | null }) {
               return;
             }
             setError(undefined);
-            if (project)
-              window.location.hash = `api-regression?projectId=${project.id}&${values.kind === 'run' ? 'debugRunId' : 'debugCommandId'}=${parsed.data}`;
+            window.location.hash = `api-regression?projectId=${project.id}&${values.kind === 'run' ? 'debugRunId' : 'debugCommandId'}=${parsed.data}`;
           }}
         >
           <Form.Item name="kind" label="记录类型">
@@ -1280,7 +1272,7 @@ export function ApiDiagnosticPage({ project }: { project: Project | null }) {
           </Form.Item>
         </RecoveryQueryForm>
       </RecoveryBlock>
-      {project && contextMatches && restoration && (
+      {contextMatches && restoration && (
         <Modal
           open
           width={900}

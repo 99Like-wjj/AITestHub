@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -287,7 +288,15 @@ export function PersonalUsagePanel() {
             dataSource={modelRows}
             pagination={false}
             scroll={{ x: 720 }}
-            locale={{ emptyText: '当前范围尚无模型调用记录。' }}
+            locale={{
+              emptyText: (
+                <ResultListState
+                  state="empty"
+                  size="compact"
+                  title="暂无模型调用记录"
+                />
+              ),
+            }}
             columns={[
               {
                 title: '模型',
@@ -413,6 +422,15 @@ export function PlatformUsagePanel() {
               size="small"
               rowKey={(entry) => `${entry.model_key}:${entry.source}`}
               dataSource={modelRows}
+              locale={{
+                emptyText: (
+                  <ResultListState
+                    state="empty"
+                    size="compact"
+                    title="暂无模型调用记录"
+                  />
+                ),
+              }}
               pagination={false}
               columns={[
                 {
@@ -459,6 +477,15 @@ export function PlatformUsagePanel() {
             <Table
               className="section-alert"
               rowKey="source"
+              locale={{
+                emptyText: (
+                  <ResultListState
+                    state="empty"
+                    size="compact"
+                    title="暂无各用途调用记录"
+                  />
+                ),
+              }}
               size="small"
               pagination={false}
               dataSource={data.bySource.filter(
@@ -483,6 +510,15 @@ export function PlatformUsagePanel() {
             />
             <Table
               rowKey="user_id"
+              locale={{
+                emptyText: (
+                  <ResultListState
+                    state="empty"
+                    size="compact"
+                    title="暂无用户用量记录"
+                  />
+                ),
+              }}
               size="small"
               dataSource={data.byUser.filter((entry) => entry.tokens !== null)}
               pagination={{ pageSize: 20 }}

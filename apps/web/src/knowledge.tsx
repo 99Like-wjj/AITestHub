@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { App, Modal, Tooltip } from 'antd';
@@ -1720,7 +1721,7 @@ function ExportDialog({
   );
 }
 
-export function KnowledgePage({ project }: { project: Project | null }) {
+export function KnowledgePage({ project }: { project: Project }) {
   const { message } = App.useApp();
   const [spaces, setSpaces] = useState<KSpace[]>([]);
   const [spaceId, setSpaceId] = useState('');
@@ -1765,7 +1766,7 @@ export function KnowledgePage({ project }: { project: Project | null }) {
   useEffect(() => {
     const query = new URLSearchParams(linkedHash.split('?')[1]);
     const raw = query.get('comparisonId');
-    if (!raw || !project) return;
+    if (!raw) return;
     const id = idSchema.safeParse(raw);
     if (!id.success) {
       setError('知识比较链接的标识无效。');
@@ -1793,11 +1794,11 @@ export function KnowledgePage({ project }: { project: Project | null }) {
         if (!abort.signal.aborted) setError(describeError(failure));
       });
     return () => abort.abort();
-  }, [project?.id, linkedHash]);
+  }, [project.id, linkedHash]);
   const [exporting, setExporting] = useState<Project>();
   const generation = useRef(0);
-  const currentProject = useRef(project?.id);
-  currentProject.current = project?.id;
+  const currentProject = useRef(project.id);
+  currentProject.current = project.id;
   useEffect(() => {
     setSpaceId('');
     setQuery('');
@@ -1805,9 +1806,8 @@ export function KnowledgePage({ project }: { project: Project | null }) {
     setSpaces([]);
     setError('');
     setExporting(undefined);
-  }, [project?.id]);
+  }, [project.id]);
   useEffect(() => {
-    if (!project) return;
     const abort = new AbortController();
     void api(
       `${base(project.id)}/spaces`,
@@ -1821,9 +1821,8 @@ export function KnowledgePage({ project }: { project: Project | null }) {
         if (!abort.signal.aborted) setError(describeError(failure));
       });
     return () => abort.abort();
-  }, [project?.id, refresh]);
+  }, [project.id, refresh]);
   useEffect(() => {
-    if (!project) return;
     const abort = new AbortController();
     generation.current++;
     setLoading(true);
@@ -1855,9 +1854,9 @@ export function KnowledgePage({ project }: { project: Project | null }) {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, [project?.id, spaceId, query, includeDeleted, refresh]);
+  }, [project.id, spaceId, query, includeDeleted, refresh]);
   function more() {
-    if (!project || !cursor || loading) return;
+    if (!cursor || loading) return;
     const epoch = generation.current;
     setLoading(true);
     const params = new URLSearchParams({
@@ -1896,7 +1895,6 @@ export function KnowledgePage({ project }: { project: Project | null }) {
     void message.success(`项目“${target.name}”：${description}。`);
   }
   function edit(entry: KnowledgeIndexItem) {
-    if (!project) return;
     const target = { project, session: crypto.randomUUID() };
     void api(
       `${base(project.id)}/entries/${entry.id}`,
@@ -1917,7 +1915,6 @@ export function KnowledgePage({ project }: { project: Project | null }) {
       });
   }
   function prepareRemove(entry: KnowledgeIndexItem) {
-    if (!project) return;
     const target = { project, session: crypto.randomUUID() };
     void api(
       `${base(project.id)}/entries/${entry.id}/history`,
@@ -1934,16 +1931,6 @@ export function KnowledgePage({ project }: { project: Project | null }) {
           setError(describeError(failure));
       });
   }
-  if (!project)
-    return (
-      <div className="knowledge-page">
-        <div className="empty">
-          <Icon name="book" />
-          <h2>选择项目查看知识</h2>
-          <p>知识按当前项目权限读取，不默认加载所有项目全文。</p>
-        </div>
-      </div>
-    );
   const selectedSpace = spaces.find(
     (space) => space.id === spaceId && space.projectId === project.id,
   );
@@ -2134,14 +2121,15 @@ export function KnowledgePage({ project }: { project: Project | null }) {
         ))}
       </div>
       {!loading && !error && !entries.length && (
-        <div className="card empty">
-          <Icon name="book" />
-          <h2>当前范围没有知识条目</h2>
-          <p>
-            {query
-              ? '请调整检索条件；没有返回内容不代表已读取全文。'
-              : '可新增项目知识，或明确导入本地知识清单后比较。'}
-          </p>
+        <div className="card">
+          <ResultListState
+            state={query ? 'no-match' : 'empty'}
+            title={query ? '没有匹配的知识条目' : '暂无项目知识'}
+            icon={<Icon name="book" />}
+            description={
+              query ? '调整检索条件后重新查看。' : '可以新增或导入知识条目。'
+            }
+          />
         </div>
       )}
       <div className="between mt">

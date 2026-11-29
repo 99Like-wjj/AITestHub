@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -357,6 +358,18 @@ export function PlatformUsers({
         rowKey="id"
         dataSource={users}
         loading={loading}
+        locale={{
+          emptyText:
+            loading || error ? (
+              false
+            ) : (
+              <ResultListState
+                state={query ? 'no-match' : 'empty'}
+                size="compact"
+                title={query ? '没有匹配的账号' : '暂无账号'}
+              />
+            ),
+        }}
         pagination={{
           current: page,
           pageSize,

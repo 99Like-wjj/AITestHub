@@ -110,6 +110,64 @@
   color: var(--danger);
 }
 
+.project-availability-card {
+  overflow: hidden;
+}
+
+.result-list-state--page {
+  min-height: 276px;
+  padding: 38px 24px;
+}
+
+.result-list-state--page h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.result-list-state--page > .caption {
+  max-width: 40ch;
+  color: color-mix(in srgb, var(--muted) 76%, var(--text));
+}
+
+.result-list-state--page > .ant-btn {
+  margin-top: 8px;
+}
+
+.result-list-state-icon {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.result-list-state--page .result-list-state-icon {
+  width: 51px;
+  height: 51px;
+  margin-bottom: 4px;
+  border-radius: 13px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.result-list-state--page .result-list-state-icon .ico {
+  width: 28px;
+  height: 28px;
+}
+
+.result-list-state--compact {
+  min-height: 0;
+  padding: 16px 14px;
+  background: transparent;
+}
+
+@media (max-width: 700px) {
+  .result-list-state--page {
+    min-height: 242px;
+    padding: 30px 17px;
+  }
+}
+
 .result-list-loading p {
   margin-block: 0 10px;
 }

@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   Checkbox,
-  Empty,
   Input,
   Modal,
   Select,
@@ -71,7 +70,11 @@ import {
   requestNavigation,
 } from './navigation-guard';
 import { PageHeading } from './page-heading';
-import { ResultFilters } from './result-list';
+import {
+  ResultFilters,
+  ResultListState,
+  noMatchingResultsHint,
+} from './result-list';
 import { RequirementDirectory } from './requirement-directory';
 import { BeijingTime } from './beijing-time';
 import type { Project } from './types';
@@ -206,26 +209,6 @@ export function ApiCatalogPage({
   userId,
   onNavigate,
 }: {
-  project: Project | null;
-  userId: string;
-  onNavigate: (hash: string) => void;
-}) {
-  if (!project)
-    return (
-      <Card>
-        <Empty description="请选择可访问的项目。" />
-      </Card>
-    );
-  return (
-    <ProjectCatalog project={project} userId={userId} onNavigate={onNavigate} />
-  );
-}
-
-function ProjectCatalog({
-  project,
-  userId,
-  onNavigate,
-}: {
   project: Project;
   userId: string;
   onNavigate: (hash: string) => void;
@@ -238,6 +221,7 @@ function ProjectCatalog({
   const [method, setMethod] = useState<ApiInterfaceDefinition['method']>();
   const [status, setStatus] = useState<ApiInterfaceDefinition['status']>();
   const [tag, setTag] = useState<string>();
+  const filtered = Boolean(method || status || tag || search.trim());
   const [checked, setChecked] = useState<string[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [nodes, setNodes] = useState<ApiCatalogNode[]>([]);
@@ -985,7 +969,25 @@ function ProjectCatalog({
                     onChange: (keys) => setChecked(keys.map(String)),
                   }}
                   dataSource={visibleInterfaces()}
-                  locale={{ emptyText: '当前范围暂无接口' }}
+                  locale={{
+                    emptyText:
+                      loading || error ? (
+                        false
+                      ) : (
+                        <ResultListState
+                          state={filtered ? 'no-match' : 'empty'}
+                          title={filtered ? '没有匹配的接口' : '暂无接口'}
+                          description={
+                            filtered
+                              ? search.trim()
+                                ? '调整目录搜索词，或清空结果筛选。'
+                                : noMatchingResultsHint
+                              : undefined
+                          }
+                          size="compact"
+                        />
+                      ),
+                  }}
                   columns={[
                     {
                       title: '接口',

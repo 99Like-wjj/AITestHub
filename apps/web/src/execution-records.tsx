@@ -25,6 +25,7 @@ import { BulkActionBar } from './bulk-action-bar';
 import {
   ResultFilters,
   ResultListState,
+  noMatchingResultsHint,
   ResultPagination,
 } from './result-list';
 
@@ -62,12 +63,14 @@ export function ExecutionRecords({
   userId,
   refreshKey,
   onReport,
+  onViewPlans,
   onRun,
 }: {
   project: Project;
   userId: string;
   refreshKey: number;
   onReport: (id: string) => void;
+  onViewPlans: () => void;
   onRun: (id: string) => void;
 }) {
   const [kind, setKind] = useState<'UI' | 'API'>(() =>
@@ -627,17 +630,27 @@ export function ExecutionRecords({
           ) : query || state ? (
             <ResultListState
               state="no-match"
-              title="没有符合条件的执行记录"
-              description="可调整搜索和状态，或清空结果筛选。"
-              action={
-                <Button onClick={clearResultFilters}>清空结果筛选</Button>
+              title={
+                origin === 'archive'
+                  ? '没有匹配的独立归档'
+                  : '没有匹配的执行记录'
               }
+              description={noMatchingResultsHint}
             />
           ) : (
             <ResultListState
               state="empty"
-              title="此范围暂无执行记录"
-              description="UI 由本地 AI 发起，接口由平台按计划运行。"
+              title={origin === 'archive' ? '暂无独立归档' : '暂无执行记录'}
+              description={
+                origin === 'archive'
+                  ? '上传本地独立归档后，这里会显示归档记录。'
+                  : '完成一次测试执行后，这里会显示执行记录和报告。'
+              }
+              action={
+                origin === 'formal' ? (
+                  <Button onClick={onViewPlans}>查看测试计划</Button>
+                ) : undefined
+              }
             />
           )}
         </section>

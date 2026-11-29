@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import {
   Alert,
   Avatar,
@@ -571,11 +572,17 @@ export function WorkspaceSidebar({
                   );
                 })}
                 {!sidebar.groups.length && (
-                  <p className="small-empty">
-                    {projectName
-                      ? '当前项目尚无可显示的本人参与分组'
-                      : '个人对话可继续；请在输入框项目选择器选择有效项目。'}
-                  </p>
+                  <ResultListState
+                    state="empty"
+                    size="compact"
+                    title={
+                      projectName
+                        ? '暂无本人参与的需求'
+                        : projects.length
+                          ? '尚未选择关联项目'
+                          : '暂无项目可关联'
+                    }
+                  />
                 )}
               </section>
               <section aria-label="个人最近对话">
@@ -592,9 +599,11 @@ export function WorkspaceSidebar({
                   />
                 ))}
                 {!sidebar.recent.length && (
-                  <Typography.Text type="secondary" className="small-empty">
-                    暂无个人最近对话
-                  </Typography.Text>
+                  <ResultListState
+                    state="empty"
+                    size="compact"
+                    title="暂无个人对话"
+                  />
                 )}
               </section>
             </>

@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  Dropdown,
-  Empty,
-  Skeleton,
-  Tooltip,
-} from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Skeleton, Tooltip } from 'antd';
 import { ExplorerTree, type ExplorerNode } from './explorer-tree';
 import { groupDirectory } from './asset-directory';
 import { EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
@@ -81,7 +72,7 @@ export function AssetsPage({
   userId,
   scope: linkedScope,
 }: {
-  project: Project | null;
+  project: Project;
   userId: string;
   scope: CaseScope | null;
 }) {
@@ -116,10 +107,10 @@ export function AssetsPage({
   const [editor, setEditor] = useState<AssetEditorTarget | null>(null);
   const loadEpoch = useRef(0);
   const browseContext = useRef<string | null>(null);
-  const tester = project?.roles.includes('tester') ?? false;
+  const tester = project.roles.includes('tester');
   const canDraft = canEditProjectAssets(project);
   const requirementId =
-    caseRoute.projectId === project?.id ? caseRoute.requirementId : undefined;
+    caseRoute.projectId === project.id ? caseRoute.requirementId : undefined;
   const selectedRequirement = navigation.requirements.find(
     (requirement) => requirement.id === requirementId,
   );
@@ -219,12 +210,6 @@ export function AssetsPage({
   );
   async function load(signal?: AbortSignal) {
     const epoch = ++loadEpoch.current;
-    if (!project) {
-      setAssets([]);
-      setNavigation({ requirements: [] });
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
       const query = new URLSearchParams({
@@ -263,7 +248,7 @@ export function AssetsPage({
   }
   useEffect(() => {
     const controller = new AbortController();
-    const context = `${project?.id}:${kind}:${requirementId}:${pinnedVersion?.requirementVersionId}`;
+    const context = `${project.id}:${kind}:${requirementId}:${pinnedVersion?.requirementVersionId}`;
     const changedContext = browseContext.current !== context;
     browseContext.current = context;
     setAssets([]);
@@ -275,7 +260,7 @@ export function AssetsPage({
     void load(controller.signal);
     return () => controller.abort();
   }, [
-    project?.id,
+    project.id,
     kind,
     requirementId,
     pinnedVersion?.requirementVersionId,
@@ -292,7 +277,7 @@ export function AssetsPage({
     return () => window.removeEventListener('hashchange', update);
   }, []);
   useEffect(() => {
-    if (!project || loading || readerWorkspace) return;
+    if (loading || readerWorkspace) return;
     const query = new URLSearchParams(window.location.hash.split('?')[1]);
     const assetId = z.uuid().safeParse(query.get('assetId'));
     if (!assetId.success) return;
@@ -322,7 +307,7 @@ export function AssetsPage({
         if (!controller.signal.aborted) setError(describeError(failure));
       });
     return () => controller.abort();
-  }, [project?.id, loading, readerWorkspace, navigation]);
+  }, [project.id, loading, readerWorkspace, navigation]);
 
   function libraryReview(value: string) {
     setReviewFilter(value);
@@ -359,7 +344,6 @@ export function AssetsPage({
     openWorkspace(scope, availablePrevious ? previous : firstInModule?.id);
   }
   function selectRequirement(id: string) {
-    if (!project) return;
     if (id === 'all' || navigation.requirements.some((item) => item.id === id))
       changeScope(id === 'all' ? null : id);
   }
@@ -367,7 +351,6 @@ export function AssetsPage({
     nextRequirementId: string | null,
     selection?: { sceneId?: string; moduleId?: string },
   ) {
-    if (!project) return;
     setCoverage(false);
     const query = new URLSearchParams({ projectId: project.id });
     if (nextRequirementId) query.set('requirementId', nextRequirementId);
@@ -453,7 +436,6 @@ export function AssetsPage({
     }, true);
   }
   function requirementScope(id: string, versionId?: string): CaseScope | null {
-    if (!project) return null;
     const requirement = navigation.requirements.find((item) => item.id === id);
     const version = requirement?.versions.find(
       (item) => item.id === (versionId ?? requirement.currentVersionId),
@@ -668,12 +650,6 @@ export function AssetsPage({
     ],
     [navigation.requirements, directory],
   );
-  if (!project)
-    return (
-      <Card>
-        <Empty description="请先选择当前有效项目，再浏览和维护用例。" />
-      </Card>
-    );
   return (
     <>
       {immersive && !scope && (

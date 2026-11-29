@@ -4,7 +4,6 @@ import {
   Alert,
   App,
   Button,
-  Card,
   Checkbox,
   Descriptions,
   Form,
@@ -55,6 +54,7 @@ import { DetailDrawer } from './detail-drawer';
 import {
   ResultFilters,
   ResultListState,
+  noMatchingResultsHint,
   ResultPagination,
 } from './result-list';
 import { PageHeading } from './page-heading';
@@ -914,11 +914,11 @@ export function PlansPage({
   project,
   userId,
 }: {
-  project: Project | null;
+  project: Project;
   userId: string;
 }) {
   const { message } = App.useApp();
-  const [handoff, setHandoff] = useState(() => readPlanHandoff(project?.id));
+  const [handoff, setHandoff] = useState(() => readPlanHandoff(project.id));
   const [kind, setKind] = useState<'UI' | 'API'>(() => handoff?.kind ?? 'UI');
   const [plans, setPlans] = useState<Plan[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
@@ -943,7 +943,7 @@ export function PlansPage({
           /* Names are optional; the immutable creator ID remains available. */
         });
     return () => controller.abort();
-  }, [project?.id, userId]);
+  }, [project.id, userId]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [scheduleError, setScheduleError] = useState('');
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
@@ -973,30 +973,26 @@ export function PlansPage({
   const [queueError, setQueueError] = useState<string>();
   const [pending, setPending] = useState(false);
   const queueCommand = usePlanningCommand(
-    project?.id ?? '',
-    preview ? `${project?.id}:queue:${preview.previewId}` : null,
+    project.id,
+    preview ? `${project.id}:queue:${preview.previewId}` : null,
     userId,
   );
-  const unresolved = usePlanningPending(project?.id, userId);
-  const tester = Boolean(userId && project?.roles.includes('tester'));
+  const unresolved = usePlanningPending(project.id, userId);
+  const tester = Boolean(userId && project.roles.includes('tester'));
   const listGeneration = useRef(0);
   const detailGeneration = useRef(0);
   const detailTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const onHashChange = () => {
-      const linked = readPlanHandoff(project?.id);
+      const linked = readPlanHandoff(project.id);
       setHandoff(linked);
       if (linked) setKind(linked.kind);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [project?.id]);
+  }, [project.id]);
   async function load(signal?: AbortSignal, append = false) {
     const generation = ++listGeneration.current;
-    if (!project) {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setError(undefined);
     const params = new URLSearchParams({
@@ -1089,21 +1085,20 @@ export function PlansPage({
       controller.abort();
       detailGeneration.current += 1;
     };
-  }, [project?.id, kind]);
+  }, [project.id, kind]);
   useEffect(() => {
     const controller = new AbortController();
     setPlans([]);
     setTotal(0);
     void load(controller.signal);
     return () => controller.abort();
-  }, [project?.id, kind, query]);
+  }, [project.id, kind, query]);
   useEffect(() => {
     if (!tester || !handoff || handoff.kind !== kind) return;
     setEditing(null);
     setEditorOpen(true);
   }, [tester, handoff, kind]);
   async function inspect(plan: Plan): Promise<boolean> {
-    if (!project) return false;
     const generation = ++detailGeneration.current;
     setDetail(null);
     setDetailLoading(true);
@@ -1127,7 +1122,7 @@ export function PlansPage({
     }
   }
   async function fixedScope(plan: Plan, revisionId = plan.planRevisionId) {
-    if (!project || plan.kind !== 'UI') return;
+    if (plan.kind !== 'UI') return;
     const generation = detailGeneration.current;
     setPending(true);
     setUiScope(null);
@@ -1147,7 +1142,7 @@ export function PlansPage({
     }
   }
   async function prepare(plan: Plan) {
-    if (!project || plan.kind !== 'API') return;
+    if (plan.kind !== 'API') return;
     const generation = ++detailGeneration.current;
     setDetail(null);
     setDetailLoading(false);
@@ -1182,7 +1177,7 @@ export function PlansPage({
     }
   }
   async function exportFixedScope() {
-    if (!project || !uiScope) return;
+    if (!uiScope) return;
     const generation = detailGeneration.current;
     setPending(true);
     setScopeError(undefined);
@@ -1212,7 +1207,7 @@ export function PlansPage({
     }
   }
   async function submit() {
-    if (!project || !preview) return;
+    if (!preview) return;
     setPending(true);
     setQueueError(undefined);
     try {
@@ -1249,7 +1244,7 @@ export function PlansPage({
     }
   }
   async function refreshRequest() {
-    if (!project || !queue) return;
+    if (!queue) return;
     try {
       setQueue(
         await api(
@@ -1262,12 +1257,6 @@ export function PlansPage({
       setQueueError(describeError(err));
     }
   }
-  if (!project)
-    return (
-      <Card>
-        <EmptyState />
-      </Card>
-    );
   const overlap = Boolean(
     preview &&
     (preview.existingRunIds.length || preview.existingRequestIds.length),
@@ -1358,20 +1347,19 @@ export function PlansPage({
               action={<Button onClick={() => void load()}>重新读取</Button>}
             />
           ) : query ? (
-            <ResultListState state="no-match" title="没有匹配的测试计划" />
+            <ResultListState
+              state="no-match"
+              title="没有匹配的测试计划"
+              description={noMatchingResultsHint}
+            />
           ) : (
             <ResultListState
               state="empty"
-              title={kind === 'UI' ? '还没有 UI 计划' : '还没有接口计划'}
-              description="从符合评审条件的资产中选择全部或部分用例。"
-              action={
-                <Button
-                  type="primary"
-                  disabled={!canCreate}
-                  onClick={openNewPlan}
-                >
-                  创建计划
-                </Button>
+              title="暂无测试计划"
+              description={
+                canCreate
+                  ? '可从右上角新建计划。'
+                  : '由项目测试人员创建计划后，这里会显示记录。'
               }
             />
           )}
@@ -1878,13 +1866,5 @@ export function PlansPage({
         )}
       </Modal>
     </PlanningActorContext.Provider>
-  );
-}
-
-function EmptyState() {
-  return (
-    <Typography.Paragraph>
-      请先选择当前有效项目，再查看和维护测试计划。
-    </Typography.Paragraph>
   );
 }

@@ -1,7 +1,11 @@
 import { SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Skeleton } from 'antd';
-import type { ReactNode } from 'react';
+import type { InputRef } from 'antd';
+import { useRef } from 'react';
+import type { ReactNode, Ref } from 'react';
 import './result-list.css';
+
+export const noMatchingResultsHint = '调整搜索词，或清空结果筛选。';
 
 interface ResultSearch {
   label: string;
@@ -21,9 +25,11 @@ export function FilterSearch({
   placeholder,
   maxLength,
   prefix,
-}: ResultSearch) {
+  inputRef,
+}: ResultSearch & { inputRef?: Ref<InputRef> }) {
   return (
     <Input
+      ref={inputRef}
       className="result-filter-search"
       aria-label={label}
       placeholder={placeholder ?? label}
@@ -53,6 +59,7 @@ export function ResultFilters({
   summary?: ReactNode;
   fullWidth?: boolean;
 }) {
+  const searchInput = useRef<InputRef>(null);
   return (
     <div
       className={
@@ -61,10 +68,17 @@ export function ResultFilters({
       role="group"
       aria-label="结果筛选"
     >
-      {search && <FilterSearch {...search} />}
+      {search && <FilterSearch {...search} inputRef={searchInput} />}
       {children}
       <div className="result-filter-clear">
-        <Button onClick={onReset}>清空结果筛选</Button>
+        <Button
+          onClick={() => {
+            onReset();
+            searchInput.current?.focus({ preventScroll: true });
+          }}
+        >
+          清空结果筛选
+        </Button>
         {clearExtras}
       </div>
       {summary !== undefined && (
@@ -81,11 +95,15 @@ export function ResultListState({
   title,
   description,
   action,
+  icon,
+  size = 'list',
 }: {
   state: 'loading' | 'empty' | 'no-match' | 'error';
   title: string;
   description?: ReactNode;
   action?: ReactNode;
+  icon?: ReactNode;
+  size?: 'list' | 'page' | 'compact';
 }) {
   if (state === 'loading')
     return (
@@ -98,10 +116,11 @@ export function ResultListState({
     );
   return (
     <div
-      className={`result-list-state result-list-state--${state}`}
+      className={`result-list-state result-list-state--${state} result-list-state--${size}`}
       role={state === 'error' ? 'alert' : 'status'}
     >
-      <strong>{title}</strong>
+      {icon && <span className="result-list-state-icon">{icon}</span>}
+      {size === 'page' ? <h2>{title}</h2> : <strong>{title}</strong>}
       {description && <div className="caption">{description}</div>}
       {action}
     </div>

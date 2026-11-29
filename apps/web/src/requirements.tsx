@@ -3,8 +3,6 @@ import {
   Alert,
   App,
   Button,
-  Card,
-  Empty,
   Modal,
   Pagination,
   Select,
@@ -63,6 +61,7 @@ import { ExplorerTree, type ExplorerNode } from './explorer-tree';
 import {
   ResultFilters,
   ResultListState,
+  noMatchingResultsHint,
   ResultPagination,
 } from './result-list';
 import { CommandDialog, useBusinessCommand } from './business-command';
@@ -136,7 +135,7 @@ export function RequirementsPage({
   onOpenCases,
 }: {
   me: Me;
-  project: Project | null;
+  project: Project;
   onOpenCases: (scope: CaseScope) => void;
 }) {
   const { message } = App.useApp();
@@ -185,7 +184,7 @@ export function RequirementsPage({
   );
   const collaboration = useBusinessCommand(
     selectedId && collaborationBase?.id === selectedId
-      ? `${project?.id}:${selectedId}:${collaborationBase.rowVersion}`
+      ? `${project.id}:${selectedId}:${collaborationBase.rowVersion}`
       : null,
   );
   const dirtyRef = useRef(collaborationDirty),
@@ -197,15 +196,15 @@ export function RequirementsPage({
   const [mutating, setMutating] = useState(false);
   const listEpoch = useRef(0);
   const detailEpoch = useRef(0);
-  const tester = project?.roles.includes('tester') ?? false;
+  const tester = project.roles.includes('tester');
   const canEdit = canEditProjectRequirements(project);
   const pendingDeletions = usePendingRequirementDeletions(
     me.user.id,
-    project?.id,
+    project.id,
   );
   const [deletionTarget, setDeletionTarget] =
     useState<RequirementDeleteTarget | null>(null);
-  const deletionContext = `${me.user.id}:${project?.id}:${tester}`;
+  const deletionContext = `${me.user.id}:${project.id}:${tester}`;
   const deletionContextRef = useRef(deletionContext);
   deletionContextRef.current = deletionContext;
   const deletionPendingForSelected = pendingDeletions.records.some(
@@ -218,20 +217,13 @@ export function RequirementsPage({
     mutating ||
     composerOpen ||
     Boolean(pendingDeletions.error);
-  useEffect(() => setDeletionTarget(null), [me.user.id, project?.id, tester]);
+  useEffect(() => setDeletionTarget(null), [me.user.id, project.id, tester]);
   const selectedVersion = historicalVersionId
     ? historicalMaterials
     : detail?.currentVersion;
 
   async function load(signal?: AbortSignal) {
     const epoch = ++listEpoch.current;
-    if (!project) {
-      setRequirements([]);
-      setTotal(0);
-      setLoadedProjectId(null);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
       const response = await api(
@@ -266,7 +258,6 @@ export function RequirementsPage({
     signal?: AbortSignal,
   ) {
     const epoch = ++detailEpoch.current;
-    if (!project) return;
     setDetailLoading(true);
     setDetailError(undefined);
     try {
@@ -329,9 +320,8 @@ export function RequirementsPage({
     setTotal(0);
     setLoadedProjectId(null);
     setPage(1);
-  }, [project?.id]);
+  }, [project.id]);
   useEffect(() => {
-    if (!project) return;
     const controller = new AbortController();
     setDirectory([]);
     setDirectoryError(undefined);
@@ -349,7 +339,7 @@ export function RequirementsPage({
       },
     );
     return () => controller.abort();
-  }, [project?.id, archived, requirements]);
+  }, [project.id, archived, requirements]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedSearch(search.trim());
@@ -362,7 +352,7 @@ export function RequirementsPage({
     void load(controller.signal);
     return () => controller.abort();
   }, [
-    project?.id,
+    project.id,
     archived,
     participation,
     status,
@@ -381,13 +371,13 @@ export function RequirementsPage({
     setHistoricalMaterials(undefined);
     void loadDetail(selectedId, historicalVersionId, controller.signal);
     return () => controller.abort();
-  }, [selectedId, historicalVersionId, project?.id]);
+  }, [selectedId, historicalVersionId, project.id]);
   useEffect(() => {
     function followLink() {
       const [page, search] = window.location.hash.split('?');
       if (page !== '#requirements') return;
       const query = new URLSearchParams(search);
-      if (query.get('projectId') !== project?.id) return;
+      if (query.get('projectId') !== project.id) return;
       const selected = idSchema.safeParse(query.get('requirementId'));
       if (selected.success) {
         setHistoricalVersionId(
@@ -399,7 +389,7 @@ export function RequirementsPage({
     followLink();
     window.addEventListener('hashchange', followLink);
     return () => window.removeEventListener('hashchange', followLink);
-  }, [project?.id]);
+  }, [project.id]);
 
   function clearResultFilters() {
     setSearch('');
@@ -471,7 +461,7 @@ export function RequirementsPage({
     }
   }
   async function recoverCollaboration() {
-    if (!project || !selectedId) return;
+    if (!selectedId) return;
     const commandId = collaboration.commandId;
     const epoch = detailEpoch.current;
     const settleBrowserRecord = () => {
@@ -532,7 +522,7 @@ export function RequirementsPage({
       if (
         record.userId !== me.user.id ||
         record.operation !== 'requirements.collaboration' ||
-        record.projectId !== project?.id ||
+        record.projectId !== project.id ||
         record.targetId !== selectedId ||
         record.commandId !== collaboration.commandId
       )
@@ -544,9 +534,9 @@ export function RequirementsPage({
     };
     window.addEventListener(identityCommandSettled, settle);
     return () => window.removeEventListener(identityCommandSettled, settle);
-  }, [me.user.id, project?.id, selectedId, collaboration.commandId]);
+  }, [me.user.id, project.id, selectedId, collaboration.commandId]);
   async function archiveRequirement() {
-    if (!project || !detail || deletionPendingForSelected) return;
+    if (!detail || deletionPendingForSelected) return;
     setMutating(true);
     setDetailError(undefined);
     try {
@@ -597,18 +587,6 @@ export function RequirementsPage({
     })),
   ];
 
-  if (!project)
-    return (
-      <Card>
-        <Empty
-          description={
-            me.projects.length
-              ? '请先选择当前有效项目，再访问需求管理。'
-              : '当前没有可访问的项目。请联系项目管理员添加成员，再访问需求管理。'
-          }
-        />
-      </Card>
-    );
   return (
     <>
       <section className="requirements-page">
@@ -878,14 +856,9 @@ export function RequirementsPage({
                             title={
                               archived
                                 ? '没有匹配的已归档需求'
-                                : '没有符合条件的需求'
+                                : '没有匹配的需求'
                             }
-                            description="可调整搜索和状态，或清空结果筛选。"
-                            action={
-                              <Button onClick={clearResultFilters}>
-                                清空结果筛选
-                              </Button>
-                            }
+                            description={noMatchingResultsHint}
                           />
                         ) : (
                           <ResultListState
@@ -893,7 +866,7 @@ export function RequirementsPage({
                             title={
                               participation === 'mine'
                                 ? '暂无我参与的需求'
-                                : '此项目暂无当前需求'
+                                : '暂无需求'
                             }
                             description={
                               participation === 'mine'

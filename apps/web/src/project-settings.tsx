@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   App,
   Button,
   Card,
   Checkbox,
-  Empty,
   Form,
   Input,
   Modal,
@@ -24,10 +23,13 @@ import {
   userSummarySchema,
   type Project,
 } from '../../../packages/contracts/src/identity';
-import { api, describeError } from './api';
+import { api, describeError, isUncertainMutationError } from './api';
 import { roleLabels, roleOptions } from './types';
 import type { ProjectMember, Role } from './types';
 import { uiLayers } from './ui-layers';
+import { AppIcon } from './app-icon';
+import { noAvailableProjects } from './project-availability';
+import { ResultListState } from './result-list';
 
 const userSearchSchema = z.object({ users: z.array(userSummarySchema) });
 const projectListSchema = z.object({ projects: z.array(projectSchema) });
@@ -275,7 +277,7 @@ export function ProjectSettings({
   onMembershipChanged,
   onCloseDialog,
 }: {
-  project: Project | null;
+  project: Project;
   canManage: boolean;
   onMembershipChanged: () => Promise<void>;
   onCloseDialog?: () => void;
@@ -289,11 +291,6 @@ export function ProjectSettings({
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   async function load(signal?: AbortSignal) {
-    if (!project) {
-      setMembers([]);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
       const result = await api(
@@ -320,14 +317,13 @@ export function ProjectSettings({
     setEditorOpen(false);
     void load(controller.signal);
     return () => controller.abort();
-  }, [project?.id]);
+  }, [project.id]);
 
   async function saved() {
     await onMembershipChanged();
     await load();
   }
   function remove(member: ProjectMember) {
-    if (!project) return;
     const projectId = project.id;
     setConfirmingRemoval(true);
     modal.confirm({
@@ -353,8 +349,6 @@ export function ProjectSettings({
     });
   }
 
-  if (!project)
-    return <Empty description="请先选择当前有效项目，再查看项目与设置。" />;
   const addMember = canManage && (
     <Button
       icon={<PlusOutlined />}
@@ -499,6 +493,139 @@ export function ProjectSettings({
   );
 }
 
+const createdProjectSchema = z.object({ project: projectSchema });
+
+export function CreateProjectDialog({
+  open,
+  onClose,
+  onCreated,
+  onRefresh,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (project: Project) => Promise<void>;
+  onRefresh: () => Promise<void>;
+}) {
+  const [form] = Form.useForm<{ name: string; administratorIds: string[] }>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const [created, setCreated] = useState<Project>();
+  const [uncertain, setUncertain] = useState(false);
+  const busy = useRef(false);
+
+  function reset() {
+    form.resetFields();
+    setError(undefined);
+    setCreated(undefined);
+    setUncertain(false);
+  }
+
+  async function finish(values?: { name: string; administratorIds: string[] }) {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    setError(undefined);
+    let receipt = created;
+    try {
+      if (uncertain) {
+        await onRefresh();
+        // The existing endpoint has no idempotency key. Inspect the refreshed list
+        // before submitting a separate creation when the original result is unknown.
+      } else {
+        if (!receipt && values) {
+          const result = await api(
+            '/projects',
+            { method: 'POST', body: values },
+            createdProjectSchema,
+          );
+          receipt = result.project;
+          setCreated(receipt);
+        }
+        if (receipt) await onCreated(receipt);
+      }
+      onClose();
+    } catch (failure) {
+      if (receipt) {
+        setError('项目已创建，暂时无法读取最新项目。');
+      } else if (uncertain || isUncertainMutationError(failure)) {
+        setUncertain(true);
+        setError('暂时无法确认创建结果。请重新读取项目，核对后再提交。');
+      } else {
+        setError(describeError(failure));
+      }
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="创建项目"
+      open={open}
+      onCancel={() => {
+        if (!busy.current) onClose();
+      }}
+      onOk={() => (created || uncertain ? void finish() : form.submit())}
+      afterClose={reset}
+      okText={created || uncertain ? '重新读取项目' : '创建项目'}
+      closable={!pending}
+      keyboard={!pending}
+      maskClosable={!pending}
+      cancelText="取消"
+      confirmLoading={pending}
+      destroyOnHidden
+    >
+      {error && (
+        <Alert type="error" showIcon title={error} className="section-alert" />
+      )}
+      <Form
+        form={form}
+        layout="vertical"
+        disabled={pending || Boolean(created) || uncertain}
+        onFinish={(values: { name: string; administratorIds: string[] }) =>
+          void finish(values)
+        }
+      >
+        <Form.Item
+          name="name"
+          label="项目名称"
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              max: 200,
+              message: '请输入项目名称（不超过 200 字符）',
+            },
+          ]}
+        >
+          <Input autoFocus maxLength={200} />
+        </Form.Item>
+        <Form.Item
+          name="administratorIds"
+          label="项目管理员"
+          rules={[
+            {
+              required: true,
+              type: 'array',
+              min: 1,
+              message: '至少指定一名有效项目管理员',
+            },
+          ]}
+        >
+          <UserPicker
+            multiple
+            disabled={pending || Boolean(created) || uncertain}
+          />
+        </Form.Item>
+      </Form>
+      <Typography.Paragraph type="secondary">
+        被指定账号同时成为项目成员；业务角色在成员管理中另行设置。
+      </Typography.Paragraph>
+    </Modal>
+  );
+}
+
 export function PlatformProjects({
   onRefresh,
 }: {
@@ -509,8 +636,6 @@ export function PlatformProjects({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [form] = Form.useForm<{ name: string; administratorIds: string[] }>();
   async function load(signal?: AbortSignal) {
     setLoading(true);
     try {
@@ -534,20 +659,9 @@ export function PlatformProjects({
     void load(controller.signal);
     return () => controller.abort();
   }, []);
-  async function create(values: { name: string; administratorIds: string[] }) {
-    setPending(true);
-    setError(undefined);
-    try {
-      await api('/projects', { method: 'POST', body: values });
-      await load();
-      await onRefresh();
-      form.resetFields();
-      setOpen(false);
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setPending(false);
-    }
+  async function refreshProjects() {
+    await load();
+    await onRefresh();
   }
   const selected =
     projects.find((project) => project.id === selectedId) ?? null;
@@ -581,6 +695,19 @@ export function PlatformProjects({
           rowKey="id"
           loading={loading}
           dataSource={projects}
+          locale={{
+            emptyText:
+              loading || error ? (
+                false
+              ) : (
+                <ResultListState
+                  state="empty"
+                  title={noAvailableProjects}
+                  description="创建项目后即可继续。"
+                  icon={<AppIcon name="folder-closed" />}
+                />
+              ),
+          }}
           pagination={{ pageSize: 15 }}
           columns={[
             { title: '项目名称', dataIndex: 'name' },
@@ -611,56 +738,12 @@ export function PlatformProjects({
           onCloseDialog={() => setSelectedId(undefined)}
         />
       )}
-      <Modal
-        title="创建项目"
+      <CreateProjectDialog
         open={open}
-        onCancel={() => setOpen(false)}
-        onOk={() => form.submit()}
-        okText="创建项目"
-        cancelText="取消"
-        confirmLoading={pending}
-        destroyOnHidden
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values: { name: string; administratorIds: string[] }) =>
-            void create(values)
-          }
-        >
-          <Form.Item
-            name="name"
-            label="项目名称"
-            rules={[
-              {
-                required: true,
-                whitespace: true,
-                max: 200,
-                message: '请输入项目名称（不超过 200 字符）',
-              },
-            ]}
-          >
-            <Input disabled={pending} maxLength={200} />
-          </Form.Item>
-          <Form.Item
-            name="administratorIds"
-            label="项目管理员"
-            rules={[
-              {
-                required: true,
-                type: 'array',
-                min: 1,
-                message: '至少指定一名有效项目管理员',
-              },
-            ]}
-          >
-            <UserPicker multiple disabled={pending} />
-          </Form.Item>
-        </Form>
-        <Typography.Paragraph type="secondary">
-          被指定账号同时成为项目成员；业务角色在成员管理中另行设置。
-        </Typography.Paragraph>
-      </Modal>
+        onClose={() => setOpen(false)}
+        onCreated={refreshProjects}
+        onRefresh={refreshProjects}
+      />
     </Space>
   );
 }

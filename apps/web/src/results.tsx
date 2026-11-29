@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Descriptions,
-  Empty,
   Form,
   Input,
   Select,
@@ -99,9 +98,11 @@ function issueReturnLink(query: URLSearchParams, projectId: string) {
 export function ResultsPage({
   project,
   userId,
+  onViewPlans,
 }: {
-  project: Project | null;
+  project: Project;
   userId: string;
+  onViewPlans: () => void;
 }) {
   const [recordsVersion, setRecordsVersion] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -145,8 +146,8 @@ export function ResultsPage({
   const detailEpoch = useRef(0);
   const historyEpoch = useRef(0);
   const lookupGuard = useRef(new ReportRecoveryQueryGuard());
-  const lookupContext = useRef({ ownerId: userId, projectId: project?.id });
-  lookupContext.current = { ownerId: userId, projectId: project?.id };
+  const lookupContext = useRef({ ownerId: userId, projectId: project.id });
+  lookupContext.current = { ownerId: userId, projectId: project.id };
   function currentLookupQuery(): ReportRecoveryQuery | null {
     const { ownerId, projectId } = lookupContext.current;
     if (!projectId || currentIdentityOwner() !== ownerId) return null;
@@ -180,13 +181,13 @@ export function ResultsPage({
   const queryProject = new URLSearchParams(
     window.location.hash.split('?')[1],
   ).get('projectId');
-  const contextMatches = !queryProject || queryProject === project?.id;
+  const contextMatches = !queryProject || queryProject === project.id;
   function load() {
     setRecordsVersion((value) => value + 1);
   }
   async function loadReport(signal?: AbortSignal) {
     const epoch = ++detailEpoch.current;
-    if (!project || !reportId || !contextMatches) return;
+    if (!reportId || !contextMatches) return;
     setDetailLoading(true);
     try {
       const response = await api(
@@ -214,7 +215,7 @@ export function ResultsPage({
     setPreview(null);
     clearLookup();
     return () => lookupGuard.current.invalidate();
-  }, [project?.id, userId]);
+  }, [project.id, userId]);
   useEffect(() => subscribeIdentityChanges(clearLookup), []);
   useEffect(() => {
     function update() {
@@ -232,7 +233,7 @@ export function ResultsPage({
     setDetailError(undefined);
     void loadReport(controller.signal);
     return () => controller.abort();
-  }, [project?.id, reportId, contextMatches]);
+  }, [project.id, reportId, contextMatches]);
   useEffect(() => {
     const epoch = ++historyEpoch.current;
     const controller = new AbortController();
@@ -261,10 +262,9 @@ export function ResultsPage({
           setHistoryLoading(false);
       });
     return () => controller.abort();
-  }, [revisionId, project?.id, reportId, historyRetry]);
+  }, [revisionId, project.id, reportId, historyRetry]);
   useEffect(() => {
     function followLinkedRecord() {
-      if (!project) return;
       const query = new URLSearchParams(window.location.hash.split('?')[1]);
       if (query.get('projectId') && query.get('projectId') !== project.id)
         return;
@@ -296,7 +296,7 @@ export function ResultsPage({
     followLinkedRecord();
     window.addEventListener('hashchange', followLinkedRecord);
     return () => window.removeEventListener('hashchange', followLinkedRecord);
-  }, [project?.id, userId]);
+  }, [project.id, userId]);
   function closeResult() {
     if (visibleResult?.linked) {
       const query = new URLSearchParams(window.location.hash.split('?')[1]);
@@ -318,7 +318,7 @@ export function ResultsPage({
     setSelectedResult(null);
   }
   async function lookup(values: { kind: ReportRecoveryKind; id: string }) {
-    if (!project || currentIdentityOwner() !== userId) return;
+    if (currentIdentityOwner() !== userId) return;
     const request = lookupGuard.current.begin({
       ownerId: userId,
       identityEpoch: identityContextEpoch(),
@@ -386,7 +386,7 @@ export function ResultsPage({
     }
   }
   async function exportReport() {
-    if (!project || !reportId || exporting) return;
+    if (!reportId || exporting) return;
     const ownerEpoch = identityContextEpoch();
     setExporting(true);
     setDetailError(undefined);
@@ -442,8 +442,6 @@ export function ResultsPage({
     revisionId === 'current'
       ? (report?.facts ?? null)
       : (historical?.facts ?? null);
-  if (!project)
-    return <Empty description="请选择当前有效项目后查看执行与报告。" />;
   const explicitResult = idSchema.safeParse(
     new URLSearchParams(window.location.hash.split('?')[1]).get('resultId'),
   );
@@ -652,6 +650,7 @@ export function ResultsPage({
           project={project}
           refreshKey={recordsVersion}
           onReport={openReport}
+          onViewPlans={onViewPlans}
           onRun={(id) => {
             setLookupOpen(true);
             lookupForm.setFieldsValue({ kind: 'run', id });

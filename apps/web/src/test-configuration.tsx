@@ -1087,7 +1087,7 @@ export function TestConfigurationPage({
   project,
   databaseOnly = false,
 }: {
-  project: Project | null;
+  project: Project;
   databaseOnly?: boolean;
 }) {
   const { message } = App.useApp();
@@ -1112,7 +1112,6 @@ export function TestConfigurationPage({
   );
   async function load(signal?: AbortSignal) {
     const epoch = ++generation.current;
-    if (!project) return;
     setLoading(true);
     try {
       const result = await api(
@@ -1142,9 +1141,9 @@ export function TestConfigurationPage({
     setSelected(null);
     void load(controller.signal);
     return () => controller.abort();
-  }, [project?.id, kind]);
+  }, [project.id, kind]);
   useEffect(() => {
-    if (!project || kind !== 'environment') return;
+    if (kind !== 'environment') return;
     const controller = new AbortController();
     setReferences([]);
     setReferenceError(undefined);
@@ -1170,8 +1169,7 @@ export function TestConfigurationPage({
         );
     });
     return () => controller.abort();
-  }, [project?.id, kind, rows]);
-  if (!project) return <Empty description="请先选择当前有效项目。" />;
+  }, [project.id, kind, rows]);
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <section className="card pad configuration-card">

@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { groupDirectory } from './asset-directory';
-import { Button, Dropdown, Empty, Select, Skeleton } from 'antd';
+import { Button, Dropdown, Select, Skeleton } from 'antd';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { z } from 'zod';
 import {
@@ -10,7 +10,11 @@ import {
 import type { CaseScope } from './requirements';
 import { UiCaseStageBadge, uiStageForReviewState } from './ui-case-workbench';
 import { UiRequirementBasis } from './ui-requirement-basis';
-import { ResultFilters } from './result-list';
+import {
+  ResultFilters,
+  ResultListState,
+  noMatchingResultsHint,
+} from './result-list';
 
 type Requirement = z.infer<
   typeof assetNavigationSchema
@@ -88,6 +92,9 @@ export function UiCaseLibraryPane({
     rows.set(asset.parentId, group);
   }
   const keyword = search.trim().toLocaleLowerCase();
+  const filtered = Boolean(keyword || review !== 'all');
+  const noReviewMatches = review !== 'all' && cases.length === 0;
+
   const visibleScenarios = scenarios.filter(
     (scene) =>
       !keyword ||
@@ -203,8 +210,8 @@ export function UiCaseLibraryPane({
           {loading ? (
             <Skeleton active />
           ) : !available ? (
-            <Empty description="当前需求不在所选范围。" />
-          ) : visibleScenarios.length ? (
+            <ResultListState state="empty" title="当前需求不在所选范围" />
+          ) : visibleScenarios.length && !noReviewMatches ? (
             groupDirectory(visibleScenarios, (scene) => scene.module).map(
               (module) => (
                 <Fragment key={module.key}>
@@ -314,13 +321,22 @@ export function UiCaseLibraryPane({
               ),
             )
           ) : (
-            <Empty
+            <ResultListState
+              state={filtered ? 'no-match' : 'empty'}
+              title={filtered ? '没有匹配的 UI 用例' : '暂无 UI 用例'}
               description={
-                scenarios.length
-                  ? '没有匹配用例。可调整搜索条件或评审状态。'
+                filtered
+                  ? noMatchingResultsHint
                   : scope && canWrite
-                    ? '该需求暂无场景。可点击左侧需求旁的加号新增场景。'
-                    : '当前范围没有用例。'
+                    ? '可以从需求目录新增场景，再添加用例。'
+                    : !requirements.length
+                      ? '可以先在需求管理中查看或维护需求。'
+                      : undefined
+              }
+              action={
+                !scope && !filtered && !requirements.length ? (
+                  <Button href="#requirements">前往需求管理</Button>
+                ) : undefined
               }
             />
           )}

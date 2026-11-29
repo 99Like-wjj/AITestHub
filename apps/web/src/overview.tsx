@@ -1,6 +1,7 @@
+import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Button, Empty, Skeleton } from 'antd';
+import { Alert, Button, Skeleton } from 'antd';
 import { z } from 'zod';
 import { projectOverviewSchema } from '../../../packages/contracts/src/overview';
 import { api, describeError } from './api';
@@ -94,7 +95,7 @@ export function OverviewLoadingStats() {
   );
 }
 
-export function OverviewPage({ project }: { project: Project | null }) {
+export function OverviewPage({ project }: { project: Project }) {
   const [data, setData] = useState<z.infer<
     typeof projectOverviewSchema
   > | null>(null);
@@ -107,7 +108,6 @@ export function OverviewPage({ project }: { project: Project | null }) {
       generation = ++epoch.current;
     setData(null);
     setError(undefined);
-    if (!project) return;
     setLoading(true);
     void api(
       `/projects/${project.id}/overview`,
@@ -130,8 +130,7 @@ export function OverviewPage({ project }: { project: Project | null }) {
           setLoading(false);
       });
     return () => controller.abort();
-  }, [project?.id, refresh]);
-  if (!project) return <Empty description="请先选择当前有效项目。" />;
+  }, [project.id, refresh]);
   const go = (
     page: string,
     params: Record<string, string | undefined> = {},
@@ -325,9 +324,12 @@ export function OverviewPage({ project }: { project: Project | null }) {
                 </div>
               ))}
               {data.participatingRequirementsTotal === 0 && (
-                <p className="caption mt">
-                  暂未参与需求，可由项目成员维护参与名单。
-                </p>
+                <ResultListState
+                  state="empty"
+                  size="compact"
+                  title="暂无参与的需求"
+                  description="可在需求管理中维护参与名单。"
+                />
               )}
               {data.participatingRequirementsTotal >
                 data.participatingRequirements.length && (
@@ -382,9 +384,11 @@ export function OverviewPage({ project }: { project: Project | null }) {
                 </div>
               ))}
               {data.recentExecutions.length === 0 && (
-                <p className="caption mt">
-                  尚无执行记录。UI 由本地 AI 发起，接口由平台按计划运行。
-                </p>
+                <ResultListState
+                  state="empty"
+                  size="compact"
+                  title="暂无执行记录"
+                />
               )}
             </>
           ) : (

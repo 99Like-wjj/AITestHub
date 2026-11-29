@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal } from 'antd';
@@ -589,9 +590,12 @@ export function ExternalMcpAdminSettings() {
         <p className="caption mt">读取管理员服务配置…</p>
       )}
       {!loading && !error && !services.length && (
-        <p className="caption mt">
-          暂未配置外部服务。服务配置与用户个人Key分开维护。
-        </p>
+        <ResultListState
+          state="empty"
+          size="compact"
+          title="暂无外部 MCP 服务"
+          description="服务配置与用户个人 Key 分开维护。"
+        />
       )}
       {services.map((service) => (
         <div className="listrow" key={service.id}>

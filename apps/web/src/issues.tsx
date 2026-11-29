@@ -4,7 +4,6 @@ import {
   Alert,
   Button,
   Checkbox,
-  Empty,
   Form,
   Input,
   Select,
@@ -77,7 +76,11 @@ import { RequirementDirectory } from './requirement-directory';
 import { ExplorerTree, type ExplorerNode } from './explorer-tree';
 import { useIssueCounts, useIssueReadScope } from './issues-counts';
 import { BulkActionBar } from './bulk-action-bar';
-import { ResultFilters, ResultListState } from './result-list';
+import {
+  ResultFilters,
+  ResultListState,
+  noMatchingResultsHint,
+} from './result-list';
 import './issues-readability.css';
 
 type Scope = 'participated' | 'mine' | 'all';
@@ -230,17 +233,11 @@ function ExtraFinding({
   );
 }
 
-export function IssuesPage({
-  me,
-  project,
-}: {
-  me: Me;
-  project: Project | null;
-}) {
+export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   const [includeArchivedRequirements, setIncludeArchivedRequirements] =
     useState(false);
   const context = useIssueContext(
-    project?.id ?? null,
+    project.id,
     includeArchivedRequirements,
     me.user.id,
   );
@@ -261,7 +258,7 @@ export function IssuesPage({
       ? value
       : 'formal';
   });
-  const requirementScope = JSON.stringify([me.user.id, project?.id ?? null]);
+  const requirementScope = JSON.stringify([me.user.id, project.id]);
   const [requirementSelection, setRequirementSelection] = useState<{
     scope: string;
     id: string | null;
@@ -306,7 +303,7 @@ export function IssuesPage({
   );
   const listScope = useIssueReadScope(
     JSON.stringify([
-      project?.id,
+      project.id,
       scope,
       tab,
       requirementId,
@@ -345,7 +342,7 @@ export function IssuesPage({
     issueError = listCurrent ? listRecord.issueError : undefined,
     problemError = listCurrent ? listRecord.problemError : undefined;
   const aggregate = useIssueCounts(
-    project?.id ?? null,
+    project.id,
     issueCountsQuerySchema.parse({
       scope:
         scope === 'mine' ? 'mine' : tab === 'unassigned' ? 'unassigned' : 'all',
@@ -397,10 +394,10 @@ export function IssuesPage({
   const registerRefresh = useCallback((refresh: () => Promise<void>) => {
     refreshDetail.current = refresh;
   }, []);
-  const tester = project?.roles.includes('tester') ?? false;
-  const canCreate = tester || Boolean(project?.roles.includes('product'));
+  const tester = project.roles.includes('tester');
+  const canCreate = tester || project.roles.includes('product');
   async function load(signal?: AbortSignal) {
-    if (!project || !listScope.isCurrent()) return;
+    if (!listScope.isCurrent()) return;
     const current = ++epoch.current;
     const live = () =>
       !signal?.aborted && current === epoch.current && listScope.isCurrent();
@@ -503,7 +500,7 @@ export function IssuesPage({
       controller.abort();
     };
   }, [
-    project?.id,
+    project.id,
     scope,
     tab,
     requirementId,
@@ -571,15 +568,13 @@ export function IssuesPage({
       <ResultListState
         state="no-match"
         title={`没有符合条件的${record}`}
-        description="可调整条件，或清空结果筛选。"
-        action={<Button onClick={clearResultFilters}>清空结果筛选</Button>}
+        description={noMatchingResultsHint}
       />
     ) : (
       <ResultListState state="empty" title={`当前范围暂无${record}`} />
     );
   }
   function updateUrl(selected: IssueSelection | null) {
-    if (!project) return;
     const query = new URLSearchParams({ projectId: project.id, scope, tab });
     if (requirementId) query.set('requirementId', requirementId);
     if (requirementId && requirementVersion)
@@ -741,8 +736,6 @@ export function IssuesPage({
       : aggregate.status === 'error'
         ? '—'
         : (value ?? '—');
-  if (!project)
-    return <Empty description="请先选择当前有效项目后查看问题/缺陷。" />;
   return (
     <div className="issues-page">
       <PageHeading

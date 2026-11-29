@@ -8,15 +8,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { ErrorInfo, ReactNode } from 'react';
+import type { ComponentRef, ErrorInfo, ReactNode } from 'react';
 import {
   App as AntApp,
   Avatar,
   Button,
-  Card,
   ConfigProvider,
   Dropdown,
-  Empty,
   Layout,
   Menu,
   Result,
@@ -56,7 +54,7 @@ import { useSessionRenewal } from './session-renewal';
 import { AuthPage } from './auth';
 import { IdentityCommandRecovery } from './identity-command-recovery';
 import { roleLabels } from './types';
-import type { Me, Project } from './types';
+import type { Me } from './types';
 import type { CaseScope } from './requirements';
 import { NotificationBell, NotificationPanel } from './notifications';
 import { AppIcon } from './app-icon';
@@ -64,6 +62,11 @@ import { AppearanceToggle } from './appearance-toggle';
 import { saveWorkspacePreference } from './workspace-preferences';
 import { v3Theme } from './v3-theme';
 import { hasNavigationBlocker, requestNavigation } from './navigation-guard';
+import {
+  ProjectRequiredPage,
+  projectAvailability,
+  projectAvailabilityTitle,
+} from './project-availability';
 
 const PersonalSettings = lazy(() =>
   import('./personal-settings').then((module) => ({
@@ -73,6 +76,11 @@ const PersonalSettings = lazy(() =>
 const ProjectConfigurationPage = lazy(() =>
   import('./test-configuration').then((module) => ({
     default: module.ProjectConfigurationPage,
+  })),
+);
+const CreateProjectDialog = lazy(() =>
+  import('./project-settings').then((module) => ({
+    default: module.CreateProjectDialog,
   })),
 );
 const PlatformProjects = lazy(() =>
@@ -157,6 +165,17 @@ const pages = [
     icon: <ControlOutlined aria-hidden />,
   },
 ];
+const projectPageDescriptions: Readonly<Record<string, string | undefined>> = {
+  overview: '查看项目进展和待处理事项。',
+  requirements: '维护需求资料与协作范围，并进入需求对应的用例和缺陷。',
+  cases: '按需求和场景维护用例，逐条评审和批准。',
+  'api-catalog': '按产品模块管理接口契约、调试与引用。',
+  'api-regression': '配置独立的单接口用例和多步场景，按需关联需求。',
+  plans: 'UI 固定已审范围；接口每轮开始采用所引用用例的最新已审修订。',
+  reports: '查看测试执行记录、测试报告与独立归档。',
+  issues: '按需求聚焦责任和处理状态，原始事实与最终结论分别保留。',
+  knowledge: '维护项目的功能地图、通用规则和知识条目。',
+};
 const pageKeys = new Set([
   ...pages.map(({ key }) => key),
   'platform-projects',
@@ -277,30 +296,6 @@ function readCaseScope(): CaseScope | null {
   };
 }
 
-function Placeholder({
-  label,
-  project,
-}: {
-  label: string;
-  project: Project | null;
-}) {
-  if (!project)
-    return (
-      <Card>
-        <Empty description="当前没有可访问的项目。请联系项目管理员添加成员，再访问项目功能。" />
-      </Card>
-    );
-  return (
-    <Card>
-      <Result
-        status="info"
-        title={`${label}正在开发`}
-        subTitle="此模块的业务服务与页面尚未接线。当前状态不代表功能已完成或自测通过。"
-      />
-    </Card>
-  );
-}
-
 const Workspace = lazy(() =>
   import('./workspace').then((module) => ({ default: module.Workspace })),
 );
@@ -309,12 +304,18 @@ function SignedIn({
   dark,
   me,
   onRefresh,
+  projectReadError,
+  onProjectCreated,
+  takeCreatedProject,
   onLogout,
   onPasswordChanged,
 }: {
   dark: boolean;
   me: Me;
   onRefresh: () => Promise<void>;
+  projectReadError: string | undefined;
+  onProjectCreated: (projectId: string) => Promise<void>;
+  takeCreatedProject: (account: Me) => string | undefined;
   onLogout: () => Promise<void>;
   onPasswordChanged: () => void;
 }) {
@@ -342,6 +343,10 @@ function SignedIn({
       me.workspacePreferences.projectVersion,
     );
   }, [me.workspacePreferences.projectVersion]);
+  const [createProjectOpen, setCreateProjectOpen] = useState<boolean>();
+  const [projectSelectorOpen, setProjectSelectorOpen] = useState(false);
+  const projectSelector = useRef<ComponentRef<typeof Select>>(null);
+  const [refreshingProjects, setRefreshingProjects] = useState(false);
   const [businessCollapsed, setBusinessCollapsed] = useState(false);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState(readSettingsTab);
@@ -373,9 +378,14 @@ function SignedIn({
   const selectedProject =
     me.projects.find((project) => project.id === projectId) ?? null;
   const standaloneWorkspace =
-    standaloneRoute?.kind === 'report' ||
+    (standaloneRoute?.kind === 'report' && selectedProject !== null) ||
     (standaloneRoute?.kind === 'case' &&
       standaloneRoute.projectId === selectedProject?.id);
+  const availability = projectAvailability(
+    me.user.isPlatformAdmin,
+    me.projects.length > 0,
+  );
+  const projectPageDescription = projectPageDescriptions[page];
   const isPlatformPage =
     page === 'platform-projects' ||
     page === 'platform-users' ||
@@ -595,30 +605,52 @@ function SignedIn({
       if (page === 'cases') setCaseScope(null);
       if (
         page === 'cases' ||
-        (explicit && page !== 'workspace' && linked && linked !== value)
+        (explicit && page !== 'workspace' && linked && linked !== value) ||
+        (explicit && standaloneRoute?.kind === 'report' && !selectedProject)
       ) {
         window.location.hash = page;
       }
     });
   }
-  const projectSelect = (
+  useEffect(() => {
+    const created = takeCreatedProject(me);
+    if (created) changeProject(created, true);
+  }, [me, takeCreatedProject]);
+
+  async function retryProjects() {
+    setRefreshingProjects(true);
+    try {
+      await onRefresh();
+    } catch {
+      // Root retains the last confirmed account and displays the read error.
+    } finally {
+      setRefreshingProjects(false);
+    }
+  }
+
+  const projectSelect = me.projects.length ? (
     <Select
+      ref={projectSelector}
       aria-label="当前项目"
       className="project-select"
       variant="borderless"
       suffixIcon={<AppIcon name="down" />}
-      value={projectId ?? (isWorkspace ? '' : null)}
-      options={[
-        ...(isWorkspace ? [{ value: '', label: '无项目 · 个人工作台' }] : []),
-        ...me.projects.map((project) => ({
-          value: project.id,
-          label: project.name,
-        })),
-      ]}
-      placeholder={me.projects.length ? '未选择项目' : '暂无项目权限'}
-      onChange={(value: string) => changeProject(value || null, true)}
-      disabled={!isWorkspace && me.projects.length === 0}
+      value={selectedProject?.id ?? null}
+      options={me.projects.map((project) => ({
+        value: project.id,
+        label: project.name,
+      }))}
+      placeholder={projectAvailabilityTitle('select')}
+      onChange={(value: string) => changeProject(value, true)}
+      open={projectSelectorOpen}
+      onOpenChange={setProjectSelectorOpen}
     />
+  ) : (
+    <span className="project-context-status">
+      {projectReadError
+        ? '项目暂不可读取'
+        : projectAvailabilityTitle(availability)}
+    </span>
   );
 
   const accountMenu = [
@@ -631,7 +663,7 @@ function SignedIn({
     },
   ];
 
-  let content: ReactNode;
+  let content: ReactNode = null;
   const notificationBell = (
     <NotificationBell
       unreadCount={notificationUnread}
@@ -656,10 +688,27 @@ function SignedIn({
         projects={me.projects}
       />
     );
-  else if (page === 'requirements')
+  else if (!selectedProject && projectPageDescription)
+    content = (
+      <ProjectRequiredPage
+        title={currentLabel}
+        description={projectPageDescription}
+        availability={availability}
+        readError={projectReadError}
+        refreshing={refreshingProjects}
+        onRetry={() => void retryProjects()}
+        onSelect={() => {
+          projectSelector.current?.focus();
+          setProjectSelectorOpen(true);
+        }}
+        onCreate={() => setCreateProjectOpen(true)}
+        onWorkspace={() => navigate('workspace')}
+      />
+    );
+  else if (page === 'requirements' && selectedProject)
     content = (
       <RequirementsPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         me={me}
         project={selectedProject}
         onOpenCases={(scope) => {
@@ -668,50 +717,44 @@ function SignedIn({
         }}
       />
     );
-  else if (page === 'cases')
+  else if (page === 'cases' && selectedProject)
     content = (
       <AssetsPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         userId={me.user.id}
         project={selectedProject}
         scope={caseScope}
       />
     );
-  else if (page === 'plans')
+  else if (page === 'plans' && selectedProject)
     content = (
       <PlansPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         userId={me.user.id}
         project={selectedProject}
       />
     );
-  else if (page === 'knowledge')
+  else if (page === 'knowledge' && selectedProject)
     content = (
-      <KnowledgePage
-        key={selectedProject?.id ?? 'none'}
-        project={selectedProject}
-      />
+      <KnowledgePage key={selectedProject.id} project={selectedProject} />
     );
-  else if (page === 'issues')
+  else if (page === 'issues' && selectedProject)
     content = (
-      <IssuesPage
-        key={selectedProject?.id ?? 'none'}
-        me={me}
-        project={selectedProject}
-      />
+      <IssuesPage key={selectedProject.id} me={me} project={selectedProject} />
     );
-  else if (page === 'reports')
+  else if (page === 'reports' && selectedProject)
     content = (
       <ResultsPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         userId={me.user.id}
         project={selectedProject}
+        onViewPlans={() => navigate('plans')}
       />
     );
-  else if (page === 'api-catalog')
+  else if (page === 'api-catalog' && selectedProject)
     content = (
       <ApiCatalogPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         userId={me.user.id}
         project={selectedProject}
         onNavigate={(hash) => {
@@ -725,10 +768,10 @@ function SignedIn({
         }}
       />
     );
-  else if (page === 'api-regression')
+  else if (page === 'api-regression' && selectedProject)
     content = (
       <ApiWorkbenchPage
-        key={selectedProject?.id ?? 'none'}
+        key={selectedProject.id}
         userId={me.user.id}
         project={selectedProject}
         onNavigate={(hash) => {
@@ -780,14 +823,13 @@ function SignedIn({
         subTitle="此入口需要当前平台管理员权限。"
       />
     );
-  else if (page === 'overview')
+  else if (page === 'overview' && selectedProject)
     content = (
       <OverviewPage
         key={selectedProject?.id ?? 'none'}
         project={selectedProject}
       />
     );
-  else content = <Placeholder label={currentLabel} project={selectedProject} />;
 
   return (
     <Layout className="app-shell">
@@ -977,6 +1019,16 @@ function SignedIn({
           )}
         </Layout.Content>
       </Layout>
+      {createProjectOpen !== undefined && me.user.isPlatformAdmin && (
+        <Suspense fallback={null}>
+          <CreateProjectDialog
+            open={createProjectOpen}
+            onClose={() => setCreateProjectOpen(false)}
+            onCreated={(project) => onProjectCreated(project.id)}
+            onRefresh={onRefresh}
+          />
+        </Suspense>
+      )}
       <NotificationPanel
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
@@ -1068,6 +1120,21 @@ export function Root() {
   const epoch = useRef(0);
   const meRequest = useRef(0),
     ownerScope = useRef<string | null>(null);
+  const createdProject = useRef<{ ownerId: string; projectId: string } | null>(
+    null,
+  );
+  const takeCreatedProject = useCallback((account: Me) => {
+    const creation = createdProject.current;
+    if (!creation) return undefined;
+    if (creation.ownerId !== account.user.id) {
+      createdProject.current = null;
+      return undefined;
+    }
+    if (!account.projects.some((project) => project.id === creation.projectId))
+      return undefined;
+    createdProject.current = null;
+    return creation.projectId;
+  }, []);
   useSessionRenewal(me?.user.id ?? null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -1093,13 +1160,14 @@ export function Root() {
         ]);
         if (ownerScope.current !== null && ownerScope.current !== scope) {
           announceIdentityChange('account-security-changed');
-          return;
+          return response;
         }
         ownerScope.current = scope;
         setIdentityOwner(response.user.id);
         setMe(response);
         setError(undefined);
         setAuthNotice(undefined);
+        return response;
       }
     } catch (err) {
       if (
@@ -1145,6 +1213,8 @@ export function Root() {
   }, []);
   useEffect(() => {
     return subscribeIdentityChanges(() => {
+      if (lastIdentityChangeReason() !== 'account-security-changed')
+        createdProject.current = null;
       epoch.current += 1;
       ownerScope.current = null;
       setMe(null);
@@ -1190,6 +1260,7 @@ export function Root() {
 
   async function logout() {
     await api('/auth/logout', { method: 'POST' });
+    createdProject.current = null;
     epoch.current += 1;
     ownerScope.current = null;
     setMe(null);
@@ -1241,9 +1312,23 @@ export function Root() {
               dark={dark}
               key={me.user.id}
               me={me}
-              onRefresh={() => refresh()}
+              onRefresh={async () => {
+                await refresh();
+              }}
+              projectReadError={error}
+              takeCreatedProject={takeCreatedProject}
+              onProjectCreated={async (projectId) => {
+                createdProject.current = { ownerId: me.user.id, projectId };
+                const account = await refresh();
+                if (
+                  account?.user.id !== me.user.id ||
+                  !account.projects.some((project) => project.id === projectId)
+                )
+                  throw new Error('暂时无法确认新项目可访问。');
+              }}
               onLogout={logout}
               onPasswordChanged={() => {
+                createdProject.current = null;
                 epoch.current += 1;
                 ownerScope.current = null;
                 setMe(null);
@@ -1253,7 +1338,9 @@ export function Root() {
             />
           ) : (
             <AuthPage
-              onLogin={() => refresh()}
+              onLogin={async () => {
+                await refresh();
+              }}
               {...(authNotice ? { initialMessage: authNotice } : {})}
             />
           )}

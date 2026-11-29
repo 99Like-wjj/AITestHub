@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -346,7 +347,18 @@ export function ArchivedConversationsPanel() {
         dataSource={rows}
         loading={loading}
         pagination={{ pageSize: 15 }}
-        locale={{ emptyText: error ? '归档列表未能读取。' : '尚无归档会话。' }}
+        locale={{
+          emptyText:
+            loading || error ? (
+              false
+            ) : (
+              <ResultListState
+                state="empty"
+                size="compact"
+                title="暂无归档对话"
+              />
+            ),
+        }}
         columns={[
           {
             title: '对话',
@@ -501,7 +513,16 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
         pagination={false}
         scroll={{ x: 700 }}
         locale={{
-          emptyText: error ? '资源未能读取。' : '此范围尚无个人资源。',
+          emptyText:
+            loading || error ? (
+              false
+            ) : (
+              <ResultListState
+                state="empty"
+                size="compact"
+                title="暂无个人资源"
+              />
+            ),
         }}
         columns={[
           { title: '原件', dataIndex: 'originalName' },

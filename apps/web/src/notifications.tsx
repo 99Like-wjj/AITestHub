@@ -1,3 +1,4 @@
+import { ResultListState } from './result-list';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
@@ -508,13 +509,14 @@ export function NotificationPanel({
           <Skeleton active paragraph={{ rows: 3 }} />
         )}
         {!loading && !error && !groups.length && (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
+          <ResultListState
+            state="empty"
+            size="compact"
+            title={
               unreadOnly
-                ? '暂无未读消息组'
+                ? '暂无未读通知'
                 : lane === 'attention'
-                  ? '暂无待处理消息'
+                  ? '暂无待处理通知'
                   : '暂无相关动态'
             }
           />
