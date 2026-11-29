@@ -20,6 +20,10 @@ function filePath(id: string) {
 function imageFile(mediaType: string) {
   return reviewEvidenceImageMediaTypes.some((type) => type === mediaType);
 }
+function videoFile(mediaType: string) {
+  return mediaType === 'video/mp4' || mediaType === 'video/webm';
+}
+
 export function canvasFileReference(
   file: EvidenceDocumentFile,
   image = imageFile(file.mediaType),
@@ -65,11 +69,11 @@ export function EvidenceCanvasPreview({
         <span key={ref.start} className={className}>
           {item}
         </span>
-      ) : ref.image ? (
+      ) : ref.image || videoFile(file.mediaType) ? (
         <button
           key={ref.start}
           type="button"
-          aria-label={'查看原图 ' + ref.label}
+          aria-label={(ref.image ? '查看原图 ' : '查看录像 ') + ref.label}
           className={className}
           onClick={() => setViewing(file)}
         >
@@ -93,13 +97,13 @@ export function EvidenceCanvasPreview({
     <div className={'evidence-canvas-preview' + (compact ? ' compact' : '')}>
       {content}
       {viewing && (
-        <OriginalImage file={viewing} onClose={() => setViewing(undefined)} />
+        <EvidenceMedia file={viewing} onClose={() => setViewing(undefined)} />
       )}
     </div>
   );
 }
 
-function OriginalImage({
+function EvidenceMedia({
   file,
   onClose,
 }: {
@@ -115,11 +119,21 @@ function OriginalImage({
       onCancel={onClose}
       footer={null}
     >
-      <img
-        className="evidence-canvas-original"
-        src={filePath(file.fileId)}
-        alt={file.originalName}
-      />
+      {videoFile(file.mediaType) ? (
+        <video
+          className="evidence-canvas-original"
+          src={filePath(file.fileId)}
+          controls
+          preload="metadata"
+          aria-label={file.originalName}
+        />
+      ) : (
+        <img
+          className="evidence-canvas-original"
+          src={filePath(file.fileId)}
+          alt={file.originalName}
+        />
+      )}
     </Modal>
   );
 }
@@ -141,7 +155,11 @@ function atom(
   action.dataset.action = 'view';
   action.setAttribute(
     'aria-label',
-    (ref.image ? '查看原图 ' : '下载附件 ') + ref.label,
+    (ref.image
+      ? '查看原图 '
+      : file && videoFile(file.mediaType)
+        ? '查看录像 '
+        : '下载附件 ') + ref.label,
   );
   action.disabled = !file?.fileAvailable;
   if (ref.image && file?.fileAvailable) {
@@ -202,19 +220,25 @@ export function EvidenceCanvasEditor({
   projectId,
   id,
   label,
-  value,
+  value = emptyCanvas,
   onChange,
   onBusy,
   large = false,
+  bodyLimit = 20_000,
+  placeholder,
+  attachmentsLabel = '添加其他证据',
   disabled = false,
 }: {
   projectId: string;
   id: string;
   label: string;
-  value: CanvasValue;
-  onChange: (value: CanvasValue) => void;
+  value?: CanvasValue;
+  onChange?: (value: CanvasValue) => void;
   onBusy: (busy: boolean) => void;
   large?: boolean;
+  bodyLimit?: number;
+  placeholder?: string;
+  attachmentsLabel?: string;
   disabled?: boolean;
 }) {
   const editable = useRef<HTMLDivElement>(null);
@@ -272,8 +296,8 @@ export function EvidenceCanvasEditor({
     if (!root) return;
     const body = readInlineComposer(root);
     const references = evidenceDocumentReferences(body);
-    if (body.length > 20_000 || references.length > 100) {
-      setError('画板最多 20000 字符和 100 个附件引用。');
+    if (body.length > bodyLimit || references.length > 100) {
+      setError(`画板最多 ${bodyLimit} 字符和 100 个附件引用。`);
       render(root, rendered.current ?? current.current.value);
       remembered.current = undefined;
       return;
@@ -282,7 +306,7 @@ export function EvidenceCanvasEditor({
     const used = new Set(references.map(({ fileId }) => fileId));
     const next = { body, files: files.filter((file) => used.has(file.fileId)) };
     rendered.current = next;
-    current.current.onChange(next);
+    current.current.onChange?.(next);
   }
   function insert(
     part: DocumentFragment,
@@ -396,7 +420,7 @@ export function EvidenceCanvasEditor({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose(false)}
           >
-            添加其他证据
+            {attachmentsLabel}
           </Button>
           <span className="caption">可直接粘贴截图</span>
           <input
@@ -421,9 +445,10 @@ export function EvidenceCanvasEditor({
           suppressContentEditableWarning
           className="evidence-canvas-body"
           data-placeholder={
-            large
+            placeholder ??
+            (large
               ? '填写人工复测步骤、输入和观察。'
-              : '可补充复现步骤、观察或影响。'
+              : '可补充复现步骤、观察或影响。')
           }
           onMouseUp={remember}
           onKeyUp={remember}
@@ -476,7 +501,11 @@ export function EvidenceCanvasEditor({
               const file = current.current.value.files.find(
                 (entry) => entry.fileId === node.dataset.fileId,
               );
-              if (file && imageFile(file.mediaType)) setViewing(file);
+              if (
+                file &&
+                (imageFile(file.mediaType) || videoFile(file.mediaType))
+              )
+                setViewing(file);
               else if (file) {
                 const link = document.createElement('a');
                 link.href = filePath(file.fileId);
@@ -496,7 +525,7 @@ export function EvidenceCanvasEditor({
       </div>
       {error && <Alert type="warning" showIcon title={error} />}
       {viewing && (
-        <OriginalImage file={viewing} onClose={() => setViewing(undefined)} />
+        <EvidenceMedia file={viewing} onClose={() => setViewing(undefined)} />
       )}
     </div>
   );

@@ -12,6 +12,7 @@ import {
   fileReportIssueReceiptSchema,
   type Issue,
 } from '../../../contracts/src/issues.js';
+import { evidenceDocumentReferences } from '../../../contracts/src/evidence-document.js';
 import { reportScopeItemSchema } from '../../../contracts/src/ui-archives.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import type {
@@ -29,6 +30,7 @@ import { recordRequirementActivity } from '../requirements/service.js';
 import {
   issueConfirmationEvidence,
   linkEvidenceDocument,
+  projectEvidenceDocumentFiles,
   lockReportResult,
   readResultRetestFact,
 } from './review-evidence.js';
@@ -131,15 +133,15 @@ export class IssueService {
         );
         if (!member.roles.includes(input.manualOrigin)) forbidden();
         if (input.assigneeId && !member.roles.includes('tester')) forbidden();
-        return {
-          issue: await createIssueInTransaction(tx, actor, projectId, {
-            ...input,
-            source:
-              input.manualOrigin === 'product'
-                ? 'manualProduct'
-                : 'manualTester',
-          }),
-        };
+        const issue = await createIssueInTransaction(tx, actor, projectId, {
+          ...input,
+          source:
+            input.manualOrigin === 'product' ? 'manualProduct' : 'manualTester',
+        });
+        await linkEvidenceDocument(tx, actor, projectId, issue.id, {
+          body: input.description,
+        });
+        return { issue };
       },
       projectId,
     );
@@ -457,8 +459,17 @@ export class IssueService {
         'SELECT * FROM app.issue_merges WHERE project_id=$1 AND (master_id=$2 OR source_id=$2) ORDER BY created_at,id',
         [projectId, id],
       );
+      const descriptionRefs = new Set(
+        evidenceDocumentReferences(row.description).map(({ fileId }) => fileId),
+      );
+      const descriptionFiles = descriptionRefs.size
+        ? (await projectEvidenceDocumentFiles(tx, projectId, id)).filter(
+            ({ fileId }) => descriptionRefs.has(fileId),
+          )
+        : [];
       return issueDetailSchema.parse({
         issue: issueDto(row),
+        ...(descriptionFiles.length ? { descriptionFiles } : {}),
         events: events.rows.map((event) => ({
           id: event.id,
           action: event.action,
@@ -676,6 +687,24 @@ export class IssueService {
           )
         )
           forbidden();
+        if (
+          input.description !== row.description &&
+          evidenceDocumentReferences(input.description).length
+        ) {
+          const inherited = await projectEvidenceDocumentFiles(
+            tx,
+            projectId,
+            id,
+          );
+          await linkEvidenceDocument(
+            tx,
+            actor,
+            projectId,
+            id,
+            { body: input.description },
+            inherited.map(({ fileId }) => fileId),
+          );
+        }
         await tx.query(
           'UPDATE app.issues SET title=$3,description=$4,severity=$5,row_version=row_version+1,updated_at=clock_timestamp() WHERE project_id=$1 AND id=$2',
           [projectId, id, input.title, input.description, input.severity],

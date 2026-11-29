@@ -251,6 +251,10 @@ class ApiController {
       );
     if (path === 'me' && method === 'GET')
       return res.json(await this.identity.me(actor));
+    if (path === 'me/workspace-preferences' && method === 'PUT')
+      return res.json(
+        await this.identity.updateWorkspacePreference(actor, body),
+      );
     if (path === 'auth/session' && method === 'GET')
       return res.json({
         session: await new WebSessionService(this.db).status(

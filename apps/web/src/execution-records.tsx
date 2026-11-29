@@ -239,6 +239,7 @@ export function ExecutionRecords({
       </div>
       <div className="mb">
         <ResultFilters
+          fullWidth
           search={{
             label: '搜索执行记录',
             placeholder: '搜索计划、轮次或需求',
@@ -413,7 +414,7 @@ export function ExecutionRecords({
       {data?.records.map((row) => {
         const statistics = row.statistics?.[mode];
         return (
-          <section className="card pad mb" key={row.runId}>
+          <section className="card pad mb record-list-card" key={row.runId}>
             <div className="between">
               {kind === 'UI' &&
                 row.kind === 'UI' &&

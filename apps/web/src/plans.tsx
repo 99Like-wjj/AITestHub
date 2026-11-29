@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -26,7 +27,7 @@ import {
   apiStartPreviewSchema,
   createPlanInputSchema,
   planDetailSchema,
-  planListSchema,
+  planListPageSchema,
   planReceiptSchema,
   revisePlanInputSchema,
   renamePlanInputSchema,
@@ -51,7 +52,11 @@ import type { Project } from './types';
 import { reviewLabels, StatusTag } from './semantic-status';
 import { BeijingTime } from './beijing-time';
 import { DetailDrawer } from './detail-drawer';
-import { ResultListState, ResultPagination } from './result-list';
+import {
+  ResultFilters,
+  ResultListState,
+  ResultPagination,
+} from './result-list';
 import { PageHeading } from './page-heading';
 import { PlanScheduleSection, type Schedule } from './plan-schedules';
 import { scheduleListSchema } from '../../../packages/contracts/src/schedules';
@@ -170,13 +175,8 @@ function PlanNameEditor({
       onOk={() => form.submit()}
       destroyOnHidden
     >
-      <Alert
-        type="info"
-        showIcon
-        className="mb"
-        title="只新增名称修订，原固定范围、环境和批准快照保持原样，历史不变。"
-      />
       {command.error && <Alert type="error" showIcon title={command.error} />}
+      {plan && <p className="caption">计划 ID {plan.id}</p>}
       <PlanningRecovery
         projectId={projectId}
         operation="plans.rename"
@@ -566,9 +566,7 @@ function PlanEditor({
         }
         destroyOnHidden
       >
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title={
             kind === 'UI'
               ? 'UI 计划保存时固定已审快照，不会随草稿或新需求版本漂移。'
@@ -949,7 +947,15 @@ export function PlansPage({
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [scheduleError, setScheduleError] = useState('');
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
-  const [visibleCount, setVisibleCount] = useState(15);
+  const [total, setTotal] = useState(0);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [composing, setComposing] = useState(false);
+  useEffect(() => {
+    if (composing) return;
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search, composing]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -959,6 +965,7 @@ export function PlansPage({
   const [detailLoading, setDetailLoading] = useState(false);
   const [uiScope, setUiScope] = useState<UiScope | null>(null);
   const [scopeError, setScopeError] = useState<string>();
+  const [scopeDownloadNotice, setScopeDownloadNotice] = useState<string>();
   const [preview, setPreview] = useState<StartPreview | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [overlapConfirmed, setOverlapConfirmed] = useState(false);
@@ -984,20 +991,27 @@ export function PlansPage({
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [project?.id]);
-  async function load(signal?: AbortSignal) {
+  async function load(signal?: AbortSignal, append = false) {
     const generation = ++listGeneration.current;
     if (!project) {
       setLoading(false);
       return;
     }
     setLoading(true);
+    setError(undefined);
+    const params = new URLSearchParams({
+      kind,
+      search: query,
+      offset: String(append ? plans.length : 0),
+      limit: '15',
+    });
     try {
       const [result, scheduleResult, configurationResult] =
         await Promise.allSettled([
           api(
-            `/projects/${project.id}/plans?kind=${kind}`,
+            `/projects/${project.id}/plans?${params}`,
             signal ? { signal } : {},
-            planListSchema,
+            planListPageSchema,
           ),
           kind === 'API'
             ? api(
@@ -1014,10 +1028,24 @@ export function PlansPage({
         ]);
       if (!signal?.aborted && generation === listGeneration.current) {
         if (result.status === 'fulfilled') {
-          setPlans(result.value.plans);
-          setError(undefined);
+          setPlans((current) =>
+            append
+              ? [
+                  ...new Map(
+                    [...current, ...result.value.plans].map((plan) => [
+                      plan.id,
+                      plan,
+                    ]),
+                  ).values(),
+                ]
+              : result.value.plans,
+          );
+          setTotal(result.value.total);
         } else {
-          setPlans([]);
+          if (!append) {
+            setPlans([]);
+            setTotal(0);
+          }
           setError(describeError(result.reason));
         }
         if (scheduleResult.status === 'fulfilled') {
@@ -1033,7 +1061,10 @@ export function PlansPage({
       }
     } catch (err) {
       if (!signal?.aborted && generation === listGeneration.current) {
-        setPlans([]);
+        if (!append) {
+          setPlans([]);
+          setTotal(0);
+        }
         setError(describeError(err));
       }
     } finally {
@@ -1047,7 +1078,6 @@ export function PlansPage({
     setSchedules([]);
     setScheduleError('');
     setEnvironments([]);
-    setVisibleCount(15);
     setDetail(null);
     setPreview(null);
     setUiScope(null);
@@ -1055,12 +1085,18 @@ export function PlansPage({
     detailGeneration.current += 1;
     setDetailLoading(false);
     setPending(false);
-    void load(controller.signal);
     return () => {
       controller.abort();
       detailGeneration.current += 1;
     };
   }, [project?.id, kind]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setPlans([]);
+    setTotal(0);
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [project?.id, kind, query]);
   useEffect(() => {
     if (!tester || !handoff || handoff.kind !== kind) return;
     setEditing(null);
@@ -1072,6 +1108,7 @@ export function PlansPage({
     setDetail(null);
     setDetailLoading(true);
     setScopeError(undefined);
+    setScopeDownloadNotice(undefined);
     setUiScope(null);
     try {
       const result = await api(
@@ -1166,7 +1203,7 @@ export function PlansPage({
       link.download = `AITestHub-UI-plan-${current.plan.planRevisionId}.json`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      void message.info('固定范围文件已生成，已向浏览器发起下载。');
+      setScopeDownloadNotice('固定范围文件已交给浏览器下载。');
     } catch (error) {
       if (generation === detailGeneration.current)
         setScopeError(describeError(error));
@@ -1244,7 +1281,7 @@ export function PlansPage({
   return (
     <PlanningActorContext.Provider value={userId ?? null}>
       <PageHeading
-        eyebrow="TEST PLANS"
+        primaryLayout
         title="测试计划"
         description="UI 固定已审范围；接口每轮开始采用所引用用例的最新已审修订。"
         actions={
@@ -1275,6 +1312,23 @@ export function PlansPage({
           </button>
         ))}
       </div>
+      <div className="mb">
+        <ResultFilters
+          fullWidth
+          search={{
+            label: '搜索测试计划',
+            placeholder: '搜索计划名称、编号或关联需求',
+            value: search,
+            onChange: setSearch,
+            onCompositionChange: setComposing,
+          }}
+          onReset={() => {
+            setSearch('');
+            setQuery('');
+          }}
+          summary={loading ? '正在读取' : `共 ${total} 条计划`}
+        />
+      </div>
       <PlanningPendingBanner
         projectId={project.id}
         onRecovered={() => void load()}
@@ -1303,6 +1357,8 @@ export function PlansPage({
               description={error}
               action={<Button onClick={() => void load()}>重新读取</Button>}
             />
+          ) : query ? (
+            <ResultListState state="no-match" title="没有匹配的测试计划" />
           ) : (
             <ResultListState
               state="empty"
@@ -1321,13 +1377,13 @@ export function PlansPage({
           )}
         </section>
       )}
-      {plans.slice(0, visibleCount).map((plan) => {
+      {plans.map((plan) => {
         const locked = unresolved.some((item) => item.targetId === plan.id);
         const environment = environments.find(
           (item) => item.id === plan.environmentId,
         )?.content.name;
         return (
-          <section className="card pad mb" key={plan.id}>
+          <section className="card pad mb record-list-card" key={plan.id}>
             <div className="between">
               <div className="grow">
                 <h2>{plan.name}</h2>
@@ -1424,10 +1480,13 @@ export function PlansPage({
       {plans.length > 0 && (
         <div className="card mb">
           <ResultPagination
-            summary={`已展示 ${Math.min(visibleCount, plans.length)} / ${plans.length} 条计划`}
+            summary={`已展示 ${plans.length} / ${total} 条计划`}
           >
-            {plans.length > visibleCount && (
-              <Button onClick={() => setVisibleCount((count) => count + 15)}>
+            {plans.length < total && (
+              <Button
+                loading={loading}
+                onClick={() => void load(undefined, true)}
+              >
                 显示更多计划
               </Button>
             )}
@@ -1576,9 +1635,7 @@ export function PlansPage({
             )}
             {uiScope && (
               <>
-                <Alert
-                  type="info"
-                  showIcon
+                <InlineNotice
                   title="固定范围已读取"
                   description="由你在本地 AI 中配置官方 MCP、UI 执行 Skill 与 Ego 后发起。此处仅提供范围与指引，不代表浏览器执行已开始。"
                   className="section-alert"
@@ -1636,6 +1693,11 @@ export function PlansPage({
                 >
                   导出固定范围
                 </Button>
+                {scopeDownloadNotice && (
+                  <span className="caption" role="status">
+                    {scopeDownloadNotice}
+                  </span>
+                )}
               </>
             )}
           </>

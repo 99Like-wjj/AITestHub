@@ -1,3 +1,4 @@
+import { SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Skeleton } from 'antd';
 import type { ReactNode } from 'react';
 import './result-list.css';
@@ -12,35 +13,60 @@ interface ResultSearch {
   prefix?: ReactNode;
 }
 
+export function FilterSearch({
+  label,
+  value,
+  onChange,
+  onCompositionChange,
+  placeholder,
+  maxLength,
+  prefix,
+}: ResultSearch) {
+  return (
+    <Input
+      className="result-filter-search"
+      aria-label={label}
+      placeholder={placeholder ?? label}
+      value={value}
+      prefix={prefix ?? <SearchOutlined aria-hidden />}
+      allowClear
+      maxLength={maxLength ?? 200}
+      onChange={(event) => onChange(event.target.value)}
+      onCompositionStart={() => onCompositionChange?.(true)}
+      onCompositionEnd={() => onCompositionChange?.(false)}
+    />
+  );
+}
+
 export function ResultFilters({
   search,
   onReset,
+  clearExtras,
   children,
   summary,
+  fullWidth = false,
 }: {
   search?: ResultSearch;
   onReset: () => void;
+  clearExtras?: ReactNode;
   children?: ReactNode;
   summary?: ReactNode;
+  fullWidth?: boolean;
 }) {
   return (
-    <div className="result-filters" role="group" aria-label="结果筛选">
-      {search && (
-        <Input
-          className="result-filter-search"
-          aria-label={search.label}
-          placeholder={search.placeholder ?? search.label}
-          value={search.value}
-          prefix={search.prefix}
-          allowClear
-          maxLength={search.maxLength ?? 200}
-          onChange={(event) => search.onChange(event.target.value)}
-          onCompositionStart={() => search.onCompositionChange?.(true)}
-          onCompositionEnd={() => search.onCompositionChange?.(false)}
-        />
-      )}
+    <div
+      className={
+        fullWidth ? 'result-filters full-width-results' : 'result-filters'
+      }
+      role="group"
+      aria-label="结果筛选"
+    >
+      {search && <FilterSearch {...search} />}
       {children}
-      <Button onClick={onReset}>清空结果筛选</Button>
+      <div className="result-filter-clear">
+        <Button onClick={onReset}>清空结果筛选</Button>
+        {clearExtras}
+      </div>
       {summary !== undefined && (
         <span className="caption result-filter-summary" role="status">
           {summary}

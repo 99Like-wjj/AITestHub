@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -591,8 +592,7 @@ export function FilePreview({
               <FilePreviewContent key={loaded} preview={preview} />
             </>
           ) : (
-            <Alert
-              type="info"
+            <InlineNotice
               title="此格式尚无在线预览"
               description="原文件保持不变，可下载后使用兼容程序查看。"
             />

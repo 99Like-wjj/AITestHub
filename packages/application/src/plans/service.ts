@@ -1,5 +1,6 @@
 import { freezeDirectory } from '../assets/directory.js';
 import { createHash, randomUUID } from 'node:crypto';
+import type { PlanListPageQuery } from '../../../contracts/src/plans.js';
 import type { QueryResultRow } from 'pg';
 import { z } from 'zod';
 import {
@@ -104,7 +105,7 @@ export interface ScheduledStartGuard {
     error: DomainError,
   ): Promise<void>;
 }
-const planSelect = `SELECT p.id,p.project_id,p.kind,p.row_version,p.created_by,r.id plan_revision_id,r.revision_no,r.name,r.environment_id,r.product_build,
+const planSelect = `SELECT p.created_at,p.id,p.project_id,p.kind,p.row_version,p.created_by,r.id plan_revision_id,r.revision_no,r.name,r.environment_id,r.product_build,
   r.requirement_version_id,r.items,r.ui_snapshot FROM app.test_plans p JOIN app.plan_revisions r ON r.plan_id=p.id`;
 const logicalItemsSchema = z.array(z.strictObject({ caseId: z.uuid() }));
 const digest = (value: unknown) =>
@@ -186,6 +187,52 @@ export class PlanService {
         [projectId, kind ?? null],
       );
       return { plans: rows.rows.map((row) => this.dto(row)) };
+    });
+  }
+  async page(
+    actor: ActorContext,
+    projectId: string,
+    kind: 'UI' | 'API' | undefined,
+    query: PlanListPageQuery,
+  ) {
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'project.read');
+      const rows = await tx.query<PlanRow & { total: number }>(
+        `WITH matching AS (
+          ${planSelect}
+          WHERE p.project_id=$1 AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2)
+          AND (
+            $3::text='' OR strpos(lower(r.name),lower($3))>0 OR strpos(p.id::text,lower($3))>0
+            OR EXISTS (
+              SELECT 1 FROM app.requirement_versions version
+              JOIN app.requirements requirement
+                ON requirement.id=version.requirement_id AND requirement.project_id=p.project_id
+              WHERE version.project_id=p.project_id
+                AND (version.id=r.requirement_version_id OR (p.kind='API' AND EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(r.items) item
+                  JOIN app.test_assets test_case
+                    ON test_case.project_id=p.project_id AND test_case.id::text=item->>'caseId'
+                  JOIN app.test_assets scenario
+                    ON scenario.project_id=test_case.project_id AND scenario.id=test_case.parent_id
+                  WHERE scenario.requirement_version_id=version.id
+                )))
+                AND (strpos(lower(requirement.title),lower($3))>0
+                  OR strpos(lower(coalesce(requirement.business_number,'')),lower($3))>0
+                  OR strpos(version.id::text,lower($3))>0
+                  OR strpos(requirement.id::text,lower($3))>0)
+            )
+          )
+        ), page_rows AS (
+          SELECT * FROM matching ORDER BY created_at DESC,id LIMIT $4 OFFSET $5
+        )
+        SELECT page_rows.*, counts.total FROM (SELECT count(*)::integer total FROM matching) counts
+        LEFT JOIN page_rows ON true ORDER BY page_rows.created_at DESC, page_rows.id`,
+        [projectId, kind ?? null, query.search, query.limit, query.offset],
+      );
+      return {
+        plans: rows.rows.filter((row) => row.id).map((row) => this.dto(row)),
+        total: rows.rows[0]?.total ?? 0,
+      };
     });
   }
   async detail(actor: ActorContext, projectId: string, id: string) {

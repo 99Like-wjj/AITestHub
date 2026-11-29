@@ -6,15 +6,9 @@ import type {
   AiTaskStatus,
   ConversationMessage,
 } from '../../../packages/contracts/src/conversations';
-import type { AiMessageSegment } from '../../../packages/contracts/src/ai-presentation';
+import { ModelRetryStatus } from './workspace-model-retry';
 import { useAiTask, taskStateLabels } from './workspace-tasks';
 import { WorkspaceMarkdown } from './workspace-markdown';
-import {
-  interruptedModelAttempts,
-  ModelAttemptFragments,
-  ModelRetryStatus,
-  modelMessagePresentation,
-} from './workspace-model-retry';
 import { AiRetryStatus } from './ai-retry-status';
 import { taskGuidanceEntries } from './task-guidance';
 import {
@@ -100,66 +94,23 @@ export function aggregateWorkspaceTools(
   return [...rows.values()];
 }
 
-const segmentFailed = (segment: AiMessageSegment) =>
-  segment.state === 'interrupted' || segment.state === 'cancelled';
-
-/** Keep attempt boundaries explicit; never merge old interrupted text into a retry's answer. */
 export function workspaceTurnText(task: Task | null, fallbackText: string) {
   const segments = task?.presentation?.segments ?? [];
-  const knownFragments = task
-    ? interruptedModelAttempts(task.modelAttempts)
-    : [];
-  const knownIds = new Set(knownFragments.map((attempt) => attempt.id));
-  const body = segments.filter(
+  const active = task?.status === 'accepted' || task?.status === 'running';
+  const visible = segments.filter(
     (segment) =>
-      segment.phase !== 'commentary' &&
-      !segmentFailed(segment) &&
-      !knownIds.has(segment.id) &&
-      segment.text,
+      segment.text &&
+      (segment.state === 'completed' ||
+        (active && segment.state === 'streaming')),
   );
-  const commentary = segments.filter(
-    (segment) =>
-      segment.phase === 'commentary' &&
-      !segmentFailed(segment) &&
-      !knownIds.has(segment.id) &&
-      segment.text,
+  const body = visible.filter((segment) => segment.phase !== 'commentary');
+  const commentary = visible.filter(
+    (segment) => segment.phase === 'commentary',
   );
-  const orphanedFragments = segments.filter(
-    (segment) =>
-      segmentFailed(segment) && segment.text && !knownIds.has(segment.id),
-  );
-  const legacyText = segments.length
-    ? ''
-    : task
-      ? modelMessagePresentation(task).content
-      : fallbackText;
-  const answer = body.map((segment) => segment.text).join('\n\n') || legacyText;
-  const fragments = [
-    ...knownFragments.map((attempt) => ({
-      id: attempt.id,
-      text: attempt.visibleText,
-      cancelled: attempt.state === 'cancelled',
-      modelOrdinal: attempt.modelOrdinal,
-      attemptNo: attempt.attemptNo,
-    })),
-    ...orphanedFragments.map((segment) => ({
-      id: segment.id,
-      text: segment.text,
-      cancelled: segment.state === 'cancelled',
-      modelOrdinal: segment.modelOrdinal,
-      attemptNo: segment.attemptNo,
-    })),
-  ];
-  const markdown = [
-    ...fragments.map(
-      (fragment) =>
-        `### ${fragment.cancelled ? '已停止片段' : '中断片段'} · 模型段 ${fragment.modelOrdinal} / 尝试 ${fragment.attemptNo + 1}\n\n${fragment.text}`,
-    ),
-    answer,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-  return { body, commentary, legacyText, orphanedFragments, markdown };
+  const legacyText = segments.length ? '' : (task?.content ?? fallbackText);
+  const markdown =
+    body.map((segment) => segment.text).join('\n\n') || legacyText;
+  return { body, commentary, legacyText, markdown };
 }
 
 export function workspaceElapsed(
@@ -247,11 +198,7 @@ export function WorkspaceTurn({
   const events = task ? active.events : [];
   const tools = aggregateWorkspaceTools(events);
   const projection = workspaceTurnText(task, fallbackText);
-  const hasFinal =
-    task?.presentation?.segments.some(
-      (segment) =>
-        segment.phase === 'final' && !segmentFailed(segment) && segment.text,
-    ) ?? false;
+  const hasFinal = projection.body.some((segment) => segment.phase === 'final');
   const finishedNormally = task?.status === 'completed';
   const [expanded, setExpanded] = useState(false);
   const foldedTask = useRef<string | null>(null);
@@ -413,7 +360,7 @@ export function WorkspaceTurn({
 
   if (messageStatus === 'deleted') {
     return (
-      <p className="workspace-turn-notice" role="status">
+      <p className="caption workspace-turn-status" role="status">
         此消息已删除，不能继续读取。
       </p>
     );
@@ -639,8 +586,8 @@ export function WorkspaceTurn({
         </div>
       )}
       {stopping && (
-        <p className="workspace-turn-notice" role="status">
-          停止请求处理中；已收到的文字会保留。
+        <p className="caption workspace-turn-status" role="status">
+          正在停止生成。
         </p>
       )}
       {(failed || interrupted || unknown || stopped) && (
@@ -650,14 +597,12 @@ export function WorkspaceTurn({
         >
           <span>
             {stopped
-              ? '已停止生成，已收到的内容保留。'
-              : interrupted
-                ? '任务已中断，未自动重放；请先核对原任务与工具回执。'
-                : unknown
-                  ? '业务结果未知，请先查询原任务和工具回执。'
-                  : toolSelectionFailed
-                    ? '模型请求了本步不可用的工具。回复未完成，原有工具结果已保留。'
-                    : `本次回复未完成${task?.errorCode ? `：${task.errorCode}` : '。'}`}
+              ? '已停止生成。'
+              : unknown || hasUnknownToolEffects
+                ? '业务结果未知，请先核对原任务与回执。'
+                : toolSelectionFailed
+                  ? '本轮回复未完成。当前步骤的工具未派发。'
+                  : '本轮回复未完成。'}
           </span>
           {task?.errorDetails && (
             <span className="caption">
@@ -697,7 +642,7 @@ export function WorkspaceTurn({
           </span>
         </div>
       )}
-      {hasFailedTools && (
+      {hasFailedTools && !(failed || interrupted || unknown || stopped) && (
         <div className="workspace-turn-notice is-warning" role="alert">
           <span>
             {hasUnknownToolEffects
@@ -721,7 +666,7 @@ export function WorkspaceTurn({
         </div>
       )}
       {!!decisions.length && (
-        <div className="workspace-turn-notice" role="status">
+        <div className="row wrap caption workspace-turn-status" role="status">
           <span>工具提案 · {decisions.length} 项（当前决定见原回执）</span>
           <button
             type="button"
@@ -733,25 +678,11 @@ export function WorkspaceTurn({
         </div>
       )}
       {contextNotice && (
-        <p className="workspace-turn-notice" role="status">
+        <p className="caption workspace-turn-status" role="status">
           {contextNotice}
         </p>
       )}
 
-      {task && <ModelAttemptFragments task={task} />}
-      {projection.orphanedFragments.map((segment) => (
-        <section
-          key={segment.id}
-          className="workspace-orphan-fragment"
-          aria-label={segment.state === 'cancelled' ? '已停止片段' : '中断片段'}
-        >
-          <strong>
-            {segment.state === 'cancelled' ? '已停止片段' : '中断片段'}
-          </strong>
-          <p className="caption">此片段单独保留，不与重试内容拼接。</p>
-          <WorkspaceMarkdown text={segment.text} />
-        </section>
-      ))}
       {!!projection.body.length &&
         projection.body.map((segment) => (
           <div className="workspace-answer-segment" key={segment.id}>

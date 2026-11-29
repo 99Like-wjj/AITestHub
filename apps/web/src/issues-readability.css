@@ -98,3 +98,38 @@
   > .ant-space-item:has(> .ant-tabs) {
   padding: 3px 14px 0;
 }
+
+.issue-merge-filter.ant-checkbox-wrapper {
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.manual-issue-create-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+}
+
+.manual-issue-create-form > .ant-form-item {
+  grid-column: 1 / -1;
+  margin-bottom: 12px;
+  min-inline-size: 0;
+}
+
+.manual-issue-create-form > .issue-form-paired {
+  grid-column: auto;
+}
+
+.manual-issue-create-form .evidence-canvas-editor.large .evidence-canvas-body {
+  min-height: 190px;
+  max-height: min(290px, 46dvh);
+  overflow: auto;
+}
+
+@media (max-width: 620px) {
+  .manual-issue-create-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

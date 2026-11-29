@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -367,9 +368,7 @@ export function ApiAutomationEditor({
           </Space>
         )}
       </header>
-      {!writable && asset && (
-        <Alert showIcon type="info" title="当前修订为只读。" />
-      )}
+      {!writable && asset && <InlineNotice title="当前修订为只读。" />}
       {asset ? (
         <RequirementBasisNotice
           projectId={projectId}

@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, Spin } from 'antd';
 import {
@@ -174,7 +175,5 @@ export function PrivateFilePreviewContent({
       </div>
     );
   }
-  return state.notice ? (
-    <Alert type="info" showIcon title={state.notice} />
-  ) : null;
+  return state.notice ? <InlineNotice title={state.notice} /> : null;
 }

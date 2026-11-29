@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -132,9 +133,7 @@ function RetestReceiptLookup({
       {error && <Alert type="warning" title={error} showIcon />}
       {status && <Typography.Text>原操作账本状态：{status}</Typography.Text>}
       {receipt && (
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title={`原轮次 ${receipt.runId} · 初始回执 prepared`}
           description="仅表示已准备，执行状态及报告需按原轮次读取。"
           action={
@@ -277,9 +276,9 @@ export function RetestScopeView({
           { key: 'time', label: '创建时间', children: preparation.createdAt },
         ]}
       />
-      <Alert
-        type={hasGaps ? 'warning' : 'info'}
-        showIcon
+      <InlineNotice
+        tone={hasGaps ? 'warning' : 'info'}
+
         title={`实际固定 ${preparation.groups.length} 个分组；完整缺口 ${preparation.missingRequirements.length} 项`}
         description="按原需求版本、类型、环境等分组；重复用例去重后保留多缺陷关联，不创建正式计划，不自动升级新需求版本。"
       />
@@ -348,12 +347,6 @@ export function RetestScopeView({
             />
             {group.kind === 'UI' ? (
               <>
-                <Alert
-                  type="info"
-                  title="固定范围已准备；本地执行 Skill 本轮延期"
-                  description="用户在本地AI + Skill + Ego发起；此处不远程唤醒或新增服务器UI执行器，复制指引不表示已启动。"
-                  showIcon
-                />
                 <Button
                   disabled={!tester || (hasGaps && !subsetConfirmed)}
                   onClick={() => {
@@ -470,11 +463,10 @@ export function RetestScopeView({
               </Typography.Text>
             )}
             {receipt && (
-              <Alert
-                type="info"
+              <InlineNotice
                 title={`原轮次 ${receipt.runId} · 初始回执 ${receipt.state}`}
                 description="prepared不表示请求已发出、测试通过或缺陷已关闭。"
-                showIcon
+
                 action={
                   <a
                     href={`/#reports?projectId=${project.id}&runId=${receipt.runId}`}
@@ -696,12 +688,6 @@ export function RetestPreparationDialog({
         </>
       ) : (
         <Space direction="vertical" style={{ width: '100%' }}>
-          <Alert
-            type="info"
-            showIcon
-            title="只准备固定范围；不自动运行、关闭或改写缺陷"
-            description="原需求版本/原范围可追溯时按原关联取已审。新需求版本必须明确映射场景/用例，不按同名猜测；无法执行的项完整列缺口，不静默视为通过。"
-          />
           {metadataError && (
             <Alert type="warning" title={metadataError} showIcon />
           )}

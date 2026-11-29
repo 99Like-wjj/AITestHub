@@ -1,14 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
   ApiOutlined,
   BugOutlined,
-  FileOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
   FolderOutlined,
   ProfileOutlined,
 } from '@ant-design/icons';
+import { DirectorySelectionContext } from './requirement-directory';
+
+function RequirementDocumentIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+    </svg>
+  );
+}
 
 export type ExplorerNode = {
   id: string;
@@ -115,6 +134,7 @@ export function ExplorerTree({
   const [focused, setFocused] = useState<string | null>(null);
   const items = useRef(new Map<string, HTMLLIElement>());
   const tree = useRef<HTMLUListElement>(null);
+  const closeDirectory = useContext(DirectorySelectionContext);
   useEffect(() => {
     const scroll = tree.current?.closest('.requirement-directory-content');
     if (!storageKey || !scroll) return;
@@ -184,6 +204,7 @@ export function ExplorerTree({
   function select(node: ExplorerNode) {
     if (node.children?.length) setOpen(node, true);
     onSelect(node.id);
+    closeDirectory?.();
   }
 
   function onKey(event: KeyboardEvent<HTMLLIElement>, node: ExplorerNode) {
@@ -240,7 +261,7 @@ export function ExplorerTree({
             : node.kind === 'all'
               ? ProfileOutlined
               : node.kind === 'requirement'
-                ? FileOutlined
+                ? RequirementDocumentIcon
                 : FileTextOutlined;
       return (
         <li

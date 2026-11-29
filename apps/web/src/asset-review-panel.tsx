@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -110,9 +111,7 @@ export function AssetReviewPanel({
       {data && (
         <>
           {!data.isCurrentRevision && (
-            <Alert
-              type="info"
-              showIcon
+            <InlineNotice
               title="正在查看历史修订的意见。当前资产评审状态不代表此历史修订的批准状态。"
               className="section-alert"
             />
@@ -152,9 +151,9 @@ export function AssetReviewPanel({
                 {data.optimizationNotes
                   .filter((note) => note.opinionId === opinion.id)
                   .map((note) => (
-                    <Alert
+                    <InlineNotice
                       key={note.id}
-                      type="info"
+
                       title="已登记的处理说明"
                       description={
                         <Space direction="vertical" size={4}>
@@ -182,9 +181,9 @@ export function AssetReviewPanel({
                   ),
               )
               .map((note) => (
-                <Alert
+                <InlineNotice
                   key={note.id}
-                  type="info"
+
                   title="历史意见的优化处理说明 · 仍待人工确认"
                   description={
                     <Space direction="vertical" size={4}>

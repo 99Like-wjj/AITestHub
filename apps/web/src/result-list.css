@@ -24,6 +24,63 @@
   max-width: 100%;
 }
 
+.result-filters :is(.ant-btn, .ant-select, .result-filter-search) {
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.result-filter-search .ant-input-prefix {
+  color: var(--muted);
+}
+
+.result-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-inline-size: 100%;
+}
+
+.result-filter-clear .ant-btn {
+  flex: none;
+}
+
+.full-width-results .result-filter-clear {
+  margin-inline-start: auto;
+}
+
+.full-width-results .result-filter-summary {
+  min-inline-size: 122px;
+  text-align: end;
+  margin-inline-start: 0;
+}
+
+@media (max-width: 700px) {
+  .full-width-results .result-filter-search {
+    max-inline-size: none;
+    flex-basis: 100%;
+  }
+
+  .full-width-results .result-filter-clear {
+    margin-inline-start: 0;
+  }
+
+  .full-width-results .result-filter-summary {
+    min-inline-size: 0;
+  }
+}
+
+.record-list-card {
+  min-inline-size: 0;
+}
+
+.record-list-card > .between {
+  flex-wrap: wrap;
+}
+
+.record-list-card > .between > .grow {
+  min-inline-size: min(100%, 280px);
+}
+
 .result-filter-summary {
   margin-inline-start: auto;
 }

@@ -421,13 +421,6 @@
   font-size: 12px;
 }
 
-.workspace-orphan-fragment {
-  margin-block: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
 .workspace-answer-segment + .workspace-answer-segment {
   margin-top: 15px;
 }
@@ -442,4 +435,8 @@
   .workspace-process-dot.is-active {
     animation: none;
   }
+}
+
+.workspace-turn-status {
+  margin-block: 5px;
 }

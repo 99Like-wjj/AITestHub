@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -185,13 +186,6 @@ function EvidenceAddition({
       cancelText="关闭"
       destroyOnHidden
     >
-      <Alert
-        type="info"
-        showIcon
-        title="人工补证单独标记，不冒充原始采集"
-        description="文件完整上传并验证字节后才关联。补证不重新执行测试，不自动修改原始或人工结论。关闭未关联窗口不产生补证成功回执。"
-        className="section-alert"
-      />
       {error && (
         <Alert type="error" showIcon title={error} className="section-alert" />
       )}
@@ -985,9 +979,7 @@ export function ResultDetailPanel({
             onCheck={recoverAssessment}
           />
         )}
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title={
             editor?.mode === 'assess'
               ? '原始事实继续保留；人工最终结论独立记录'

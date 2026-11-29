@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { evidenceDocumentSchema, evidenceDocumentFileSchema } from './evidence-document.js';
+import { evidenceDocumentBodySchema, evidenceDocumentSchema, evidenceDocumentFileSchema } from './evidence-document.js';
 import {
 idSchema,
 commandIdSchema,
@@ -23,13 +23,15 @@ const uniqueIds = z
   .array(idSchema)
   .max(1000)
   .refine((items) => new Set(items).size === items.length, '对象不可重复');
-const description = z.string().min(1).max(100_000);
+export const issueDescriptionLimit = 100_000;
+const description = z.string().min(1).max(issueDescriptionLimit);
+const issueDescription = evidenceDocumentBodySchema(issueDescriptionLimit);
 export const createIssueInputSchema = z.strictObject({
   commandId: commandIdSchema,
   requirementId: idSchema,
   requirementVersionId: idSchema.nullable(),
   title: titleSchema,
-  description,
+  description: issueDescription,
   severity: issueSeveritySchema,
   manualOrigin: z.enum(['tester', 'product']),
   assigneeId: idSchema.nullable(),
@@ -213,7 +215,7 @@ export const issueEditInputSchema = z.strictObject({
   commandId: commandIdSchema,
   rowVersion: persistedRowVersionSchema,
   title: titleSchema,
-  description,
+  description: issueDescription,
   severity: issueSeveritySchema,
 });
 export const issueSeverityInputSchema = z.strictObject({
@@ -605,6 +607,7 @@ export const issueMergeSchema = z.strictObject({
 });
 export const issueDetailSchema = z.strictObject({
   issue: issueSchema,
+  descriptionFiles: z.array(evidenceDocumentFileSchema).optional(),
   events: z.array(issueEventSchema),
   verifications: z.array(issueVerificationSchema),
   resultLinks: z.array(

@@ -108,21 +108,16 @@
 .user-composer .prepared-references {
   margin-bottom: 8px;
 }
-.ai-transmission-confirm .ant-modal-confirm-content,
-.workspace-code-copy .ant-modal-confirm-content {
+.ai-transmission-confirm .ant-modal-confirm-content {
   padding: 22px 24px;
 }
-.ai-transmission-confirm .ant-modal-confirm-btns,
-.workspace-code-copy .ant-modal-confirm-btns {
+.ai-transmission-confirm .ant-modal-confirm-btns {
   padding: 15px 23px;
   margin: 0;
   border-top: 1px solid var(--line);
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-.workspace-code-copy .ant-modal-confirm-title {
-  display: none;
 }
 .user-composer-add-menu .ico,
 .user-composer-add-menu .anticon {
@@ -346,4 +341,21 @@
 .workspace-skill-remove:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.workspace-reference-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 7px 14px;
+  gap: 8px;
+}
+
+.workspace-reference-fallback .ant-input {
+  flex: 1 1 220px;
+  min-inline-size: 0;
+}
+
+.workspace-personal-target {
+  margin: 5px 14px;
 }

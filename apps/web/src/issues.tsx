@@ -1,9 +1,9 @@
+import { InlineNotice } from './inline-notice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
   Checkbox,
-  Dropdown,
   Empty,
   Form,
   Input,
@@ -181,13 +181,6 @@ function ExtraFinding({
       onSave={() => void submit()}
       saveLabel="保存为待确认问题"
     >
-      <Alert
-        type="info"
-        title="不强迫绑定具体用例，不直接生成正式缺陷"
-        showIcon
-        description="必须明确原执行与正式需求；结果/原执行证据可选。提交保留合成/真实来源，不替代测试确认。"
-        className="section-alert"
-      />
       <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
         <Form.Item name="runId" label="原执行UUID" rules={[{ required: true }]}>
           <Input disabled={command.pending} />
@@ -753,33 +746,11 @@ export function IssuesPage({
   return (
     <div className="issues-page">
       <PageHeading
-        eyebrow="ISSUE WORKSPACE"
+        primaryLayout
         title="缺陷管理"
         description="按需求聚焦责任和处理状态，原始事实与最终结论分别保留。"
         actions={
           <>
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'finding',
-                    label: '上报其他待确认发现',
-                    disabled: !tester,
-                  },
-                  { key: 'retests', label: '固定复测范围与原回执' },
-                ],
-                onClick: ({ key }) => {
-                  if (key === 'finding') setExtraFinding(crypto.randomUUID());
-                  else setHistoryOpen(true);
-                },
-              }}
-              trigger={['click']}
-            >
-              <Button
-                aria-label="问题与复测更多操作"
-                icon={<AppIcon name="more" />}
-              />
-            </Dropdown>
             <Button
               type="primary"
               icon={<AppIcon name="plus" />}
@@ -964,6 +935,20 @@ export function IssuesPage({
             >
               <Tabs
                 activeKey={tab}
+                tabBarExtraContent={
+                  tab === 'problems' && tester ? (
+                    <Button
+                      size="small"
+                      onClick={() => setExtraFinding(crypto.randomUUID())}
+                    >
+                      登记待确认发现
+                    </Button>
+                  ) : tab === 'retest' ? (
+                    <Button size="small" onClick={() => setHistoryOpen(true)}>
+                      复测范围与回执
+                    </Button>
+                  ) : undefined
+                }
                 onChange={(value) => {
                   if (
                     value === 'formal' ||
@@ -998,6 +983,19 @@ export function IssuesPage({
                   onCompositionChange: setComposing,
                 }}
                 onReset={clearResultFilters}
+                clearExtras={
+                  !problemTab(tab) && (
+                    <Checkbox
+                      className="issue-merge-filter"
+                      checked={includeMerged}
+                      onChange={(event) =>
+                        setIncludeMerged(event.target.checked)
+                      }
+                    >
+                      包含合并关系中的保留原记录
+                    </Checkbox>
+                  )
+                }
                 summary={
                   loading
                     ? '正在读取'
@@ -1079,11 +1077,7 @@ export function IssuesPage({
               {problemTab(tab) ? (
                 <>
                   {scope === 'mine' && (
-                    <Alert
-                      type="info"
-                      title="待确认问题没有正式负责人；切到参与需求或全部范围查看问题。"
-                      showIcon
-                    />
+                    <InlineNotice title="待确认问题没有正式负责人；切到参与需求或全部范围查看问题。" />
                   )}
 
                   <BulkActionBar
@@ -1187,27 +1181,13 @@ export function IssuesPage({
               ) : (
                 <>
                   {scope === 'mine' && tab === 'unassigned' && (
-                    <Alert
-                      type="info"
-                      title="待认领条目没有当前负责人，因此不属于我负责的范围。"
-                      showIcon
-                    />
+                    <InlineNotice title="待认领条目没有当前负责人，因此不属于我负责的范围。" />
                   )}
 
                   <BulkActionBar
                     selected={chosenIssues.length}
                     onClear={() => setSelectedIssues([])}
                     scope="只处理本次明确选择的正式缺陷"
-                    selectionActions={
-                      <Checkbox
-                        checked={includeMerged}
-                        onChange={(event) =>
-                          setIncludeMerged(event.target.checked)
-                        }
-                      >
-                        包含合并关系中的保留原记录
-                      </Checkbox>
-                    }
                   >
                     <Button
                       disabled={!tester || !chosenIssues.length}

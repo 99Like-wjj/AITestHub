@@ -1,5 +1,6 @@
+import { InlineNotice } from './inline-notice';
 import { useState, type ReactNode } from 'react';
-import { Alert, Button, Empty, Select, Space, Tabs, Tag } from 'antd';
+import { Button, Empty, Select, Space, Tabs, Tag } from 'antd';
 import { RequirementQuotes } from './requirement-quotes';
 import type { AssetContent } from '../../../packages/contracts/src/assets';
 
@@ -236,9 +237,7 @@ function RevisionCompare({
         />
       </Space>
       {!!reordered.length && (
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title={`相同步骤的相对顺序发生变化 ${reordered.map(({ index, next }) => `${index + 1} → ${next + 1}`).join('、')}`}
         />
       )}

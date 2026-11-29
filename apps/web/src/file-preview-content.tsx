@@ -117,7 +117,6 @@ function ZipPreview({ bytes }: { bytes: ArrayBuffer }) {
   if (result.error) return <Alert type="error" title={result.error} />;
   return (
     <div className="file-zip-preview">
-      <Alert type="info" title="只读ZIP目录，不解压、不执行内部文件。" />
       <Input.Search
         aria-label="搜索压缩包目录"
         placeholder="搜索目录"

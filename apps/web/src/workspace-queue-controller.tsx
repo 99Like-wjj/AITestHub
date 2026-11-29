@@ -30,7 +30,6 @@ import {
 } from '../../../packages/contracts/src/conversations';
 import { readWorkspaceSendReceipt } from './workspace-send-receipt';
 import { workspaceQueueStorageKey } from './workspace-queue-storage';
-import { rememberWorkspaceModelSelection } from './workspace-model-preference';
 import {
   WorkspaceSendQueue,
   savedWorkspaceQueueSchema,
@@ -136,8 +135,7 @@ function controller(ownerId: string) {
           throw error;
         }
       },
-      accepted: (conversationId, receipt, input) => {
-        rememberWorkspaceModelSelection(ownerId, input.modelSelection);
+      accepted: (conversationId, receipt) => {
         window.dispatchEvent(
           new CustomEvent('aitesthub:queued-message-accepted', {
             detail: { ownerId, conversationId, receipt },

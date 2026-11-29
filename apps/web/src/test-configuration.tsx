@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -511,13 +512,6 @@ function ConfigurationEditor({
           </Space>
         }
       >
-        <Alert
-          type="info"
-          showIcon
-          title="配置保存不执行接口、登录或数据库操作"
-          description="普通保存直接创建配置修订；停用会影响后续访问，实际权限与运行中的 C6 保护由服务端检查。秘密使用独立安全输入，不写入公共变量、知识或请求模板。"
-          className="section-alert"
-        />
         {error && (
           <Alert
             type="error"
@@ -1039,9 +1033,7 @@ function CredentialEditor({
       cancelText="关闭"
       destroyOnHidden
     >
-      <Alert
-        type="info"
-        showIcon
+      <InlineNotice
         title="既有凭据不回显；新值仅发送到本机安全配置通道"
         description="关闭或提交后清空输入。凭据不进入普通配置、模型上下文或报告。"
         className="section-alert"
@@ -1502,11 +1494,6 @@ function SkillGuidanceSettings({ ownerId }: { ownerId: string }) {
             )}
           </div>
         ))}
-      </div>
-      <div className="notice mt">
-        平台规则可选仅表示平台可读取共享指引，不代表外部宿主已安装、自动加载或实际执行已通过验证。
-        UI 自主测试仍由本地 AI、Skill 和 Ego 执行。官方 MCP
-        不开放项目创建、成员角色管理、平台全局配置或任意数据库执行。
       </div>
     </>
   );

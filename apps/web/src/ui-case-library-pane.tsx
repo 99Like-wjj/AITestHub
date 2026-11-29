@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { groupDirectory } from './asset-directory';
-import { Button, Dropdown, Empty, Input, Select, Skeleton } from 'antd';
-import { EllipsisOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Dropdown, Empty, Select, Skeleton } from 'antd';
+import { EllipsisOutlined } from '@ant-design/icons';
 import { z } from 'zod';
 import {
   assetNavigationSchema,
@@ -10,6 +10,7 @@ import {
 import type { CaseScope } from './requirements';
 import { UiCaseStageBadge, uiStageForReviewState } from './ui-case-workbench';
 import { UiRequirementBasis } from './ui-requirement-basis';
+import { ResultFilters } from './result-list';
 
 type Requirement = z.infer<
   typeof assetNavigationSchema
@@ -171,34 +172,33 @@ export function UiCaseLibraryPane({
             )}
           </div>
         )}
-        <div className="ui-case-library-toolbar">
-          <h3>场景与用例</h3>
-          <div className="ui-case-library-filters">
-            <Input
-              size="small"
-              prefix={<SearchOutlined />}
-              aria-label="搜索用例"
-              placeholder="搜索场景或用例"
-              value={search}
-              onChange={(event) => onSearch(event.target.value)}
-              allowClear
-            />
-            <Select
-              size="small"
-              aria-label="评审状态筛选"
-              value={review}
-              onChange={onReview}
-              options={[
-                { value: 'all', label: '全部评审状态' },
-                { value: 'unapproved', label: '全部待评审' },
-                { value: 'pending', label: '待评审' },
-                { value: 'needsOptimization', label: '待修改' },
-                { value: 'aiOptimized', label: '待人工复审' },
-                { value: 'approved', label: '已通过' },
-              ]}
-            />
-          </div>
-        </div>
+        <ResultFilters
+          search={{
+            label: '搜索用例',
+            placeholder: '搜索场景或用例',
+            value: search,
+            onChange: onSearch,
+          }}
+          onReset={() => {
+            onSearch('');
+            onReview('all');
+          }}
+          summary={loading ? '正在读取' : `共 ${cases.length} 条用例`}
+        >
+          <Select
+            aria-label="评审状态筛选"
+            value={review}
+            onChange={onReview}
+            options={[
+              { value: 'all', label: '全部评审状态' },
+              { value: 'unapproved', label: '全部待评审' },
+              { value: 'pending', label: '待评审' },
+              { value: 'needsOptimization', label: '待修改' },
+              { value: 'aiOptimized', label: '待人工复审' },
+              { value: 'approved', label: '已通过' },
+            ]}
+          />
+        </ResultFilters>
         <div className="ui-case-library-scenes">
           {loading ? (
             <Skeleton active />

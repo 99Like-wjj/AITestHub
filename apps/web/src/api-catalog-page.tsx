@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -70,6 +71,7 @@ import {
   requestNavigation,
 } from './navigation-guard';
 import { PageHeading } from './page-heading';
+import { ResultFilters } from './result-list';
 import { RequirementDirectory } from './requirement-directory';
 import { BeijingTime } from './beijing-time';
 import type { Project } from './types';
@@ -541,6 +543,7 @@ function ProjectCatalog({
   return (
     <>
       <PageHeading
+        primaryLayout
         title="接口管理"
         description="按产品模块管理接口契约、调试与引用。"
         actions={
@@ -601,28 +604,30 @@ function ProjectCatalog({
           )}
         </RequirementDirectory>
         <div className="explorer-workspace-main api-catalog-stack">
-          <nav aria-label="当前接口路径" className="api-catalog-breadcrumb">
-            <Button type="link" size="small" onClick={() => select(null)}>
-              接口目录
-            </Button>
-            {crumbs.map((node) => (
-              <span key={node.id}>
-                {' '}
-                <span aria-hidden>›</span>{' '}
-                {node.id === route.id ? (
-                  <b>{node.title}</b>
-                ) : (
-                  <Button
-                    type="link"
-                    size="small"
-                    onClick={() => select(node.id)}
-                  >
-                    {node.title}
-                  </Button>
-                )}
-              </span>
-            ))}
-          </nav>
+          {crumbs.length > 0 && (
+            <nav aria-label="当前接口路径" className="api-catalog-breadcrumb">
+              <Button type="link" size="small" onClick={() => select(null)}>
+                接口目录
+              </Button>
+              {crumbs.map((node) => (
+                <span key={node.id}>
+                  {' '}
+                  <span aria-hidden>›</span>{' '}
+                  {node.id === route.id ? (
+                    <b>{node.title}</b>
+                  ) : (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => select(node.id)}
+                    >
+                      {node.title}
+                    </Button>
+                  )}
+                </span>
+              ))}
+            </nav>
+          )}
           {error && <Alert type="error" title={error} showIcon />}
           {detailError && <Alert type="error" title={detailError} showIcon />}
           {!allowed && route.runId && route.attemptId && (
@@ -739,9 +744,7 @@ function ProjectCatalog({
                           !details.node.archivedAt ? (
                             <>
                               {restoredFrom && (
-                                <Alert
-                                  type="info"
-                                  showIcon
+                                <InlineNotice
                                   title={
                                     '恢复草稿来自 r' +
                                     restoredFrom.revisionNumber
@@ -768,11 +771,7 @@ function ProjectCatalog({
                               />
                             </>
                           ) : (
-                            <Alert
-                              type="info"
-                              title="当前为只读接口修订。"
-                              showIcon
-                            />
+                            <InlineNotice title="当前为只读接口修订。" />
                           )}
                         </>
                       ),
@@ -932,7 +931,14 @@ function ProjectCatalog({
                       </Button>
                     ))}
                 </div>
-                <div className="row wrap">
+                <ResultFilters
+                  onReset={() => {
+                    setMethod(undefined);
+                    setStatus(undefined);
+                    setTag(undefined);
+                  }}
+                  summary={`共 ${visibleInterfaces().length} 个接口`}
+                >
                   <Select
                     allowClear
                     aria-label="按 HTTP 方法筛选"
@@ -969,7 +975,7 @@ function ProjectCatalog({
                       清空已选 {checked.length} 项
                     </Button>
                   )}
-                </div>
+                </ResultFilters>
                 <Table
                   rowKey="id"
                   size="small"
@@ -1616,9 +1622,7 @@ function CatalogNodeDialog({
     >
       <div className="api-catalog-stack">
         {source && (
-          <Alert
-            type="info"
-            showIcon
+          <InlineNotice
             title="来源已固定，请核对后创建"
             description={source.warnings.map((warning) => (
               <p key={warning}>{warning}</p>

@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useState, type Key } from 'react';
 import {
   Alert,
@@ -375,8 +376,7 @@ export function ApiCaseComposition({
         <div className="stack">
           {importPreview ? (
             <>
-              <Alert
-                showIcon
+              <InlineNotice
                 title={
                   importPreview.format +
                   ' · ' +

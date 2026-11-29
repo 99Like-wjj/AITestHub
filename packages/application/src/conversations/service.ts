@@ -1,3 +1,4 @@
+import { readPublicAssistantBodies } from './public-output.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   authorizeScheduledOccurrence,
@@ -324,6 +325,10 @@ export class ConversationsService {
         ],
       );
       const visibleMessages = messages.rows.slice(0, limit);
+      const assistantBodies = await readPublicAssistantBodies(
+        tx,
+        visibleMessages,
+      );
       const pageTaskIds = [
         ...new Set(
           visibleMessages.flatMap((message) =>
@@ -387,7 +392,7 @@ export class ConversationsService {
             : {}),
           executionOrigin: message.execution_origin ?? 'legacyUnknown',
           role: message.role,
-          content: message.content,
+          content: assistantBodies.get(message.id) ?? message.content,
           status: message.status,
           modelServiceId: message.model_service_id,
           configRevision: message.model_config_revision,

@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import { modelDisplayLabel, modelServiceCaption } from './model-display-label';
 import {
@@ -280,12 +281,6 @@ export function AuxiliaryAction({
           </Space>
         }
       >
-        <Alert
-          type="info"
-          showIcon
-          title="辅助结果仅为建议"
-          description="不会自动更名、调整严重程度、批准或执行 SQL。失败不影响人工主流程。"
-        />
         {error && <Alert type="error" showIcon title={error} />}{' '}
         {unknown && (
           <Alert
@@ -350,10 +345,7 @@ export function AuxiliaryAction({
           <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
             <Tag>{stateLabels[task.task.state]}</Tag>
             {recovered && (
-              <Alert
-                type="info"
-                title="这是原任务的资料与结果；不代表当前新草稿或新修改已完成分析。"
-              />
+              <InlineNotice title="这是原任务的资料与结果；不代表当前新草稿或新修改已完成分析。" />
             )}
             <Typography.Text type="secondary">
               来源：{task.task.executionOrigin}；任务 {task.task.id}

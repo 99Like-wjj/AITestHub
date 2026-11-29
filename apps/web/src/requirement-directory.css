@@ -1,7 +1,7 @@
 .requirement-directory-layout.requirement-directory-layout {
   display: grid;
-  grid-template-columns: clamp(246px, 22vw, 306px) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -55,8 +55,8 @@
 }
 
 .requirement-directory-header .ant-input-affix-wrapper {
-  font-size: 12px;
-  min-height: 32px;
+  font-size: 13px;
+  min-height: 36px;
 }
 
 .requirement-directory-content {
@@ -68,16 +68,30 @@
   padding: 7px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1100px) {
+  .requirement-directory-layout.requirement-directory-layout {
+    grid-template-columns: 246px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
   .requirement-directory-layout.requirement-directory-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
   }
+}
 
-  .requirement-directory-layout > .requirement-directory.asset-tree {
-    position: static;
-    min-height: 0;
-    max-height: 230px;
-  }
+.requirement-directory-drawer .ant-drawer-body {
+  padding: 0;
+  display: flex;
+  min-height: 0;
+}
+
+.requirement-directory-drawer .requirement-directory {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .explorer-tree {

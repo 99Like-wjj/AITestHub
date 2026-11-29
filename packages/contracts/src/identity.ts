@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { modelSelectionV2Schema } from './model-configuration-v2.js';
 import {
 idSchema,
 persistedRowVersionSchema,
@@ -91,9 +92,24 @@ export const projectSchema = z.strictObject({
 export const webProjectSchema = projectSchema.extend({
   inheritsPlatformAdmin: z.boolean(),
 });
+export const workspaceSendModeSchema = z.enum(['queue', 'steer']);
+export type WorkspaceSendMode = z.infer<typeof workspaceSendModeSchema>;
+export const workspacePreferencesSchema = z.strictObject({
+  projectId: idSchema.nullable(),
+  projectVersion: rowVersionSchema,
+  sendMode: workspaceSendModeSchema,
+  sendModeVersion: rowVersionSchema,
+  lastModelSelection: modelSelectionV2Schema.nullable(),
+});
+export const workspacePreferenceUpdateSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('project'), projectId: idSchema, version: rowVersionSchema }),
+  z.strictObject({ kind: z.literal('sendMode'), sendMode: workspaceSendModeSchema, version: rowVersionSchema }),
+]);
+export const workspacePreferenceReceiptSchema = z.strictObject({ version: persistedRowVersionSchema });
 export const meSchema = z.strictObject({
   user: userSchema,
   projects: z.array(webProjectSchema),
+  workspacePreferences: workspacePreferencesSchema,
 });
 export const createProjectInputSchema = z.strictObject({
   name: titleSchema,

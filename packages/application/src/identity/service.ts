@@ -3,6 +3,7 @@ import {
   registerInputSchema,
   loginInputSchema,
   profileUpdateInputSchema,
+  workspacePreferenceUpdateSchema,
   changePasswordInputSchema,
   resetPasswordInputSchema,
   createPersonalKeyInputSchema,
@@ -16,6 +17,7 @@ import {
   type AccountRemovalReceipt,
   type User,
 } from '../../../contracts/src/identity.js';
+import { modelSelectionV2Schema } from '../../../contracts/src/model-configuration-v2.js';
 import type {
   Database,
   SqlExecutor,
@@ -185,10 +187,67 @@ export class IdentityService {
         ])
       ).rows[0];
       if (!user) throw new DomainError('UNAUTHENTICATED', '账号无效。', 401);
+      const preference = (
+        await tx.query<{
+          selected_project_id: string | null;
+          project_version: number;
+          send_mode: 'queue' | 'steer';
+          send_mode_version: number;
+        }>('SELECT * FROM app.user_workspace_preferences WHERE user_id=$1', [
+          actor.userId,
+        ])
+      ).rows[0];
+      const latest = (
+        await tx.query<{ model_selection: unknown }>(
+          'SELECT model_selection FROM app.ai_tasks WHERE owner_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1',
+          [actor.userId],
+        )
+      ).rows[0];
       return {
         user: userDto(user),
         projects: projects.map(({ memberVersion: _memberVersion, ...p }) => p),
+        workspacePreferences: {
+          projectId: projects.some(
+            (project) => project.id === preference?.selected_project_id,
+          )
+            ? preference!.selected_project_id
+            : null,
+          projectVersion: preference?.project_version ?? 0,
+          sendMode: preference?.send_mode ?? 'queue',
+          sendModeVersion: preference?.send_mode_version ?? 0,
+          lastModelSelection:
+            modelSelectionV2Schema.safeParse(latest?.model_selection).data ??
+            null,
+        },
       };
+    });
+  }
+
+  async updateWorkspacePreference(actor: ActorContext, raw: unknown) {
+    const input = workspacePreferenceUpdateSchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await currentUser(tx, actor);
+      if (input.kind === 'project')
+        await requireProject(tx, actor, input.projectId, 'project.read');
+      await tx.query(
+        'INSERT INTO app.user_workspace_preferences(user_id) VALUES($1) ON CONFLICT DO NOTHING',
+        [actor.userId],
+      );
+      const result =
+        input.kind === 'project'
+          ? await tx.query<{ version: number }>(
+              `UPDATE app.user_workspace_preferences SET selected_project_id=$2,project_version=project_version+1
+             WHERE user_id=$1 AND project_version=$3 RETURNING project_version version`,
+              [actor.userId, input.projectId, input.version],
+            )
+          : await tx.query<{ version: number }>(
+              `UPDATE app.user_workspace_preferences SET send_mode=$2,send_mode_version=send_mode_version+1
+             WHERE user_id=$1 AND send_mode_version=$3 RETURNING send_mode_version version`,
+              [actor.userId, input.sendMode, input.version],
+            );
+      const receipt = result.rows[0];
+      if (!receipt) stale();
+      return receipt;
     });
   }
 

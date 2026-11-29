@@ -136,13 +136,6 @@ export function IssueLifecycleBatch({
       }
       width={1000}
     >
-      <Alert
-        type="info"
-        title="状态操作不构造复测结果、不覆盖原始/人工结论"
-        showIcon
-        description="先预览确切ID与基准，再显式提交原预览全部对象；并发冲突/不适用逐项返回，不根据新筛选扩大范围。"
-        className="section-alert"
-      />
       {preview ? (
         <>
           <Typography.Paragraph>
@@ -562,13 +555,6 @@ export function ProblemConfirmationBatch({
       }
       width={1100}
     >
-      <Alert
-        type="info"
-        showIcon
-        title="逐项选择新建或关联，预览后才明确提交"
-        description="此前非缺陷的纠正会保留原决定历史。原始/最终结果不被确认覆盖；不自动合并根因，不以人工复现或补证为强制前提。"
-        className="section-alert"
-      />
       {candidateError && (
         <Alert type="warning" showIcon title={candidateError} />
       )}

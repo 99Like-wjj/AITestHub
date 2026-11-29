@@ -26,6 +26,7 @@ import { reviewLabels } from './semantic-status';
 import type { CaseScope } from './requirements';
 import type { Project } from './types';
 import { RequirementDirectory } from './requirement-directory';
+import { PageHeading } from './page-heading';
 import { UiCaseWorkbench, useUiCaseStages } from './ui-case-workbench';
 import { StandaloneWorkbenchHeader } from './standalone-workbench-header';
 import { openUiScenarioDraft } from './ui-scenario-draft';
@@ -588,10 +589,7 @@ export function AssetsPage({
     if (scene && !choices.some((item) => item.id === scene.id))
       choices.push(scene);
     if (!choices.length) {
-      if (checkpoint) {
-        void message.info('此验收点暂无可用场景。请先在需求目录新增场景。');
-        return;
-      }
+      if (checkpoint) return;
       createScene(target.requirementId);
       return;
     }
@@ -757,10 +755,11 @@ export function AssetsPage({
         </>
       )}
       <div hidden={immersive} className="ui-case-library">
-        <header className="ui-case-library-heading">
-          <h1>UI 用例管理</h1>
-          <p>按需求和场景维护用例，逐条评审和批准。</p>
-        </header>
+        <PageHeading
+          primaryLayout
+          title="UI 用例管理"
+          description="按需求和场景维护用例，逐条评审和批准。"
+        />
         {error && (
           <Alert
             type="error"

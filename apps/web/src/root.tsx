@@ -61,6 +61,7 @@ import type { CaseScope } from './requirements';
 import { NotificationBell, NotificationPanel } from './notifications';
 import { AppIcon } from './app-icon';
 import { AppearanceToggle } from './appearance-toggle';
+import { saveWorkspacePreference } from './workspace-preferences';
 import { v3Theme } from './v3-theme';
 import { hasNavigationBlocker, requestNavigation } from './navigation-guard';
 
@@ -325,10 +326,22 @@ function SignedIn({
   const [projectId, setProjectId] = useState<string | null>(() => {
     const scope = readCaseScope();
     const linked = scope?.projectId ?? readLinkedProjectId();
-    return linked && me.projects.some((project) => project.id === linked)
-      ? linked
-      : (me.projects[0]?.id ?? null);
+    if (linked && me.projects.some((project) => project.id === linked))
+      return linked;
+    return me.workspacePreferences.projectId ?? me.projects[0]?.id ?? null;
   });
+  const [workspacePersonal, setWorkspacePersonal] = useState(false);
+  const projectVersion = useRef(me.workspacePreferences.projectVersion);
+  const projectWrites = useRef(Promise.resolve());
+  const selectionIntent = useRef(0);
+  const [projectPreferenceError, setProjectPreferenceError] =
+    useState<string>();
+  useEffect(() => {
+    projectVersion.current = Math.max(
+      projectVersion.current,
+      me.workspacePreferences.projectVersion,
+    );
+  }, [me.workspacePreferences.projectVersion]);
   const [businessCollapsed, setBusinessCollapsed] = useState(false);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState(readSettingsTab);
@@ -425,8 +438,10 @@ function SignedIn({
         setCaseScope(scope);
       } else setCaseScope(null);
       const linked = readLinkedProjectId();
-      if (linked && me.projects.some((project) => project.id === linked))
+      if (linked && me.projects.some((project) => project.id === linked)) {
         setProjectId(linked);
+        setWorkspacePersonal(false);
+      }
     };
     window.addEventListener('hashchange', listener);
     return () => window.removeEventListener('hashchange', listener);
@@ -452,8 +467,10 @@ function SignedIn({
   }, [isWorkspace]);
   useEffect(() => {
     if (projectId && !me.projects.some((project) => project.id === projectId))
-      setProjectId(me.projects[0]?.id ?? null);
-  }, [me.projects, projectId]);
+      setProjectId(
+        me.workspacePreferences.projectId ?? me.projects[0]?.id ?? null,
+      );
+  }, [me.projects, me.workspacePreferences.projectId, projectId]);
   useEffect(() => {
     setCaseScope((scope) => (scope?.projectId === projectId ? scope : null));
   }, [projectId]);
@@ -542,14 +559,45 @@ function SignedIn({
       `${window.location.pathname}${window.location.search}${hash}`,
     );
   }
-  function changeProject(value: string | null) {
+  function changeProject(value: string | null, explicit = false) {
     if (value !== null && !me.projects.some((project) => project.id === value))
       return;
     requestNavigation(() => {
+      setWorkspacePersonal(value === null);
+      if (value === null) return;
       setProjectId(value);
-      if (page === 'cases') {
-        setCaseScope(null);
-        window.location.hash = 'cases';
+      if (explicit) {
+        setProjectPreferenceError(undefined);
+        const sequence = ++selectionIntent.current;
+        const latest = () => sequence === selectionIntent.current;
+        projectWrites.current = projectWrites.current.then(async () => {
+          try {
+            const receipt = await saveWorkspacePreference(
+              me.user.id,
+              { kind: 'project', projectId: value },
+              projectVersion.current,
+              latest,
+            );
+            if (receipt)
+              projectVersion.current = Math.max(
+                projectVersion.current,
+                receipt.version,
+              );
+          } catch (failure) {
+            if (latest())
+              setProjectPreferenceError(
+                '项目已切换，上次项目偏好保存失败。' + describeError(failure),
+              );
+          }
+        });
+      }
+      const linked = readLinkedProjectId();
+      if (page === 'cases') setCaseScope(null);
+      if (
+        page === 'cases' ||
+        (explicit && page !== 'workspace' && linked && linked !== value)
+      ) {
+        window.location.hash = page;
       }
     });
   }
@@ -568,7 +616,7 @@ function SignedIn({
         })),
       ]}
       placeholder={me.projects.length ? '未选择项目' : '暂无项目权限'}
-      onChange={(value: string) => changeProject(value || null)}
+      onChange={(value: string) => changeProject(value || null, true)}
       disabled={!isWorkspace && me.projects.length === 0}
     />
   );
@@ -831,6 +879,13 @@ function SignedIn({
                 <div className="project-label">当前项目</div>
               )}
               {!isPlatformPage && !isPersonalToolPage && projectSelect}
+              {!isPlatformPage &&
+                !isPersonalToolPage &&
+                projectPreferenceError && (
+                  <small className="caption" role="status">
+                    {projectPreferenceError}
+                  </small>
+                )}
               {(isPlatformPage || isPersonalToolPage) && (
                 <Typography.Text strong>{currentLabel}</Typography.Text>
               )}
@@ -909,8 +964,9 @@ function SignedIn({
                   appearancePending={appearancePending}
                   notificationBell={notificationBell}
                   me={me}
-                  project={selectedProject}
+                  project={workspacePersonal ? null : selectedProject}
                   onProjectChange={changeProject}
+                  projectPreferenceError={projectPreferenceError}
                   onSettings={() => openSettings()}
                 />
               </Suspense>

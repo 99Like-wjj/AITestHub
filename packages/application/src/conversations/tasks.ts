@@ -1,3 +1,4 @@
+import { publicAssistantOutput } from './public-output.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   aiTaskExecutionPolicySchema,
@@ -287,9 +288,19 @@ export class AiTasksService {
           payload: event.payload,
           createdAt: event.created_at.toISOString(),
         });
-      // Old workers did not publish semantic segment boundaries. Preserve their
-      // actual aggregate, without inventing commentary/final history.
-      if (!presentation.segments.length && message?.content)
+      const attempts = await this.modelAttempts.listForOwnerInTransaction(
+        tx,
+        id,
+        actor.userId,
+      );
+      const output = publicAssistantOutput(
+        presentation,
+        task.state,
+        message?.content ?? '',
+        attempts,
+      );
+      presentation = output.presentation;
+      if (!presentation.segments.length && output.content)
         presentation = {
           ...presentation,
           segments: [
@@ -299,14 +310,8 @@ export class AiTasksService {
               modelOrdinal: 1,
               attemptNo: 0,
               phase: 'unclassified',
-              state: terminal.has(task.state)
-                ? task.state === 'completed'
-                  ? 'completed'
-                  : task.state === 'cancelled'
-                    ? 'cancelled'
-                    : 'interrupted'
-                : 'streaming',
-              text: message.content,
+              state: terminal.has(task.state) ? 'completed' : 'streaming',
+              text: output.content,
               startedAt: (task.started_at ?? task.created_at).toISOString(),
               finishedAt: task.finished_at?.toISOString() ?? null,
             },
@@ -324,11 +329,10 @@ export class AiTasksService {
           errorDetails: errorDetails.success
             ? errorDetails.data.errorDetails
             : null,
-          content: message?.content ?? '',
-          modelAttempts: await this.modelAttempts.listForOwnerInTransaction(
-            tx,
-            id,
-            actor.userId,
+          content: output.content,
+          modelAttempts: attempts.map(
+            ({ visibleText: _text, prefixLength: _boundary, ...metadata }) =>
+              metadata,
           ),
           modelRetry: retry.success ? retry.data : null,
           presentation,
@@ -357,13 +361,45 @@ export class AiTasksService {
         'SELECT e.sequence::text,e.event_type,e.payload,e.created_at FROM app.ai_task_events e WHERE e.task_id=$1 AND e.sequence>$2::bigint ORDER BY e.sequence LIMIT 200',
         [id, after],
       );
+      const carriesText = (type: string) =>
+        type === 'ai.text' || type === 'ai.summary' || type === 'ai.segment';
+      const terminalFailure =
+        terminal.has(task.state) && task.state !== 'completed';
+      const hidden = new Set(
+        events.rows.some((event) => carriesText(event.event_type))
+          ? (
+              await tx.query<{ id: string }>(
+                `SELECT id::text FROM app.ai_model_attempts WHERE task_id=$1
+                AND (state IN ('failed','retryWait','cancelled') OR ($2 AND state<>'completed'))
+              UNION SELECT payload->>'segmentId' FROM app.ai_task_events
+                WHERE task_id=$1 AND event_type='ai.segment'
+                  AND payload->>'state' IN ('interrupted','cancelled')`,
+                [id, terminalFailure],
+              )
+            ).rows.map(({ id: segmentId }) => segmentId)
+          : [],
+      );
       return {
-        events: events.rows.map((event) => ({
-          sequence: event.sequence,
-          type: event.event_type,
-          payload: event.payload,
-          createdAt: event.created_at.toISOString(),
-        })),
+        events: events.rows.map((event) => {
+          const body = carriesText(event.event_type)
+            ? z
+                .looseObject({
+                  modelAttemptId: z.string().optional(),
+                  segmentId: z.string().optional(),
+                  text: z.string().optional(),
+                })
+                .safeParse(event.payload).data
+            : undefined;
+          const segmentId = body?.modelAttemptId ?? body?.segmentId;
+          const scrub =
+            body?.text && (segmentId ? hidden.has(segmentId) : terminalFailure);
+          return {
+            sequence: event.sequence,
+            type: event.event_type,
+            payload: scrub ? { ...body, text: '' } : event.payload,
+            createdAt: event.created_at.toISOString(),
+          };
+        }),
         status: task.state,
         terminal: terminal.has(task.state),
       };

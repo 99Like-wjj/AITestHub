@@ -2144,10 +2144,6 @@ export function KnowledgePage({ project }: { project: Project | null }) {
           </p>
         </div>
       )}
-      <div className="notice mt">
-        环境、账号用途和连接使用同一份结构化配置。知识只记录非秘密说明，不复制密码或
-        Token。
-      </div>
       <div className="between mt">
         <span className="caption">
           已加载 {entries.length} 条轻索引{hasMore ? '，仍有更多条目' : ''}。

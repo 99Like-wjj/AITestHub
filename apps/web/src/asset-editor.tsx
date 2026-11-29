@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -475,9 +476,7 @@ export function AssetEditor({
         </Typography.Paragraph>
         {target && <p className="caption">{target.requirementTitle}</p>}
         {target?.asset && (
-          <Alert
-            type="info"
-            showIcon
+          <InlineNotice
             title={`正在编辑 r${target.asset.revisionNo}`}
             description="并发修改会保留本次输入并显示冲突，不覆盖他人的新修订。"
             className="section-alert"

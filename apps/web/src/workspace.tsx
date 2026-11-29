@@ -92,10 +92,7 @@ import { FileCenter } from './file-center';
 import { ConversationActionCards } from './conversation-action-cards';
 import { ExternalMcpInvocationsPanel } from './external-mcp-settings';
 import { AiRetryStatus } from './ai-retry-status';
-import {
-  ModelAttemptFragments,
-  ModelRetryStatus,
-} from './workspace-model-retry';
+import { ModelRetryStatus } from './workspace-model-retry';
 import { onPersonalContentChanged } from './personal-content-events';
 import { uploadPersonalFile } from './file-channel';
 import { AuxiliaryAction } from './auxiliary-action';
@@ -132,16 +129,13 @@ import { WorkspaceComposerReferences } from './workspace-composer-references';
 import { WorkspaceMessageReferences } from './workspace-message-references';
 import { serializeComposerSkills } from './workspace-composer-skills';
 import {
-  readWorkspaceSendMode,
-  saveWorkspaceSendMode,
-  workspaceSendModeStorageKey,
-  WORKSPACE_SEND_MODE_CHANGED_EVENT,
+  meSchema,
   type WorkspaceSendMode,
-} from './workspace-queue-preference';
+} from '../../../packages/contracts/src/identity';
+import { saveWorkspacePreference } from './workspace-preferences';
 import type { WorkspaceQueuedMessage } from './workspace-send-queue';
 import {
   chooseWorkspaceModel,
-  rememberWorkspaceModelSelection,
   restoreWorkspaceModelPreference,
   type WorkspaceModelPreference,
 } from './workspace-model-preference';
@@ -315,6 +309,7 @@ export function Workspace({
   me,
   project,
   onProjectChange,
+  projectPreferenceError,
   onSettings,
 }: {
   dark: boolean;
@@ -323,7 +318,8 @@ export function Workspace({
   notificationBell: ReactNode;
   me: Me;
   project: Project | null;
-  onProjectChange: (id: string | null) => void;
+  onProjectChange: (id: string | null, explicit?: boolean) => void;
+  projectPreferenceError: string | undefined;
   onSettings: () => void;
 }) {
   const { message, modal } = App.useApp();
@@ -355,6 +351,11 @@ export function Workspace({
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [conversationError, setConversationError] = useState<string>();
+  const [manualReference, setManualReference] = useState<{
+    code: string;
+    title: string;
+  }>();
+  const [personalStartId, setPersonalStartId] = useState<string>();
   const [content, setContent] = useState('');
   const [composerSkills, setComposerSkills] = useState<
     PlatformGuidanceSkillId[]
@@ -370,44 +371,21 @@ export function Workspace({
   const [references, setReferences] = useState<PreparedReference[]>([]);
   const targetProjectId = project?.id ?? null;
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const [sendModePreference, setSendModePreference] = useState<{
-    ownerId: string;
-    mode: WorkspaceSendMode;
-  } | null>(null);
-  const sendMode =
-    sendModePreference?.ownerId === me.user.id
-      ? sendModePreference.mode
-      : 'queue';
+  const [sendMode, setSendMode] = useState(me.workspacePreferences.sendMode);
+  const sendModeVersion = useRef(me.workspacePreferences.sendModeVersion);
+  const sendModeWrites = useRef(Promise.resolve());
+  const sendModeIntent = useRef(0);
   const [sendModeError, setSendModeError] = useState<string>();
   useEffect(() => {
-    const load = () => {
-      if (currentIdentityOwner() !== me.user.id) return;
-      try {
-        setSendModePreference({
-          ownerId: me.user.id,
-          mode: readWorkspaceSendMode(me.user.id),
-        });
-        setSendModeError(undefined);
-      } catch {
-        setSendModeError('发送偏好暂时无法读取，当前使用排队模式。');
-        setSendModePreference(null);
-      }
-    };
-    const changed = (event: StorageEvent) => {
-      if (
-        event.key === null ||
-        event.key === workspaceSendModeStorageKey(me.user.id)
-      )
-        load();
-    };
-    load();
-    window.addEventListener('storage', changed);
-    window.addEventListener(WORKSPACE_SEND_MODE_CHANGED_EVENT, load);
-    return () => {
-      window.removeEventListener('storage', changed);
-      window.removeEventListener(WORKSPACE_SEND_MODE_CHANGED_EVENT, load);
-    };
-  }, [me.user.id]);
+    const { sendMode: mode, sendModeVersion: version } =
+      me.workspacePreferences;
+    if (version < sendModeVersion.current) return;
+    sendModeVersion.current = version;
+    setSendMode(mode);
+  }, [
+    me.workspacePreferences.sendMode,
+    me.workspacePreferences.sendModeVersion,
+  ]);
   const [pending, setPending] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendPreview, setSendPreview] = useState<{
@@ -954,16 +932,31 @@ export function Workspace({
     const ownerId = me.user.id;
     setModelLoading(true);
     try {
-      const response = await api(
-        '/model-services',
-        signal ? { signal } : {},
-        modelsSchema,
-      );
-      if (!signal?.aborted && currentIdentityOwner() === ownerId) {
+      const options = signal ? { signal } : {};
+      const [response, current] = await Promise.all([
+        api('/model-services', options, modelsSchema),
+        api('/me', options, meSchema),
+      ]);
+      if (
+        !signal?.aborted &&
+        currentIdentityOwner() === ownerId &&
+        current.user.id === ownerId
+      ) {
         setModels(response.models);
         setModelPreference(
-          restoreWorkspaceModelPreference(ownerId, response.models),
+          restoreWorkspaceModelPreference(
+            ownerId,
+            response.models,
+            current.workspacePreferences.lastModelSelection,
+          ),
         );
+        if (
+          current.workspacePreferences.sendModeVersion > sendModeVersion.current
+        ) {
+          sendModeVersion.current =
+            current.workspacePreferences.sendModeVersion;
+          setSendMode(current.workspacePreferences.sendMode);
+        }
         setModelError(undefined);
       }
     } catch (error) {
@@ -1308,7 +1301,7 @@ export function Workspace({
     if (browseRef.current !== projectId) {
       groupEpoch.current += 1;
       setGroupCandidates([]);
-      onProjectChange(projectId);
+      onProjectChange(projectId, true);
     }
     window.location.hash = newDraftHash(key, projectId);
   }
@@ -1702,10 +1695,9 @@ export function Workspace({
           promoteCreatedDraft(response.conversation.id, draft);
         return null;
       }
-      if (response.notice)
-        void message.info(
-          '最近使用的需求已不可用，已建立个人对话；请重新核对归属和操作目标。',
-        );
+      setPersonalStartId(
+        response.notice ? response.conversation.id : undefined,
+      );
       openConversation(response.conversation.id);
       if (draft) promoteCreatedDraft(response.conversation.id, draft);
       const openedNavigation = conversationNavigation.current;
@@ -1856,21 +1848,9 @@ export function Workspace({
             await navigator.clipboard.writeText(code);
           } catch {
             if (identityContextEpoch() === epoch)
-              modal.info({
-                title: '复制深度链接',
-                className: 'workspace-code-copy',
-                width: 520,
-                centered: true,
-                icon: null,
-                content: (
-                  <Input
-                    readOnly
-                    value={code}
-                    aria-label="会话引用编码"
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                ),
-                okText: '关闭',
+              setManualReference({
+                code,
+                title: conversation.alias ?? conversation.title,
               });
             return;
           }
@@ -1913,9 +1893,7 @@ export function Workspace({
         conversation.pinnedAt &&
         conversation.requirementId
       )
-        void message.info(
-          '已取消置顶，归属保持；可通过需求栏添加入口找回隐藏或归档分组。',
-        );
+        void message.success('已取消置顶');
     } catch (error) {
       setSideError(describeError(error));
     } finally {
@@ -2100,7 +2078,10 @@ export function Workspace({
   }
   async function attach(file: File) {
     if (accessMode === 'restricted') {
-      void message.info('切换完全访问后可添加文件或引用。');
+      setDraftWarning({
+        key: activeRef.current ?? newScopeRef.current,
+        text: '完全访问模式下可添加文件或引用。',
+      });
       return;
     }
     const draftId = activeRef.current ?? newScopeRef.current;
@@ -2144,8 +2125,6 @@ export function Workspace({
         };
         drafts.current.set(draftId, next);
         draftSync.save(draftId, next);
-        if (mounted.current)
-          void message.info('附件已上传，引用保留在原草稿。');
       }
       setUploading((previous) => previous.filter((entry) => entry.id !== id));
     } catch (error) {
@@ -2385,11 +2364,6 @@ export function Workspace({
           { method: 'POST', body: payload },
           taskAcceptedSchema,
         );
-        if (
-          sendEpoch === identityContextEpoch() &&
-          currentIdentityOwner() === me.user.id
-        )
-          rememberWorkspaceModelSelection(me.user.id, payload.modelSelection);
         sendTimings.current.set(result.taskId, {
           submittedAt,
           acceptedAt: performance.now(),
@@ -2464,13 +2438,27 @@ export function Workspace({
     }
   }
   function changeSendMode(mode: WorkspaceSendMode) {
-    try {
-      saveWorkspaceSendMode(me.user.id, mode);
-      setSendModePreference({ ownerId: me.user.id, mode });
-      setSendModeError(undefined);
-    } catch {
-      setSendModeError('发送偏好未能保存，原发送模式保持不变。');
-    }
+    const sequence = ++sendModeIntent.current;
+    const latest = () => sequence === sendModeIntent.current;
+    setSendModeError(undefined);
+    sendModeWrites.current = sendModeWrites.current.then(async () => {
+      try {
+        const receipt = await saveWorkspacePreference(
+          me.user.id,
+          { kind: 'sendMode', sendMode: mode },
+          sendModeVersion.current,
+          latest,
+        );
+        if (!receipt || currentIdentityOwner() !== me.user.id) return;
+        sendModeVersion.current = Math.max(
+          sendModeVersion.current,
+          receipt.version,
+        );
+        if (latest()) setSendMode(mode);
+      } catch {
+        if (latest()) setSendModeError('发送偏好保存失败，仍使用原发送方式。');
+      }
+    });
   }
   function editQueuedMessage(item: WorkspaceQueuedMessage) {
     const conversationId = activeRef.current;
@@ -2583,7 +2571,6 @@ export function Workspace({
   ) {
     if (currentIdentityOwner() !== me.user.id || !releasePendingSend(send))
       return;
-    rememberWorkspaceModelSelection(me.user.id, send.input.modelSelection);
     const clearComposer = clearSubmittedDraft(
       drafts.current,
       send.conversationId,
@@ -2857,6 +2844,27 @@ export function Workspace({
             )}
           </Space>
         </header>
+        {manualReference && (
+          <div className="workspace-reference-fallback">
+            <label htmlFor="manual-conversation-reference" className="caption">
+              会话引用编码 · {manualReference.title}
+            </label>
+            <Input
+              id="manual-conversation-reference"
+              readOnly
+              value={manualReference.code}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <Button size="small" onClick={() => setManualReference(undefined)}>
+              关闭
+            </Button>
+          </div>
+        )}
+        {activeId && personalStartId === activeId && (
+          <p className="workspace-personal-target caption" role="status">
+            最近需求已不可访问，当前为个人对话。
+          </p>
+        )}
         <div className="conversation-scroll" ref={scroll.viewport} tabIndex={0}>
           <div ref={scroll.content} className="conversation-content">
             {conversationLoading && <Skeleton active paragraph={{ rows: 5 }} />}
@@ -3258,8 +3266,10 @@ export function Workspace({
             {pendingMessages.error && (
               <Alert type="warning" showIcon title={pendingMessages.error} />
             )}
-            {sendModeError && (
-              <Alert type="warning" showIcon title={sendModeError} />
+            {(sendModeError || projectPreferenceError) && (
+              <p className="caption" role="status">
+                {sendModeError ?? projectPreferenceError}
+              </p>
             )}
             {draftWarning?.key === composerScope && (
               <Alert type="warning" showIcon title={draftWarning.text} />
@@ -3730,7 +3740,6 @@ function HistoricalModelTask({ taskId }: { taskId: string }) {
           <p className="caption">
             {taskStateLabels[stream.task.status]} · 原任务 {stream.task.id}
           </p>
-          <ModelAttemptFragments task={stream.task} />
           <ModelRetryStatus task={stream.task} />
           {!stream.task.modelAttempts.length && (
             <p className="caption">

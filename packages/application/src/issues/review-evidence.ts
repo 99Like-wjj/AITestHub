@@ -174,7 +174,8 @@ export async function linkEvidenceDocument(
       );
     await tx.query(
       `INSERT INTO app.resource_references(resource_id,project_id,reference_type,reference_id,created_by)
-      VALUES($1,$2,'evidence',$3,$4)`,
+      VALUES($1,$2,'evidence',$3,$4)
+       ON CONFLICT (resource_id,reference_type,reference_id) DO NOTHING`,
       [fileId, projectId, referenceId, actor.userId],
     );
   }

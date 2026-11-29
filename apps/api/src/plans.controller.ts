@@ -1,6 +1,7 @@
 import { All, Controller, Inject, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { idSchema, kindSchema } from '../../../packages/contracts/src/base.js';
+import { planListPageQuerySchema } from '../../../packages/contracts/src/plans.js';
 import { PlanService } from '../../../packages/application/src/plans/service.js';
 import { IdentityService } from '../../../packages/application/src/identity/service.js';
 import { DomainError } from '../../../packages/application/src/errors.js';
@@ -56,16 +57,26 @@ export class PlansController {
           req.body,
         ),
       );
-    if (path === '' && req.method === 'GET')
-      return res.json(
-        await this.service.list(
-          actor,
-          projectId,
-          req.query.kind === undefined
-            ? undefined
-            : kindSchema.parse(req.query.kind),
-        ),
-      );
+    if (path === '' && req.method === 'GET') {
+      const { kind: rawKind, ...pageQuery } = req.query;
+      const kind =
+        rawKind === undefined ? undefined : kindSchema.parse(rawKind);
+      if (
+        pageQuery.search !== undefined ||
+        pageQuery.offset !== undefined ||
+        pageQuery.limit !== undefined
+      ) {
+        return res.json(
+          await this.service.page(
+            actor,
+            projectId,
+            kind,
+            planListPageQuerySchema.parse(pageQuery),
+          ),
+        );
+      }
+      return res.json(await this.service.list(actor, projectId, kind));
+    }
     if (path === '' && req.method === 'POST')
       return res
         .status(201)

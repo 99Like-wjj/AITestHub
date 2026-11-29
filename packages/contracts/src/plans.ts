@@ -137,6 +137,13 @@ export const apiStartPreviewSchema = z.strictObject({
 });
 export type CreatePlanInput = z.infer<typeof createPlanInputSchema>;
 export const planListSchema = z.strictObject({ plans: z.array(planSchema) });
+export const planListPageQuerySchema = z.strictObject({
+  search: z.string().trim().max(200).default(''),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(15),
+});
+export const planListPageSchema = planListSchema.extend({ total: z.number().int().nonnegative() });
+export type PlanListPageQuery = z.infer<typeof planListPageQuerySchema>;
 export const planReceiptSchema = z.strictObject({ plan: planSchema });
 export const planDetailSchema = z.strictObject({
   plan: planSchema,

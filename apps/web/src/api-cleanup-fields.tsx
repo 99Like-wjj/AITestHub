@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -144,9 +145,7 @@ export function ApiCleanupFields({
           label: `可选清理 · ${value.cleanupDraft.mode} · ${value.cleanupDraft.steps.length} 个草稿步骤`,
           children: (
             <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Alert
-                type="info"
-                showIcon
+              <InlineNotice
                 title="仅维护清理定义，不在编辑页执行 HTTP 或 SQL"
                 description="清理与测试结论独立。运行只按原策略尝试；缺失/空目标跳过相应清理，不自动重试。保存不等于 SQL 范围自查或人工批准已通过，未审清理不得绕过 C6 原已审执行闭包保护。"
               />

@@ -1,86 +1,34 @@
-import { z } from 'zod';
-import {
-  idSchema,
-  persistedRowVersionSchema,
-} from '../../../packages/contracts/src/base';
-import {
-  modelEffortSchema,
-  modelSelectionV2Schema,
-  type AvailableModelV2,
+import type {
+  AvailableModelV2,
+  ModelSelectionV2,
 } from '../../../packages/contracts/src/model-configuration-v2';
 
-const preferenceSchema = z.strictObject({
-  schemaVersion: z.literal('ath.workspace-model-preference.v1'),
-  ownerId: idSchema,
-  modelServiceId: idSchema,
-  modelEntryId: idSchema,
-  serviceRevision: persistedRowVersionSchema,
-  effort: modelEffortSchema.nullable(),
-});
+export type WorkspaceModelPreference = ModelSelectionV2 & {
+  schemaVersion: 'ath.workspace-model-preference.v1';
+  ownerId: string;
+  effort: string | null;
+};
 
-export type WorkspaceModelPreference = z.infer<typeof preferenceSchema>;
-
-const storageKey = (ownerId: string) => `aitesthub:workspace-model:${ownerId}`;
-
-export function parseWorkspaceModelPreference(
-  ownerId: string,
-  value: unknown,
-): WorkspaceModelPreference | null {
-  const parsed = preferenceSchema.safeParse(value);
-  return parsed.success && parsed.data.ownerId === ownerId ? parsed.data : null;
-}
-
-/** Preference is not authority: only a currently offered, available model may
- * be restored, and its saved revision is retained for the existing CAS check. */
 export function restoreWorkspaceModelPreference(
   ownerId: string,
   models: AvailableModelV2[],
+  previous: ModelSelectionV2 | null,
 ): WorkspaceModelPreference | null {
-  try {
-    const saved = window.localStorage.getItem(storageKey(ownerId));
-    const preference = parseWorkspaceModelPreference(
-      ownerId,
-      saved ? JSON.parse(saved) : null,
-    );
-    if (
-      !preference ||
-      !models.some(
-        (entry) =>
-          entry.available &&
-          entry.modelServiceId === preference.modelServiceId &&
-          entry.modelEntryId === preference.modelEntryId,
-      )
-    )
-      return null;
-    return preference;
-  } catch {
-    return null;
-  }
-}
-
-/** Store only a selection with an accepted message receipt. A failed/unknown
- * submission or an unsent picker change must not replace the last used model. */
-export function rememberWorkspaceModelSelection(
-  ownerId: string,
-  input: unknown,
-) {
-  const selection = modelSelectionV2Schema.safeParse(input);
-  if (!selection.success) return;
-  const preference = parseWorkspaceModelPreference(ownerId, {
-    schemaVersion: 'ath.workspace-model-preference.v1',
-    ownerId,
-    ...selection.data,
-    effort: selection.data.effort ?? null,
-  });
-  if (!preference) return;
-  try {
-    window.localStorage.setItem(
-      storageKey(ownerId),
-      JSON.stringify(preference),
-    );
-  } catch {
-    // The current picker remains usable when the browser disallows storage.
-  }
+  if (!previous) return null;
+  const model = models.find(
+    (entry) =>
+      entry.available &&
+      entry.modelServiceId === previous.modelServiceId &&
+      entry.modelEntryId === previous.modelEntryId,
+  );
+  return model
+    ? chooseWorkspaceModel(ownerId, model, {
+        schemaVersion: 'ath.workspace-model-preference.v1',
+        ownerId,
+        ...previous,
+        effort: previous.effort ?? null,
+      })
+    : null;
 }
 
 export function chooseWorkspaceModel(

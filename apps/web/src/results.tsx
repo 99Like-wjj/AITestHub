@@ -622,7 +622,7 @@ export function ResultsPage({
       )}
       <div className="results-page" hidden={standalone}>
         <PageHeading
-          eyebrow="EXECUTION & REPORTS"
+          primaryLayout
           title="执行与报告"
           description="保留当轮范围、实际修订、业务结论与独立交付状态。"
           actions={

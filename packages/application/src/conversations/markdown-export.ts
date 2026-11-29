@@ -1,3 +1,4 @@
+import { readPublicAssistantBodies } from './public-output.js';
 import { z } from 'zod';
 import { idSchema } from '../../../contracts/src/base.js';
 import {
@@ -21,17 +22,6 @@ interface ExportMessage {
   created_at: Date;
   task_id: string | null;
   task_state: string | null;
-}
-interface Fragment {
-  id: string;
-  assistant_message_id: string;
-  ordinal: number;
-  attempt_no: number;
-  state: string;
-  visible_text: string;
-  prefix_length: number;
-  error_code: string | null;
-  content_redacted_at: Date | null;
 }
 interface ToolProcess {
   assistant_message_id: string;
@@ -113,23 +103,7 @@ export async function exportConversationMarkdown(
         [id, actor.userId],
       )
     ).rows;
-    const hasAttempts = (
-      await tx.query<{ present: string | null }>(
-        "SELECT to_regclass('app.ai_model_attempts')::text present",
-      )
-    ).rows[0]?.present;
-    const fragments = hasAttempts
-      ? (
-          await tx.query<Fragment>(
-            `SELECT a.id,a.assistant_message_id,a.ordinal,a.attempt_no,a.state,a.visible_text,a.prefix_length,a.error_code,a.content_redacted_at
-       FROM app.ai_model_attempts a JOIN app.ai_tasks t ON t.id=a.task_id
-       JOIN app.ai_messages m ON m.id=a.assistant_message_id AND m.conversation_id=t.conversation_id
-       WHERE t.conversation_id=$1 AND t.owner_id=$2 AND m.deleted_at IS NULL AND m.status<>'deleted'
-       ORDER BY a.ordinal,a.attempt_no,a.id`,
-            [id, actor.userId],
-          )
-        ).rows
-      : [];
+    const assistantBodies = await readPublicAssistantBodies(tx, messages);
     const tools = (
       await tx.query<ToolProcess>(
         `SELECT t.assistant_message_id,e.sequence::text,e.created_at,e.payload->>'name' name,e.payload->>'state' state,
@@ -141,13 +115,7 @@ export async function exportConversationMarkdown(
         [id, actor.userId],
       )
     ).rows;
-    const byMessage = new Map<string, Fragment[]>(),
-      toolsByMessage = new Map<string, ToolProcess[]>();
-    for (const fragment of fragments) {
-      const group = byMessage.get(fragment.assistant_message_id) ?? [];
-      group.push(fragment);
-      byMessage.set(fragment.assistant_message_id, group);
-    }
+    const toolsByMessage = new Map<string, ToolProcess[]>();
     for (const tool of tools) {
       const group = toolsByMessage.get(tool.assistant_message_id) ?? [];
       group.push(tool);
@@ -166,42 +134,8 @@ export async function exportConversationMarkdown(
       parts.push(
         `时间：${message.created_at.toISOString()}\n消息ID：${message.id}${message.task_id ? `\n任务ID：${message.task_id} · ${line(message.task_state ?? 'unknown')}` : ''}`,
       );
-      const attempts = byMessage.get(message.id) ?? [];
-      let content = message.content;
-      const last = attempts.at(-1);
-      let unresolved = false;
-      if (
-        last &&
-        ['failed', 'cancelled'].includes(last.state) &&
-        last.visible_text &&
-        !last.content_redacted_at
-      ) {
-        if (
-          last.prefix_length <= content.length &&
-          content.slice(last.prefix_length) === last.visible_text
-        )
-          content = content.slice(0, last.prefix_length);
-        else if (content.length !== last.prefix_length) unresolved = true;
-      }
+      const content = assistantBodies.get(message.id) ?? message.content;
       parts.push(content ? literal(content) : '（无已保存正文）');
-      if (unresolved)
-        parts.push(
-          '末次中断片段位置无法核对，原正文保留；以下片段可能与正文重叠，不将其当作新的完整回复。',
-        );
-      for (const fragment of attempts.filter(
-        (part) =>
-          ['failed', 'retryWait', 'cancelled'].includes(part.state) &&
-          part.visible_text &&
-          !part.content_redacted_at,
-      )) {
-        parts.push(
-          `### ${fragment.state === 'cancelled' ? '已停止片段' : '中断片段'} · 模型段 ${fragment.ordinal} · 尝试 ${fragment.attempt_no}`,
-        );
-        parts.push(
-          '此片段仅供核对，不与后续重试内容拼接。',
-          literal(fragment.visible_text),
-        );
-      }
       const references = refs(message.explicit_refs);
       if (references) parts.push('### 显式引用与附件', literal(references));
       const process = toolsByMessage.get(message.id) ?? [];

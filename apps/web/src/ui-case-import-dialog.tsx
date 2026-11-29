@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import type { ClipboardEvent } from 'react';
 import {
@@ -337,9 +338,7 @@ export function UiCaseImportDialog({
         )}
         {receipt ? (
           <>
-            <Alert
-              type="info"
-              showIcon
+            <InlineNotice
               title={`已保存 ${receipt.items.filter((item) => item.status === 'accepted').length} 条，未保存 ${receipt.items.filter((item) => item.status === 'rejected').length} 条`}
             />
             <ul className="ui-case-import-receipts">

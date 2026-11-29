@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { AuxiliaryAction } from './auxiliary-action';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -613,6 +614,13 @@ export function IssueDetailPanel({
                     </section>
                   ),
               )
+            ) : issue.descriptionFiles?.length ? (
+              <EvidenceCanvasPreview
+                value={{
+                  body: activeIssue.description,
+                  files: issue.descriptionFiles,
+                }}
+              />
             ) : (
               <IssueDescription
                 projectId={project.id}
@@ -651,9 +659,7 @@ export function IssueDetailPanel({
               </div>
             ))}
             {activeIssue.mergedIntoId && (
-              <Alert
-                type="info"
-                showIcon
+              <InlineNotice
                 title={`此条保留原记录，当前合并到 ${activeIssue.mergedIntoId}`}
                 action={
                   <Button
@@ -699,6 +705,9 @@ export function IssueDetailPanel({
                     session: crypto.randomUUID(),
                     kind: 'edit',
                     issue: activeIssue,
+                    ...(issue.descriptionFiles
+                      ? { descriptionFiles: issue.descriptionFiles }
+                      : {}),
                   })
                 }
               >
@@ -1005,11 +1014,11 @@ export function IssueDetailPanel({
 
             <h3>处理操作</h3>
             {problem.problem.decisionNote && (
-              <Alert
-                type={
+              <InlineNotice
+                tone={
                   problem.problem.state === 'dismissed' ? 'warning' : 'info'
                 }
-                showIcon
+
                 title={`当前人工决定说明：${problem.problem.decisionNote}`}
               />
             )}

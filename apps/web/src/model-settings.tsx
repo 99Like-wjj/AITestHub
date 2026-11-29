@@ -831,10 +831,9 @@ function ServiceEditor({
               </p>
             )}
             {!draft.models.length && (
-              <div className="notice">
-                尚未配置模型。可先保存服务并配置 API
-                Key，再明确获取模型列表或手动添加；不会自动创建占位模型或替你选择。
-              </div>
+              <p className="caption">
+                尚未配置模型。保存服务与 Key 后可获取模型列表或手动添加。
+              </p>
             )}
             {draft.models.map((row, index) => (
               <section className="model-entry-card" key={row.id}>
@@ -1522,10 +1521,9 @@ export function PlatformModelSettings() {
             label: '模型服务',
             children: (
               <>
-                <div className="notice mb">
-                  API Key
-                  只在安全输入中配置，不会在列表或普通草稿中显示。“测试连接”会发送一次简短测试提示；已有实际调用也会显示当前配置的连接状态。工具、图片等能力单独记录。
-                </div>
+                <p className="caption">
+                  配置 Key 后可测试连接，连接与工具、图片能力分别显示。
+                </p>
                 {loading ? (
                   <Spin />
                 ) : !services.filter((item) => !item.removedAt).length ? (
@@ -1769,11 +1767,9 @@ export function PlatformModelSettings() {
         className="model-config-modal"
       >
         <div className="model-settings-v2">
-          <div className="notice">
-            只向此已保存目标设置
-            Key。输入不会存入浏览器恢复记录；点击提交后、关闭或身份变化时立即清空。留空不会覆盖已有
-            Key。
-          </div>
+          <p className="caption">
+            当前为已保存的服务设置 Key。保存、关闭或身份变化时会清空输入。
+          </p>
           {credential && (
             <dl className="model-facts">
               <div>

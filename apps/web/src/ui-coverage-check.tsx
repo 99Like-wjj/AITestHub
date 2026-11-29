@@ -427,11 +427,28 @@ export function UiCoverageCheck({
                         {!linked.length && (
                           <Button
                             size="small"
+                            disabled={
+                              !scenarios.some(
+                                (scene) =>
+                                  scene.requirementVersionId ===
+                                  item.requirementVersionId,
+                              )
+                            }
                             onClick={() => onSupplement(item)}
                           >
                             补充用例
                           </Button>
                         )}
+                        {!linked.length &&
+                          !scenarios.some(
+                            (scene) =>
+                              scene.requirementVersionId ===
+                              item.requirementVersionId,
+                          ) && (
+                            <span className="caption">
+                              请先在需求目录新增场景。
+                            </span>
+                          )}
                       </footer>
                     )}
                   </article>

@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useState } from 'react';
 import { Alert, Card, Collapse, Tag, Typography } from 'antd';
 import type { z } from 'zod';
@@ -405,9 +406,7 @@ export function ResultUiSteps({
           </section>
         </div>
       ) : (
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title="原版本未记录分步"
           description="此结果保留整体观察和原执行动作。"
         />

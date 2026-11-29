@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useMemo, useRef } from 'react';
 import { Alert, Button, Space, Tabs, Tag } from 'antd';
 
@@ -211,9 +212,7 @@ function EvidenceTranscript({
         </Button>
       </Space>
       {truncated && (
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           title={`对话由前 ${maxEvents} 个已采集事件整理，完整留存内容见原始流。`}
         />
       )}
@@ -294,9 +293,7 @@ export function EvidenceConversation({
             children: events.length ? (
               <div className="result-evidence-timeline">
                 {truncated && (
-                  <Alert
-                    type="info"
-                    showIcon
+                  <InlineNotice
                     title={`显示前 ${maxEvents} 个事件，原始流可继续查看。`}
                   />
                 )}

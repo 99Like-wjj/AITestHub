@@ -368,7 +368,7 @@ export const aiTaskStatusSchema = z.strictObject({
     operationTarget: operationTargetSchema.nullable(),
     errorCode: z.string().max(100).nullable(),
     errorDetails: aiErrorDetailsSchema.nullable(),
-    modelAttempts: z.array(modelAttemptViewSchema).default([]),
+    modelAttempts: z.array(modelAttemptViewSchema.omit({ visibleText: true, prefixLength: true })).default([]),
     modelRetry: modelRetryEventSchema.nullable().default(null),
     presentation: aiTaskPresentationSchema.optional(),
     content: z.string(),

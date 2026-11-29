@@ -613,6 +613,7 @@ export function RequirementsPage({
     <>
       <section className="requirements-page">
         <PageHeading
+          primaryLayout
           title="需求管理"
           description="维护需求资料与协作范围，并进入需求对应的用例和缺陷。"
           actions={

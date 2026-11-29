@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import {
   Alert,
   Button,
@@ -1958,11 +1959,7 @@ export function ApiCaseFields({
           <Space orientation="vertical" style={{ width: '100%' }}>
             {curlPreview ? (
               <>
-                <Alert
-                  type="info"
-                  showIcon
-                  title="采用相对路径。实际执行仍使用当前项目认可的环境；多基址时在步骤中明确引用。"
-                />
+                <InlineNotice title="采用相对路径。实际执行仍使用当前项目认可的环境；多基址时在步骤中明确引用。" />
                 <pre className="message-code">
                   {JSON.stringify(
                     {

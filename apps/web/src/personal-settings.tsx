@@ -364,10 +364,7 @@ export function PersonalSettings({
   useEffect(() => {
     if (!pending && !dirty) return;
     const unregister = registerNavigationBlocker((proceed) => {
-      if (pending) {
-        void message.info('个人设置正在提交，请先等待本次回执。');
-        return;
-      }
+      if (pending) return;
       modal.confirm({
         title: '放弃未保存的个人设置？',
         content: '姓名或密码尚未保存，离开后需要重新填写。',
@@ -386,7 +383,7 @@ export function PersonalSettings({
       unregister();
       window.removeEventListener('beforeunload', warn);
     };
-  }, [pending, dirty, message, modal]);
+  }, [pending, dirty, modal]);
 
   async function updateProfile(body: {
     displayName?: string;

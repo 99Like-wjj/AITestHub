@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -13,6 +14,7 @@ import { z } from 'zod';
 import { issueSeveritySchema } from '../../../packages/contracts/src/domain';
 import {
   createIssueInputSchema,
+  issueDescriptionLimit,
   issueEditInputSchema,
   confirmProblemInputSchema,
   webConfirmProblemInputSchema,
@@ -39,6 +41,11 @@ import { issueStateLabels, severityLabels } from './issue-context';
 import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { ProjectAttachments } from './project-attachments';
+import { EvidenceCanvasEditor, type CanvasValue } from './evidence-canvas';
+import {
+  evidenceDocumentReferences,
+  type EvidenceDocumentFile,
+} from '../../../packages/contracts/src/evidence-document';
 import { ReviewImageAttachments } from './review-image-attachments';
 import {
   ReportReceiptControl,
@@ -48,6 +55,7 @@ import {
 interface IssueFields {
   title: string;
   description: string;
+  descriptionCanvas?: CanvasValue;
   severity: Issue['severity'];
   requirementId: string;
   requirementVersionId: string | null;
@@ -100,6 +108,7 @@ export function RequirementFields({
     <>
       <Form.Item
         name="requirementId"
+        className="issue-form-paired"
         label="正式需求归属"
         rules={[{ required: true, message: '请选择本项目正式需求' }]}
       >
@@ -111,7 +120,11 @@ export function RequirementFields({
           onChange={() => form.setFieldValue('requirementVersionId', null)}
         />
       </Form.Item>
-      <Form.Item name="requirementVersionId" label="需求版本（手工发现可留空）">
+      <Form.Item
+        name="requirementVersionId"
+        className="issue-form-paired"
+        label="需求版本（手工发现可留空）"
+      >
         <Select
           disabled={disabled || !requirementId}
           allowClear
@@ -146,6 +159,7 @@ function AssigneeField({
   return (
     <Form.Item
       name="assigneeId"
+      className="issue-form-paired"
       label={
         required ? '明确转交给本项目有效成员' : '负责人（可空，进入待认领池）'
       }
@@ -168,7 +182,12 @@ export type EditorTarget =
       requirementId?: string;
       requirementVersionId?: string | null;
     }
-  | { session: string; kind: 'edit'; issue: Issue }
+  | {
+      session: string;
+      kind: 'edit';
+      issue: Issue;
+      descriptionFiles?: EvidenceDocumentFile[];
+    }
   | { session: string; kind: 'confirm'; problem: Problem };
 export function IssueEditor({
   project,
@@ -195,6 +214,7 @@ export function IssueEditor({
   const [chosen, setChosen] = useState<Issue | null>(null);
   const [reviewImages, setReviewImages] = useState<string[]>([]);
   const [imagesBusy, setImagesBusy] = useState(false);
+  const [descriptionBusy, setDescriptionBusy] = useState(false);
   const recovery = useReportCommandRecovery(
     project.id,
     'problems.confirm',
@@ -211,6 +231,7 @@ export function IssueEditor({
     setExisting([]);
     setReviewImages([]);
     setImagesBusy(false);
+    setDescriptionBusy(false);
     const basis =
       target.kind === 'edit'
         ? target.issue
@@ -220,6 +241,10 @@ export function IssueEditor({
     form.setFieldsValue({
       title: basis?.title ?? '',
       description: basis?.description ?? '',
+      descriptionCanvas: {
+        body: basis?.description ?? '',
+        files: target.kind === 'edit' ? (target.descriptionFiles ?? []) : [],
+      },
       severity:
         basis && 'severity' in basis
           ? basis.severity
@@ -265,7 +290,11 @@ export function IssueEditor({
     };
   }, [target?.session, choice, query, project.id]);
   async function save(values: IssueFields) {
-    if (!target || imagesBusy || recovery.commandId) return;
+    if (!target || imagesBusy || descriptionBusy || recovery.commandId) return;
+    const description =
+      target.kind === 'confirm'
+        ? values.description
+        : (values.descriptionCanvas?.body ?? '');
     const response = await command.run(async (commandId) => {
       if (target.kind === 'confirm') {
         let body: unknown;
@@ -298,7 +327,7 @@ export function IssueEditor({
             requirementId: values.requirementId,
             requirementVersionId: values.requirementVersionId ?? null,
             title: values.title,
-            description: values.description,
+            description,
             severity: values.severity,
             assigneeId: values.assigneeId ?? null,
             ...fields,
@@ -323,7 +352,7 @@ export function IssueEditor({
                 commandId,
                 rowVersion: target.issue.rowVersion,
                 title: values.title,
-                description: values.description,
+                description,
                 severity: values.severity,
               }),
             },
@@ -340,7 +369,7 @@ export function IssueEditor({
               requirementId: values.requirementId,
               requirementVersionId: values.requirementVersionId ?? null,
               title: values.title,
-              description: values.description,
+              description,
               severity: values.severity,
               assigneeId: values.assigneeId ?? null,
               manualOrigin: project.roles.includes('tester')
@@ -399,7 +428,7 @@ export function IssueEditor({
       }
       command={command}
       dirty={dirty || reviewImages.length > 0}
-      busy={imagesBusy}
+      busy={imagesBusy || descriptionBusy}
       allowSave={!recovery.commandId}
       onClose={onClose}
       onSave={() => form.submit()}
@@ -414,18 +443,6 @@ export function IssueEditor({
       {reportReview && (
         <ReportReceiptControl recovery={recovery} onCheck={recover} />
       )}
-      <Alert
-        type="info"
-        showIcon
-        title="正式缺陷、原始结果与人工最终结论独立"
-        {...(!reportReview
-          ? {
-              description:
-                '手工缺陷必须关联正式需求，可不指定需求版本或用例。创建/确认不重写测试事实，负责人可空；不自动加入需求、执行复测或关闭。',
-            }
-          : {})}
-        className="section-alert"
-      />
       {target?.kind === 'confirm' && target.problem.state === 'dismissed' && (
         <Alert
           type="warning"
@@ -438,6 +455,9 @@ export function IssueEditor({
       <Form
         form={form}
         layout="vertical"
+        className={
+          target?.kind === 'new' ? 'manual-issue-create-form' : undefined
+        }
         onValuesChange={() => setDirty(true)}
         onFinish={(values) => void save(values)}
       >
@@ -495,15 +515,58 @@ export function IssueEditor({
             >
               <Input maxLength={200} disabled={command.pending} />
             </Form.Item>
-            <Form.Item
-              name="description"
-              label="实际现象、业务预期与说明"
-              rules={[{ required: true, whitespace: true, max: 100000 }]}
-            >
-              <Input.TextArea rows={6} disabled={command.pending} />
-            </Form.Item>
+            {target?.kind === 'confirm' ? (
+              <Form.Item
+                name="description"
+                label="实际现象、业务预期与说明"
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    max: issueDescriptionLimit,
+                  },
+                ]}
+              >
+                <Input.TextArea rows={6} disabled={command.pending} />
+              </Form.Item>
+            ) : (
+              <Form.Item
+                name="descriptionCanvas"
+                htmlFor="issue-description-canvas"
+                label="实际现象、业务预期与说明"
+                required
+                rules={[
+                  {
+                    async validator(_rule, value?: CanvasValue) {
+                      const body = value?.body ?? '';
+                      const text = evidenceDocumentReferences(body).reduceRight(
+                        (content, reference) =>
+                          content.slice(0, reference.start) +
+                          content.slice(reference.end),
+                        body,
+                      );
+                      if (!text.trim())
+                        throw new Error('请填写实际现象和业务预期。');
+                    },
+                  },
+                ]}
+              >
+                <EvidenceCanvasEditor
+                  id="issue-description-canvas"
+                  projectId={project.id}
+                  label="实际现象、业务预期与说明"
+                  large
+                  bodyLimit={issueDescriptionLimit}
+                  placeholder="填写实际现象和业务预期，可在对应位置插入截图。"
+                  attachmentsLabel="添加附件或录像"
+                  disabled={command.pending}
+                  onBusy={setDescriptionBusy}
+                />
+              </Form.Item>
+            )}
             <Form.Item
               name="severity"
+              className="issue-form-paired"
               label="严重程度"
               rules={[{ required: true }]}
             >
@@ -833,17 +896,13 @@ export function IssueActionEditor({
         />
       )}
       {!staleHandling && handlingBasis && (
-        <Alert
-          type="info"
-          showIcon
+        <InlineNotice
           className="section-alert"
           title={`已采用最新基准 v${handlingBasis.rowVersion}，原负责人选择和说明草稿保留`}
           description="请核对草稿后再次明确保存；期间若又有修改，仍按并发版本校验。"
         />
       )}
-      <Alert
-        type="info"
-        showIcon
+      <InlineNotice
         title={
           target?.kind === 'verification'
             ? '复测记录与缺陷状态独立；通过不会自动关闭'
@@ -886,9 +945,7 @@ export function IssueActionEditor({
           <>
             {target?.kind === 'verification' && (
               <>
-                <Alert
-                  type="info"
-                  showIcon
+                <InlineNotice
                   className="section-alert"
                   title={
                     target.issue.requirementVersionId

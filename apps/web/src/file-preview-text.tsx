@@ -285,12 +285,6 @@ export function FileTextPreview({
   }, [lines, page, extension]);
   return (
     <div className="file-text-preview">
-      {extension === 'ini' && !structure?.error ? (
-        <Alert
-          type="info"
-          title="INI按段落与键值语法只读分组；保留原始行，不执行配置。"
-        />
-      ) : null}
       {lines.length === 100000 ? (
         <Alert
           type="warning"
@@ -457,10 +451,6 @@ export function DelimitedPreview({
   const rows = firstRowHeader ? parsed.rows.slice(1) : parsed.rows;
   return (
     <div className="file-sheet-preview">
-      <Alert
-        type="info"
-        title="实际分隔文本；以 = 开头的内容保持原文，不执行或心算公式。"
-      />
       {parsed.truncated ? (
         <Alert
           type="warning"

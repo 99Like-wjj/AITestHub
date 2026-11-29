@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { AuxiliaryAction } from './auxiliary-action';
 import {
   useEffect,
@@ -909,10 +910,9 @@ export function RequirementComposer({
                 </CardLike>
               )}
               {requirement && (
-                <Alert
+                <InlineNotice
                   className="section-alert"
-                  type="info"
-                  showIcon
+
                   title={
                     replacing
                       ? requirement.title

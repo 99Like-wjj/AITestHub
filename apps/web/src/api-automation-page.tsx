@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -41,6 +42,7 @@ import {
   type ExplorerNode,
 } from './explorer-tree';
 import { PageHeading } from './page-heading';
+import { ResultFilters } from './result-list';
 import { RequirementDirectory } from './requirement-directory';
 import {
   RequirementBasisNotice,
@@ -570,6 +572,7 @@ function ProjectAutomation({
   return (
     <>
       <PageHeading
+        primaryLayout
         title="自动化测试"
         description="配置独立的单接口用例和多步场景，按需关联需求。"
         actions={
@@ -659,39 +662,39 @@ function ProjectAutomation({
           )}
         </RequirementDirectory>
         <div className="explorer-workspace-main api-catalog-stack">
-          <nav className="api-catalog-breadcrumb" aria-label="当前用例路径">
-            <Button type="link" size="small" onClick={() => select('all')}>
-              自动化目录
-            </Button>
-            {crumbs
-              .filter((item) => item.kind !== 'all')
-              .map((item) => (
-                <span key={item.id}>
-                  {' '}
-                  <span aria-hidden>›</span>{' '}
-                  {item.id === selected ? (
-                    <strong>{item.title}</strong>
-                  ) : (
-                    <Button
-                      type="link"
-                      size="small"
-                      onClick={() => select(item.id)}
-                    >
-                      {item.title}
-                    </Button>
-                  )}
-                </span>
-              ))}
-          </nav>
+          {crumbs.some((item) => item.kind !== 'all') && (
+            <nav className="api-catalog-breadcrumb" aria-label="当前用例路径">
+              <Button type="link" size="small" onClick={() => select('all')}>
+                自动化目录
+              </Button>
+              {crumbs
+                .filter((item) => item.kind !== 'all')
+                .map((item) => (
+                  <span key={item.id}>
+                    {' '}
+                    <span aria-hidden>›</span>{' '}
+                    {item.id === selected ? (
+                      <strong>{item.title}</strong>
+                    ) : (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => select(item.id)}
+                      >
+                        {item.title}
+                      </Button>
+                    )}
+                  </span>
+                ))}
+            </nav>
+          )}
           {error && <Alert type="error" title={error} showIcon />}
           {caseError && <Alert type="error" title={caseError} showIcon />}
           {endpointError && (
             <Alert type="error" title={endpointError} showIcon />
           )}
           {route.snapshot && (
-            <Alert
-              type="info"
-              showIcon
+            <InlineNotice
               title="资料快照用例范围 · 只读"
               action={
                 ownerId && (
@@ -798,7 +801,10 @@ function ProjectAutomation({
                   showLinks
                 />
               )}
-              <div className="row wrap">
+              <ResultFilters
+                onReset={() => setTag(null)}
+                summary={`共 ${chosenCases.length} 条用例`}
+              >
                 <Select
                   aria-label="按用例标签筛选"
                   placeholder="全部标签"
@@ -815,7 +821,7 @@ function ProjectAutomation({
                     ),
                   ].map((value) => ({ value, label: value }))}
                 />
-              </div>
+              </ResultFilters>
               <Table
                 rowKey="id"
                 size="small"

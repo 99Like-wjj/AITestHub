@@ -543,36 +543,13 @@
 }
 .ui-case-library {
   max-width: 1780px;
-  margin-inline: -4px;
+  margin-inline: auto;
 }
-.ui-case-library-heading {
-  margin: 0 0 18px;
-}
-.ui-case-library-heading h1 {
-  margin: -4px 0 0;
-  color: var(--text);
-  font-size: 27px;
-  line-height: 1.25;
-  letter-spacing: -0.035em;
-}
-.ui-case-library-heading p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-.ui-case-library .live-asset-workspace.requirement-directory-layout {
-  grid-template-columns: minmax(200px, 244px) minmax(0, 1fr);
-  gap: 14px;
-}
-.ui-case-library .requirement-directory .ant-tree-node-content-wrapper {
-  border-radius: 7px;
-}
+
 .ui-case-library-pane,
 .ui-case-library-scope,
 .ui-case-library-scope-controls,
-.ui-case-library-filters,
-.ui-case-library-actions,
-.ui-case-library-toolbar {
+.ui-case-library-actions {
   min-width: 0;
 }
 .ui-case-library-pane {
@@ -586,17 +563,14 @@
   background: var(--surface);
 }
 .ui-case-library-scope,
-.ui-case-library-toolbar,
 .ui-case-library-actions,
-.ui-case-library-scope-controls,
-.ui-case-library-filters {
+.ui-case-library-scope-controls {
   display: flex;
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
 }
-.ui-case-library-scope,
-.ui-case-library-toolbar {
+.ui-case-library-scope {
   justify-content: space-between;
 }
 .ui-case-library-scope {
@@ -708,24 +682,15 @@
 .ui-case-library-list {
   overflow: hidden;
 }
-.ui-case-library-list
-  > :is(.ui-case-library-actions, .ui-case-library-toolbar) {
+.ui-case-library-list > .ui-case-library-actions {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
 }
-.ui-case-library-list > .ui-case-library-toolbar {
-  padding-block: 12px;
+
+.ui-case-library-list > .result-filters {
+  border-inline: 0;
+  border-radius: 0;
 }
-.ui-case-library-toolbar h3 {
-  margin: 0;
-  font-size: 14px;
-}
-.ui-case-library-filters .ant-input-affix-wrapper {
-  width: min(175px, 100%);
-}
-.ui-case-library-filters .ant-select {
-  min-width: 112px;
-}
+
 .ui-case-library :is(.ant-btn-sm, .ant-select-sm, .ant-input-affix-wrapper-sm) {
   min-height: 31px;
   border-radius: 7px;
@@ -785,18 +750,7 @@
   padding: 8px 10px;
   border-top: 1px solid var(--line);
 }
-@media (max-width: 760px) {
-  .ui-case-library .live-asset-workspace.requirement-directory-layout {
-    grid-template-columns: minmax(150px, 29%) minmax(0, 1fr);
-  }
-}
 @media (max-width: 620px) {
-  .ui-case-library {
-    margin-inline: 0;
-  }
-  .ui-case-library .live-asset-workspace.requirement-directory-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .ui-case-library-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }

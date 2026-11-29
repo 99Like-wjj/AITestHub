@@ -222,9 +222,6 @@ function ScheduleHistory({
       <p className="caption">
         {schedule.planName} · 定时 {schedule.id}
       </p>
-      <div className="notice mt">
-        每条记录保留当时的修订和时区规则。完成只通知创建人；未执行和重叠跳过均不自动补跑。
-      </div>
       {error && (
         <div className="notice red mt" role="alert">
           {error}
@@ -477,9 +474,7 @@ function ScheduleEditor({
         <p className="caption">
           {plan.name} · {plan.id}
         </p>
-        <div className="notice mt">
-          定时只按绑定的确切计划修订与环境运行；开始时重检完整范围。修改普通计划不会自动更新定时。暂停、恢复只考虑未来时点，不补跑过去的时点。
-        </div>
+        <p className="caption">定时使用固定计划修订与环境，从未来时点运行。</p>
         {mode === 'copy' && (
           <div className="notice amber mt">
             将新建归你创建的独立接口计划与定时，原计划及其创建人保留。请明确设置一个未来的起始日期和时间。
