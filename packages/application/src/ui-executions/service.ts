@@ -19,6 +19,7 @@ import type { PlanService } from '../plans/service.js';
 import { DomainError, forbidden } from '../errors.js';
 import { audit } from '../events.js';
 import { recordBusinessActivity } from '../requirements/service.js';
+import { lockUsableRequirementVersion } from '../requirements/material-lock.js';
 import { missingFiles } from '../results/evidence.js';
 import { RetestService } from '../retests/service.js';
 import { UiProgressBatchService } from './progress-batch.js';
@@ -159,6 +160,14 @@ export class UiExecutionService {
               projectId,
               input.sourceRevisionId,
             );
+        if (group) {
+          const requirementVersions = new Set(
+            source.scope.items.map((item) => item.requirementVersionId),
+          );
+          for (const version of requirementVersions)
+            if (version)
+              await lockUsableRequirementVersion(tx, projectId, version, false);
+        }
         const runId = randomUUID();
         const withoutDigest = {
           schemaVersion: 'ath.execution-scope.v1',

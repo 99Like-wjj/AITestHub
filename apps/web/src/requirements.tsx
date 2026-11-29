@@ -169,7 +169,6 @@ export function RequirementsPage({
   const [composerRequirement, setComposerRequirement] = useState<{
     requirement: Requirement;
     currentVersion: RequirementDetail['currentVersion'];
-    mode: 'replace' | 'successor';
   }>();
   const [members, setMembers] = useState<EligibleParticipant[]>([]);
   const [collaborationBase, setCollaborationBase] = useState<{
@@ -1098,8 +1097,8 @@ export function RequirementsPage({
                     查看当前资料
                   </Button>
                 ) : (
-                  <StatusTag tone={detail.materialLock ? 'success' : 'neutral'}>
-                    {detail.materialLock ? '资料已固定' : '资料可更新'}
+                  <StatusTag tone="neutral">
+                    当前 v{detail.currentVersion.versionNo}
                   </StatusTag>
                 )}
                 {selectedVersion && (
@@ -1119,19 +1118,17 @@ export function RequirementsPage({
                     collaboration.uncertain ||
                     mutating ||
                     deletionPendingForSelected ||
-                    (!detail.materialLock &&
-                      detail.requirement.lifecycle === 'archived')
+                    detail.requirement.lifecycle === 'archived'
                   }
                   onClick={() => {
                     setComposerRequirement({
                       requirement: detail.requirement,
                       currentVersion: detail.currentVersion,
-                      mode: detail.materialLock ? 'successor' : 'replace',
                     });
                     setComposerOpen(true);
                   }}
                 >
-                  {detail.materialLock ? '新建后续需求' : '更新需求资料'}
+                  更新需求资料
                 </Button>
               )}
             </div>

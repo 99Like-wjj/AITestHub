@@ -34,6 +34,11 @@ import { getAsset } from '../assets/repository.js';
 import { latestApiRegressionInTransaction } from '../assets/api-regression.js';
 import { getApiFlowReadConnectionIds } from '../assets/api-automation.js';
 import { ReviewService } from '../assets/reviews.js';
+import { executionRequirementBasis } from '../requirements/case-applicability.js';
+import {
+  lockUsableRequirementVersion,
+  requirementOwnerOfVersion,
+} from '../requirements/material-lock.js';
 import { audit } from '../events.js';
 import { DomainError, stale } from '../errors.js';
 import { canonicalJson, OperationService } from '../operations/service.js';
@@ -377,7 +382,13 @@ export class PlanService {
         ? logicalItemsSchema.parse(previous.items).map((item) => item.caseId)
         : [],
     );
-    const refresh = new Set(refreshCaseIds);
+    const uiVersionId =
+      input.kind === 'UI' ? input.requirementVersionId : undefined;
+    const refresh = new Set(
+      uiVersionId && previous && previous.requirement_version_id !== uiVersionId
+        ? input.caseIds
+        : refreshCaseIds,
+    );
     const expectedApprovals = new Map(
       input.approvalBasis?.map(({ caseId, approvalSnapshotId }) => [
         caseId,
@@ -410,6 +421,13 @@ export class PlanService {
           [sets.rows.map((row) => row.set_id)],
         );
     }
+    if (uiVersionId)
+      await lockUsableRequirementVersion(
+        transaction,
+        projectId,
+        uiVersionId,
+        true,
+      );
     const environment =
       await this.configurations.executionSnapshotInTransaction(
         transaction,
@@ -441,12 +459,8 @@ export class PlanService {
       const current = await getAsset(transaction, projectId, caseId);
       if (current.target_type !== 'case' || current.kind !== 'UI')
         throw new DomainError('NOT_FOUND', '计划范围内没有该类型用例。', 404);
-      if (current.requirement_version_id !== input.requirementVersionId)
-        throw new DomainError(
-          'PRECONDITIONS_MISSING',
-          'UI计划不能跨需求版本，跨新版应新建计划。',
-          422,
-        );
+      if (!uiVersionId)
+        throw new Error('Validated UI plan is missing the requirement version');
       const approved = await this.reviews.latestApprovedInTransaction(
         transaction,
         projectId,
@@ -463,13 +477,22 @@ export class PlanService {
         caseId,
         caseRevisionId: approved.approval.caseRevisionId,
         approvalSnapshotId: approved.approval.id,
-        requirementVersionId: current.requirement_version_id,
+        requirementVersionId: uiVersionId,
+        requirementBasis: await executionRequirementBasis(
+          transaction,
+          projectId,
+          uiVersionId,
+          caseId,
+          approved.approval.caseRevisionId,
+          scenario.requirementVersionId,
+        ),
         directory: await freezeDirectory(
           transaction,
           projectId,
-          current.requirement_version_id,
+          uiVersionId,
           'UI',
           approved.snapshot.scenario.id,
+          current.requirement_version_id,
         ),
         setId: current.set_id,
         scenarioId: approved.snapshot.scenario.id,
@@ -586,11 +609,23 @@ export class PlanService {
         if (
           current.kind !== input.kind ||
           (current.kind === 'UI' &&
-            current.requirement_version_id !== input.requirementVersionId)
+            current.requirement_version_id !== input.requirementVersionId &&
+            (!current.requirement_version_id ||
+              !input.requirementVersionId ||
+              (await requirementOwnerOfVersion(
+                transaction,
+                projectId,
+                current.requirement_version_id,
+              )) !==
+                (await requirementOwnerOfVersion(
+                  transaction,
+                  projectId,
+                  input.requirementVersionId,
+                ))))
         )
           throw new DomainError(
             'PRECONDITIONS_MISSING',
-            '计划类型或UI需求版本不能原地升级，请新建独立计划。',
+            '更换需求或测试类型时，请新建独立计划。',
             422,
           );
         const built = await this.build(
@@ -656,13 +691,26 @@ export class PlanService {
   ) {
     await requireProject(transaction, actor, projectId, 'runs.organize');
     const revision = (
-      await transaction.query<{ plan_id: string }>(
-        "SELECT plan_id FROM app.plan_revisions WHERE project_id=$1 AND id=$2 AND kind='UI'",
+      await transaction.query<{
+        plan_id: string;
+        current_revision_id: string;
+        requirement_version_id: string;
+      }>(
+        `SELECT p.id plan_id,p.current_revision_id,r.requirement_version_id
+          FROM app.plan_revisions r JOIN app.test_plans p ON p.project_id=r.project_id AND p.id=r.plan_id
+          WHERE r.project_id=$1 AND r.id=$2 AND r.kind='UI' FOR SHARE OF p`,
         [projectId, planRevisionId],
       )
     ).rows[0];
     if (!revision)
       throw new DomainError('NOT_FOUND', '没有此UI计划历史修订。', 404);
+    if (revision.current_revision_id !== planRevisionId) stale();
+    await lockUsableRequirementVersion(
+      transaction,
+      projectId,
+      revision.requirement_version_id,
+      false,
+    );
     return this.uiScopeInTransaction(
       transaction,
       actor,
@@ -687,13 +735,41 @@ export class PlanService {
     projectId: string,
     row: { environment_id: string },
     caseId: string,
+    retestBasis?: {
+      requirementVersionId: string;
+      approvalSnapshotId?: string | undefined;
+    },
   ) {
     try {
       const approved = await latestApiRegressionInTransaction(
         transaction,
         projectId,
         caseId,
+        retestBasis?.approvalSnapshotId,
       );
+      const structuralVersionId = approved.snapshot.case.requirementVersionId;
+      const requirementVersionId = structuralVersionId
+        ? (retestBasis?.requirementVersionId ??
+          approved.snapshot.case.requirementBasis?.basisVersionId ??
+          structuralVersionId)
+        : null;
+      if (requirementVersionId)
+        await lockUsableRequirementVersion(
+          transaction,
+          projectId,
+          requirementVersionId,
+          false,
+        );
+      const requirementBasis = requirementVersionId
+        ? await executionRequirementBasis(
+            transaction,
+            projectId,
+            requirementVersionId,
+            caseId,
+            approved.approval.caseRevisionId,
+            approved.snapshot.scenario?.requirementVersionId ?? null,
+          )
+        : undefined;
       const composition = await freezeApiCaseComposition(
         transaction,
         actor,
@@ -811,6 +887,8 @@ export class PlanService {
           reasons: [],
         },
         approved,
+        requirementVersionId,
+        requirementBasis,
         configuration,
         content,
         rows,
@@ -1386,17 +1464,21 @@ export class PlanService {
               ? { disabledNodeIds: entry.disabledNodeIds }
               : {}),
             approvalSnapshotId: entry.approved.approval.id,
-            requirementVersionId:
-              entry.approved.snapshot.case.requirementVersionId,
+            requirementVersionId: entry.requirementVersionId,
+            ...(entry.requirementBasis
+              ? { requirementBasis: entry.requirementBasis }
+              : {}),
             setId: null,
             scenarioId: entry.approved.snapshot.scenario?.id ?? null,
             scenario: entry.approved.snapshot.scenario?.content ?? null,
             directory: await freezeDirectory(
               transaction,
               request.project_id,
-              entry.approved.snapshot.case.requirementVersionId,
+              entry.requirementVersionId,
               'API',
               entry.approved.snapshot.scenario?.id ?? null,
+              entry.approved.snapshot.scenario?.requirementVersionId ??
+                undefined,
             ),
             content: frozen.content,
             ...(frozen.dataRow ? { dataRow: frozen.dataRow } : {}),

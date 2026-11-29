@@ -67,6 +67,37 @@ const draftSchema = z.object({
   base: z.uuid().nullable(),
 });
 type Draft = z.infer<typeof draftSchema>;
+
+function reportRetestDraftKey(
+  userId: string,
+  projectId: string,
+  revisionId: string,
+) {
+  return (
+    'aitesthub:human-retest:draft:v2:' +
+    userId +
+    ':' +
+    projectId +
+    ':' +
+    revisionId
+  );
+}
+
+export function savedReportRetestDraft(
+  userId: string,
+  projectId: string,
+  revisionId: string,
+) {
+  try {
+    const key = reportRetestDraftKey(userId, projectId, revisionId);
+    return draftSchema.safeParse(
+      JSON.parse(localStorage.getItem(key) ?? 'null'),
+    ).data;
+  } catch {
+    return undefined;
+  }
+}
+
 const localDateTime = () => {
   const now = new Date();
   now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -447,8 +478,10 @@ export function ReportResultReview({
   executionLabel,
   aiFiles,
   issues,
+  issueHref,
   summary,
   readOnlyReason,
+  onDraftChanged,
   onOpenFile,
   onIssueSaved,
 }: {
@@ -459,7 +492,9 @@ export function ReportResultReview({
   executionLabel: string;
   aiFiles: EvidenceGalleryItem[];
   issues: readonly Issue[];
+  issueHref: (id: string) => string;
   summary: ReactNode;
+  onDraftChanged: () => void;
   readOnlyReason?: string | undefined;
   onOpenFile: (item: EvidenceGalleryItem) => void;
   onIssueSaved: (
@@ -470,22 +505,10 @@ export function ReportResultReview({
   const content = item.scopeItem.content;
   const steps =
     content.kind === 'UI' && 'steps' in content ? (content.steps ?? []) : [];
-  const key =
-    'aitesthub:human-retest:draft:v2:' +
-    userId +
-    ':' +
-    projectId +
-    ':' +
-    scope.resultRevisionId;
-  const [savedDraft, setSavedDraft] = useState<Draft | undefined>(() => {
-    try {
-      return draftSchema.safeParse(
-        JSON.parse(localStorage.getItem(key) ?? 'null'),
-      ).data;
-    } catch {
-      return undefined;
-    }
-  });
+  const key = reportRetestDraftKey(userId, projectId, scope.resultRevisionId);
+  const [savedDraft, setSavedDraft] = useState(() =>
+    savedReportRetestDraft(userId, projectId, scope.resultRevisionId),
+  );
   const [draft, setDraft] = useState<Draft>();
   const [retests, setRetests] = useState<Retest[]>();
   const [loadError, setLoadError] = useState<string>();
@@ -539,6 +562,7 @@ export function ReportResultReview({
     try {
       localStorage.setItem(key, JSON.stringify(value));
       setSavedDraft(value);
+      onDraftChanged();
       setNotice('草稿已保存');
       setDraft(undefined);
     } catch {
@@ -578,6 +602,7 @@ export function ReportResultReview({
     }
     setDraft(undefined);
     setSavedDraft(undefined);
+    onDraftChanged();
     setNotice('复测记录已提交');
     command.confirmRecoveredReceipt();
   }
@@ -859,9 +884,7 @@ export function ReportResultReview({
         >
           {issues.map((issue) => (
             <article key={issue.id} className="report-linked-issue">
-              <a
-                href={`#issues?${new URLSearchParams({ projectId, issueId: issue.id })}`}
-              >
+              <a href={issueHref(issue.id)}>
                 {issue.number} · {issue.title}
               </a>
               <div>

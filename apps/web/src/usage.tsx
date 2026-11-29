@@ -3,7 +3,6 @@ import {
   Alert,
   Button,
   Card,
-  Select,
   Space,
   Table,
   Tag,
@@ -14,7 +13,6 @@ import { z } from 'zod';
 import {
   personalUsageSchema,
   platformUsageSchema,
-  usageOriginScopeSchema,
 } from '../../../packages/contracts/src/conversations';
 import type { PersonalUsage } from '../../../packages/contracts/src/conversations';
 import { api, describeError } from './api';
@@ -27,13 +25,6 @@ import {
 } from './usage-heatmap';
 import './usage.css';
 
-type Origin = z.infer<typeof usageOriginScopeSchema>;
-const originLabels = {
-  liveProvider: '真实供应商通道',
-  fixture: '隔离夹具',
-  legacyUnknown: '历史来源未知',
-  all: '全部来源（分别标识）',
-};
 const sourceLabels = {
   chat: '用户聊天',
   auxiliary: '用户触发辅助',
@@ -190,7 +181,6 @@ export function Heatmap({
 }
 
 export function PersonalUsagePanel() {
-  const [scope, setScope] = useState<Origin>('liveProvider');
   const [data, setData] = useState<PersonalUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -200,12 +190,10 @@ export function PersonalUsagePanel() {
     setLoading(true);
     try {
       const result = await api(
-        `/me/usage?origin=${scope}`,
+        '/me/usage',
         signal ? { signal } : {},
         personalUsageSchema,
       );
-      if (result.executionOriginScope !== scope)
-        throw new Error('统计来源回执不匹配，请重新查询。');
       if (!signal?.aborted && epoch === generation.current) {
         setData(result);
         setError(undefined);
@@ -224,30 +212,18 @@ export function PersonalUsagePanel() {
     setData(null);
     void load(controller.signal);
     return () => controller.abort();
-  }, [scope]);
+  }, []);
   const knownTotal =
     data?.models.reduce(
       (total, entry) =>
         total + (entry.tokens === null ? 0n : BigInt(entry.tokens)),
       0n,
     ) ?? 0n;
-  const modelRows = data?.models.filter((entry) => entry.tokens !== null) ?? [];
+  const modelRows = data?.models ?? [];
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Space wrap>
-        <Select
-          aria-label="个人用量执行来源"
-          value={scope}
-          onChange={setScope}
-          options={Object.entries(originLabels).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-          style={{ minWidth: 220 }}
-        />
-      </Space>
       <Typography.Paragraph type="secondary">
-        最近365天，北京时间。仅展示实际已记录的Token；确认请求次数不代表业务执行成功。
+        最近 365 天的个人 AI 用量，按北京时间统计。
       </Typography.Paragraph>
       {error && (
         <Alert
@@ -332,7 +308,7 @@ export function PersonalUsagePanel() {
                 }),
               },
               {
-                title: '来源',
+                title: '调用用途',
                 render: (_, entry) => sourceLabels[entry.source],
               },
               {
@@ -354,33 +330,6 @@ export function PersonalUsagePanel() {
               },
             ]}
           />
-          <Table
-            size="small"
-            rowKey="executionOrigin"
-            dataSource={data.originBreakdown}
-            pagination={false}
-            columns={[
-              {
-                title: '执行来源',
-                render: (_, entry) => originLabels[entry.executionOrigin],
-              },
-              {
-                title: '账本记录',
-                dataIndex: 'ledgerRows',
-                render: (value: string) => count(value),
-              },
-              {
-                title: '确认请求',
-                dataIndex: 'confirmedRequests',
-                render: (value: string) => count(value),
-              },
-              {
-                title: '已记录Token',
-                dataIndex: 'recordedTokens',
-                render: (value: string | null) => count(value),
-              },
-            ]}
-          />
         </>
       )}
     </Space>
@@ -388,7 +337,6 @@ export function PersonalUsagePanel() {
 }
 
 export function PlatformUsagePanel() {
-  const [scope, setScope] = useState<Origin>('liveProvider');
   const [data, setData] = useState<z.infer<typeof platformUsageSchema> | null>(
     null,
   );
@@ -400,12 +348,10 @@ export function PlatformUsagePanel() {
     setLoading(true);
     try {
       const result = await api(
-        `/admin/usage?origin=${scope}`,
+        '/admin/usage',
         signal ? { signal } : {},
         platformUsageSchema,
       );
-      if (result.executionOriginScope !== scope)
-        throw new Error('平台统计来源回执不匹配，请重新查询。');
       if (!signal?.aborted && epoch === generation.current) {
         setData(result);
         setError(undefined);
@@ -424,30 +370,19 @@ export function PlatformUsagePanel() {
     setData(null);
     void load(controller.signal);
     return () => controller.abort();
-  }, [scope]);
+  }, []);
   const knownTotal =
     data?.byModel.reduce(
       (total, entry) =>
         total + (entry.tokens === null ? 0n : BigInt(entry.tokens)),
       0n,
     ) ?? 0n;
-  const modelRows =
-    data?.byModel.filter((entry) => entry.tokens !== null) ?? [];
+  const modelRows = data?.byModel ?? [];
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <Card title="平台 AI 使用监控">
-        <Select
-          aria-label="平台用量执行来源"
-          value={scope}
-          onChange={setScope}
-          options={Object.entries(originLabels).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-          style={{ minWidth: 240 }}
-        />
         <Typography.Paragraph type="secondary" className="section-alert">
-          最近365天，北京时间。按实际记录的Token展示模型、来源和用户用量。
+          最近 365 天的用户 AI 用量，按北京时间统计。
         </Typography.Paragraph>
         {error && (
           <Alert
@@ -499,7 +434,7 @@ export function PlatformUsagePanel() {
                   }),
                 },
                 {
-                  title: '归属来源',
+                  title: '调用用途',
                   render: (_, entry) => sourceLabels[entry.source],
                 },
                 {
@@ -531,7 +466,7 @@ export function PlatformUsagePanel() {
               )}
               columns={[
                 {
-                  title: '归属来源',
+                  title: '调用用途',
                   render: (_, entry) => sourceLabels[entry.source],
                 },
                 {

@@ -278,6 +278,7 @@ export function ResultDetailPanel({
   inline = false,
   archivedAssessment,
   reportReview,
+  reportWorkbench = false,
   readOnly = false,
   onRevisionSelect,
   onStepSelect,
@@ -295,6 +296,7 @@ export function ResultDetailPanel({
   inline?: boolean;
   archivedAssessment?: { outcome: string | null; reason: string | null };
   reportReview?: ReportProblemReviewScope;
+  reportWorkbench?: boolean;
   readOnly?: boolean;
   onRevisionSelect?: (id: string) => void;
   onStepSelect?: (ordinal: number) => void;
@@ -360,14 +362,12 @@ export function ResultDetailPanel({
       );
       if (!signal?.aborted && epoch === generation.current) {
         setResult({ projectId: project.id, result: response.result });
-        setRevisionId((current) =>
-          selection === 'latest'
-            ? response.result.revisionId
-            : selection === 'initial'
-              ? (reportBasisRevisionId ?? response.result.revisionId)
-              : (current ??
-                reportBasisRevisionId ??
-                response.result.revisionId),
+        setRevisionId(
+          (current) =>
+            reportBasisRevisionId ??
+            (selection === 'preserve'
+              ? (current ?? response.result.revisionId)
+              : response.result.revisionId),
         );
         setError(undefined);
         const kind = executionKind ?? response.result.scopeItem?.kind;
@@ -560,6 +560,13 @@ export function ResultDetailPanel({
     if (onRevisionSelect) onRevisionSelect(id);
     else setRevisionId(id);
   }
+  const primaryRevisionId =
+    reportReview?.resultRevisionId ?? result?.revisionId;
+  const capturedHistory =
+    result?.history.filter(
+      (row) =>
+        !archivedAssessment || row.revisionNo <= (revision?.revisionNo ?? 0),
+    ) ?? [];
   const detail = (
     <>
       {loading && <Skeleton active />}
@@ -569,15 +576,34 @@ export function ResultDetailPanel({
           <div className="result-review-header">
             <div>
               {inline && (
-                <h2>
-                  {content?.resultSummary?.title ??
-                    result.scopeItem?.title ??
-                    '执行结果详情'}
-                </h2>
+                <div className="result-review-title">
+                  <h2>
+                    {content?.resultSummary?.title ??
+                      result.scopeItem?.title ??
+                      '执行结果详情'}
+                  </h2>
+                  {content && (
+                    <ResultOutcomeTag outcome={content.originalOutcome} />
+                  )}
+                </div>
               )}
               {inline && content?.resultSummary && result.scopeItem && (
                 <p className="caption">
                   用例 · {result.scopeItem.title} · {result.scopeItem.caseId}
+                </p>
+              )}
+              {result.scopeItem?.requirementBasis && (
+                <p className="caption">
+                  本轮需求资料 v
+                  {result.scopeItem.requirementBasis.effectiveVersionNo}
+                  {result.scopeItem.requirementBasis.authoredVersionId !==
+                    result.scopeItem.requirementBasis.effectiveVersionId && (
+                    <>
+                      {' '}
+                      · 用例编写依据 v
+                      {result.scopeItem.requirementBasis.authoredVersionNo}
+                    </>
+                  )}
                 </p>
               )}
               {result.scopeItem?.dataRow && (
@@ -591,7 +617,7 @@ export function ResultDetailPanel({
                   固定准备修订 {result.scopeItem.preparationSources.length} 项
                 </Tag>
               ) : null}
-              {inline && (
+              {inline && !reportWorkbench && (
                 <small className="result-review-muted result-review-id">
                   原执行 {result.runId}
                 </small>
@@ -599,78 +625,20 @@ export function ResultDetailPanel({
             </div>
             {inline && returnTo && <Button href={returnTo}>返回缺陷</Button>}
           </div>
-          <div className="result-review-meta">
-            <div>
-              <small>用例快照</small>
-              <strong>
-                {result.scopeItem?.revisionNo
-                  ? `r${result.scopeItem.revisionNo}`
-                  : (result.scopeItem?.revisionId ?? '未记录修订')}
-              </strong>
-            </div>
-            <div>
-              <small>
-                采集判断 · {revision ? `r${revision.revisionNo}` : '所选修订'}
-              </small>
-              <div>
-                {content ? (
-                  <ResultOutcomeTag outcome={content.originalOutcome} />
-                ) : (
-                  '未取得所选修订'
-                )}
+          {!archivedAssessment &&
+            revision &&
+            primaryRevisionId &&
+            revision.id !== primaryRevisionId && (
+              <div className="result-review-history-note">
+                <span>采集 r{revision.revisionNo} · 只读</span>
+                <Button
+                  size="small"
+                  onClick={() => selectRevision(primaryRevisionId)}
+                >
+                  {reportWorkbench ? '返回当前结果' : '查看当前修订'}
+                </Button>
               </div>
-            </div>
-            <div>
-              <small>
-                {archivedAssessment ? '存档时的人工结论' : '当前人工最终结论'}
-              </small>
-              <div>
-                <ResultOutcomeTag
-                  outcome={
-                    (archivedAssessment
-                      ? archivedAssessment.outcome
-                      : assessment?.finalOutcome) ?? 'notAssessed'
-                  }
-                />
-              </div>
-            </div>
-          </div>
-          <div className="result-review-basis">
-            <div>
-              <strong>
-                {reportBasisRevisionId && revisionId === reportBasisRevisionId
-                  ? '来源绑定的采集修订'
-                  : viewingCurrent
-                    ? '当前采集修订'
-                    : '历史采集修订'}
-              </strong>
-              <div className="result-review-muted">
-                {revision && `r${revision.revisionNo}`}
-                {revision?.createdAt && (
-                  <>
-                    {' '}
-                    · <BeijingTime value={revision.createdAt} detail />
-                  </>
-                )}
-                {revision?.reason && ` · ${revision.reason}`}
-              </div>
-            </div>
-            <Select
-              aria-label="结果采集修订历史"
-              value={revisionId}
-              disabled={!!archivedAssessment}
-              onChange={selectRevision}
-              options={result.history.map((row) => ({
-                value: row.id,
-                label: `r${row.revisionNo}${row.id === reportBasisRevisionId ? ' · 来源绑定' : ''}${row.id === result.revisionId ? ' · 当前' : ''}`,
-              }))}
-            />
-            {!viewingCurrent && !archivedAssessment && (
-              <Button onClick={() => selectRevision(result.revisionId)}>
-                查看当前修订
-              </Button>
             )}
-          </div>
           {inline && content && resolvedKind === 'UI' && (
             <div className="result-reading-summary">
               <div className="result-review-comparison">
@@ -708,12 +676,7 @@ export function ResultDetailPanel({
             />
           )}
           {!content ? (
-            <Alert
-              type="warning"
-              showIcon
-              title="来源引用的采集修订未取得"
-              description="可选择其他有记录的修订。"
-            />
+            <Alert type="warning" showIcon title="来源引用的采集修订未取得" />
           ) : (
             <Tabs
               key={`${result.id}:${resolvedKind ?? ''}`}
@@ -754,6 +717,7 @@ export function ResultDetailPanel({
                         onStepSelect={onStepSelect}
                         onActionSelect={onActionSelect}
                         onOpen={setEvidence}
+                        imageReading={reportWorkbench}
                       />
                     ),
                 },
@@ -812,13 +776,37 @@ export function ResultDetailPanel({
                             ),
                           },
                           {
-                            key: 'current',
-                            label: '当前采集修订判断',
+                            key: 'capture',
+                            label:
+                              '本页采集判断' +
+                              (revision ? ' · r' + revision.revisionNo : ''),
                             children: (
                               <ResultOutcomeTag
-                                outcome={result.content.originalOutcome}
+                                outcome={content.originalOutcome}
                               />
                             ),
+                          },
+                          {
+                            key: 'review',
+                            label: archivedAssessment
+                              ? '存档时的人工结论'
+                              : '人工最终结论',
+                            children: (
+                              <ResultOutcomeTag
+                                outcome={
+                                  (archivedAssessment
+                                    ? archivedAssessment.outcome
+                                    : assessment?.finalOutcome) ?? 'notAssessed'
+                                }
+                              />
+                            ),
+                          },
+                          {
+                            key: 'basis',
+                            label: '冻结用例修订',
+                            children: result.scopeItem?.revisionNo
+                              ? 'r' + result.scopeItem.revisionNo
+                              : (result.scopeItem?.revisionId ?? '未记录修订'),
                           },
                           {
                             key: 'certainty',
@@ -832,6 +820,43 @@ export function ResultDetailPanel({
                           },
                         ]}
                       />
+                      {capturedHistory.length > 1 && (
+                        <div className="result-review-content">
+                          <h3>采集更正记录</h3>
+                          <ul className="result-capture-history">
+                            {[...capturedHistory].reverse().map((row) => (
+                              <li key={row.id}>
+                                <div>
+                                  <strong>r{row.revisionNo}</strong>
+                                  {' · '}
+                                  <BeijingTime value={row.createdAt} />
+                                  {' · '}
+                                  <ResultOutcomeTag
+                                    outcome={row.content.originalOutcome}
+                                  />
+                                  {row.reason && (
+                                    <p className="caption">{row.reason}</p>
+                                  )}
+                                </div>
+                                {row.id === revisionId ? (
+                                  <small>本页所用</small>
+                                ) : (
+                                  !archivedAssessment && (
+                                    <Button
+                                      size="small"
+                                      onClick={() => selectRevision(row.id)}
+                                    >
+                                      {row.id === primaryRevisionId
+                                        ? '查看当前'
+                                        : '只读查看'}
+                                    </Button>
+                                  )
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       {archivedAssessment ? (
                         <Typography.Paragraph>
                           {archivedAssessment.reason ??

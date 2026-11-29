@@ -204,9 +204,15 @@ export async function captureSecurityState(
       'actor_id,operation,key',
     ),
     dispatchFences = await read('recovery_dispatch_fences', 'created_at,id');
+  const usageRecorded = migrations.some(
+    (row) => row.version === '0069_provider_user_usage.sql',
+  );
+  const usageEvidence = usageRecorded
+    ? "||jsonb_build_object('platform_user_usage',EXISTS(SELECT 1 FROM app.platform_user_model_usage u WHERE u.call_id=l.id))"
+    : '';
   const modelCalls = (
     await transaction.query<{ row: unknown }>(
-      `SELECT to_jsonb(l)||jsonb_build_object('input_tokens',l.input_tokens::text,'output_tokens',l.output_tokens::text,'total_tokens',l.total_tokens::text,'cached_input_tokens',l.cached_input_tokens::text,'reasoning_output_tokens',l.reasoning_output_tokens::text) row FROM app.model_call_ledger l WHERE EXISTS(SELECT 1 FROM app.recovery_dispatch_fences f WHERE f.namespace IN ('model','auxiliary') AND f.id=l.id) ORDER BY l.started_at,l.id`,
+      `SELECT to_jsonb(l)||jsonb_build_object('input_tokens',l.input_tokens::text,'output_tokens',l.output_tokens::text,'total_tokens',l.total_tokens::text,'cached_input_tokens',l.cached_input_tokens::text,'reasoning_output_tokens',l.reasoning_output_tokens::text)${usageEvidence} row FROM app.model_call_ledger l WHERE EXISTS(SELECT 1 FROM app.recovery_dispatch_fences f WHERE f.namespace IN ('model','auxiliary') AND f.id=l.id) ORDER BY l.started_at,l.id`,
     )
   ).rows.map((row) => row.row);
   const external = {

@@ -14,46 +14,51 @@
 .result-review h3 {
   margin: 0;
 }
-.result-review-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  overflow: hidden;
-}
-.result-review-meta > div {
-  display: grid;
-  gap: 5px;
-  padding: 12px 14px;
-  min-width: 0;
-  border-right: 1px solid var(--border);
-}
-.result-review-meta > div:last-child {
-  border-right: 0;
-}
-.result-review-meta > div > strong,
 .result-review-id {
   overflow-wrap: anywhere;
 }
-.result-review-meta > div > small,
 .result-review-muted {
   color: var(--muted);
 }
-.result-review-basis {
+.result-review-title,
+.result-review-history-note {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 7px 12px;
-  background: var(--accent-soft);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 11px 13px;
-  min-width: 0;
+  align-items: center;
+  gap: 5px 9px;
 }
-.result-review-basis .ant-select {
-  flex: 1 1 240px;
-  max-width: 420px;
+.result-review-history-note {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+.result-capture-history {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.result-capture-history li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.result-step-evidence .result-evidence-gallery {
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+}
+.result-step-evidence .result-evidence-thumbnail:has(img) {
+  height: auto;
+}
+.result-step-evidence .result-evidence-thumbnail img {
+  width: 100%;
+  height: auto;
+  max-height: min(72vh, 640px);
+  object-fit: contain;
 }
 .result-review-content {
   display: grid;
@@ -315,16 +320,6 @@
   .result-review-layout,
   .result-review-comparison {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .result-review-meta {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .result-review-meta > div:nth-child(2) {
-    border-right: 0;
-  }
-  .result-review-meta > div:last-child {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--border);
   }
 }
 .result-evidence-transcript {

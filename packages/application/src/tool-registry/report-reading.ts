@@ -70,6 +70,9 @@ function indexItem({ scopeItem, result }: Item) {
     title: scopeItem.content.title,
     scenario: scopeItem.scenario?.title ?? '单接口用例',
     requirementVersionId: scopeItem.requirementVersionId,
+    ...('requirementBasis' in scopeItem && scopeItem.requirementBasis
+      ? { requirementBasis: scopeItem.requirementBasis }
+      : {}),
     resultId: result?.id ?? null,
     initialOutcome: result?.initialOutcome ?? null,
     reportedOutcome: result?.reportedOutcome ?? 'notReported',

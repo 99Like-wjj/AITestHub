@@ -24,6 +24,7 @@ export function UiCaseLibraryPane({
   scenarios,
   cases,
   sceneId,
+  moduleTitle,
   sceneCount,
   search,
   review,
@@ -52,6 +53,7 @@ export function UiCaseLibraryPane({
   scenarios: Asset[];
   cases: Asset[];
   sceneId: string | undefined;
+  moduleTitle: string | undefined;
   sceneCount: number | undefined;
   search: string;
   review: string;
@@ -96,7 +98,7 @@ export function UiCaseLibraryPane({
     ? [
         scope.historical ? `资料快照 v${scope.versionNo} · 只读` : '',
         requirement?.archived ? '已归档需求' : '',
-        currentScene?.title ?? '',
+        currentScene?.title ?? moduleTitle ?? '',
         (sceneCount ??
           (scope.historical
             ? currentVersion?.caseCount

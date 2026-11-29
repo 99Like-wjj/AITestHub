@@ -752,7 +752,8 @@ export function createAiBusinessTools(
             });
             if (
               entry.name === 'ath_reviews' &&
-              prepared.op === 'preview-approve'
+              (prepared.op === 'preview-approve' ||
+                prepared.op === 'preview-approve-remaining')
             )
               return JSON.stringify({
                 preview: result,

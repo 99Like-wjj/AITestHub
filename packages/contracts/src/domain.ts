@@ -148,7 +148,9 @@ export const requirementAssetBasisSchema = z.strictObject({
   basisVersionNo: z.number().int().positive(),
   lockedVersionId: idSchema,
   lockedVersionNo: z.number().int().positive(),
-  warning: z.literal('REQUIREMENT_BASIS_DIFFERS_FROM_LOCKED').nullable(),
+  currentVersionId: idSchema.optional(),
+  currentVersionNo: z.number().int().positive().optional(),
+  warning: z.enum(['REQUIREMENT_BASIS_DIFFERS_FROM_LOCKED', 'REQUIREMENT_BASIS_DIFFERS_FROM_CURRENT']).nullable(),
 });
 export type RequirementAssetBasis = z.infer<typeof requirementAssetBasisSchema>;
 
@@ -753,6 +755,14 @@ export const apiRunScenarioSchema = z.strictObject({
   basisRefs: z.array(basisRefSchema).max(100),
   requirementVersionId: idSchema.nullable(),
 });
+export const executionRequirementBasisSchema = z.strictObject({
+  requirementId: idSchema,
+  effectiveVersionId: idSchema,
+  authoredVersionId: idSchema,
+  authoredVersionNo: z.number().int().positive(),
+  effectiveVersionNo: z.number().int().positive(),
+  scenarioVersionId: idSchema.nullable(),
+});
 export const scopeItemSchema = z.strictObject({
   runItemId: idSchema,
   caseId: idSchema,
@@ -763,6 +773,7 @@ export const scopeItemSchema = z.strictObject({
   setId: idSchema.nullable(),
   scenarioId: idSchema.nullable(),
   scenario: z.union([scenarioContentSchema, apiRunScenarioSchema]).nullable(),
+  requirementBasis: executionRequirementBasisSchema.optional(),
   directory: frozenDirectorySchema.optional(),
   content: caseContentSchema,
   ordinal: z.number().int().min(0),
@@ -794,14 +805,20 @@ export const executionScopeSchema = z
   .superRefine((scope, context) => {
     for (const [index, item] of scope.items.entries()) {
       const scenario = item.scenario;
+      const basis = item.requirementBasis;
+      const sameBasis = basis
+        ? basis.effectiveVersionId === item.requirementVersionId &&
+          basis.scenarioVersionId === (scenario?.requirementVersionId ?? null) &&
+          (!item.directory || item.directory.requirementId === basis.requirementId)
+        : (scenario?.requirementVersionId ?? null) === item.requirementVersionId;
       const validUi = item.content.kind === 'UI' && scenario && 'kind' in scenario &&
         scenario.kind === 'UI' && item.requirementVersionId !== null && item.setId !== null && item.scenarioId !== null;
       const validApi = item.content.kind === 'API' && item.setId === null &&
         item.content.scenarioId === item.scenarioId &&
         (scenario ? !('kind' in scenario) && item.scenarioId !== null &&
-          scenario.requirementVersionId === item.requirementVersionId :
+          sameBasis :
           item.scenarioId === null && item.requirementVersionId === null);
-      if (scope.kind === 'UI' ? !validUi : !validApi) {
+      if (!sameBasis || (scope.kind === 'UI' ? !validUi : !validApi)) {
         context.addIssue({
           code: 'custom',
           path: ['items', index],

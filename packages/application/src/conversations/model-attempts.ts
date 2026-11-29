@@ -54,7 +54,7 @@ interface LedgerRow {
   model_protocol: string | null;
   model_id: string;
   effort: string | null;
-  execution_origin: string;
+  provider_user_call: boolean;
 }
 const safeCodes = new Set<string>([
   ...errorCodeSchema.options,
@@ -227,7 +227,7 @@ export class AiModelAttemptStore {
     }
     const ledger = (
       await tx.query<LedgerRow>(
-        'SELECT * FROM app.model_call_ledger WHERE id=$1 FOR UPDATE',
+        'SELECT l.*,EXISTS(SELECT 1 FROM app.platform_user_model_usage u WHERE u.call_id=l.id) provider_user_call FROM app.model_call_ledger l WHERE l.id=$1 FOR UPDATE OF l',
         [context.attemptId],
       )
     ).rows[0];
@@ -270,7 +270,7 @@ export class AiModelAttemptStore {
         throw conflict();
       const priorLedger = (
         await tx.query<LedgerRow>(
-          'SELECT * FROM app.model_call_ledger WHERE id=$1',
+          'SELECT l.*,EXISTS(SELECT 1 FROM app.platform_user_model_usage u WHERE u.call_id=l.id) provider_user_call FROM app.model_call_ledger l WHERE l.id=$1',
           [previous.id],
         )
       ).rows[0];
@@ -283,7 +283,7 @@ export class AiModelAttemptStore {
           'model_protocol',
           'model_id',
           'effort',
-          'execution_origin',
+          'provider_user_call',
         ].some(
           (key) =>
             ledger[key as keyof LedgerRow] !==

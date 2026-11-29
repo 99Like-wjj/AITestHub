@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import type {
   Database,
@@ -7,9 +6,6 @@ import type {
 import { requirePlatformAdmin } from '../access/policy.js';
 import { personalActor } from './common.js';
 
-export type UsageOriginScope =
-  'liveProvider' | 'fixture' | 'legacyUnknown' | 'all';
-const scopeSchema = z.enum(['liveProvider', 'fixture', 'legacyUnknown', 'all']);
 const annualStart =
   "(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date-364)::timestamp AT TIME ZONE 'Asia/Shanghai')";
 const annualEnd =
@@ -39,57 +35,33 @@ interface Aggregate {
   unknown_request_intents: string;
   not_dispatched_calls: string;
 }
-interface OriginRow {
-  execution_origin: 'fixture' | 'liveProvider' | 'legacyUnknown';
-  ledger_rows: string;
-  confirmed_requests: string;
-  unknown_request_intents: string;
-  not_dispatched_calls: string;
-  recorded_tokens: string | null;
-}
-const originDto = (row: OriginRow) => ({
-  executionOrigin: row.execution_origin,
-  ledgerRows: row.ledger_rows,
-  confirmedRequests: row.confirmed_requests,
-  unknownRequestIntents: row.unknown_request_intents,
-  notDispatchedCalls: row.not_dispatched_calls,
-  recordedTokens: row.recorded_tokens,
-});
-const base = (scope: UsageOriginScope) => ({
+const base = {
   timezone: 'Asia/Shanghai' as const,
   range: '365days-including-today' as const,
-  executionOriginScope: scope,
   totalPolicy: 'reported-total-first-else-input-output' as const,
   requestPolicy: 'native-fetch-invocations' as const,
   datePolicy: 'call-start-date' as const,
   activityScope: 'all-platform-user-tasks' as const,
-});
+};
 
 /** Own aggregates only: no message text, source bodies, checkpoint data or credentials. */
 export class ModelUsageService {
   constructor(readonly db: Pick<Database, 'transaction'>) {}
-  async #heatmap(
-    tx: SqlExecutor,
-    userId: string | null,
-    selected: string | null,
-  ) {
+  async #heatmap(tx: SqlExecutor, userId: string | null) {
     return (
       await tx.query<{ date: string; tokens: string | null }>(
         `WITH days AS(SELECT generate_series((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date-364,
         (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date,interval '1 day')::date calendar_date)
       SELECT to_char(d.calendar_date,'YYYY-MM-DD') date,sum(${effectiveTotal}) FILTER(WHERE ${eligible})::text tokens
-      FROM days d LEFT JOIN app.model_call_ledger l ON (l.started_at AT TIME ZONE 'Asia/Shanghai')::date=d.calendar_date
-        AND ($1::uuid IS NULL OR l.initiator_user_id=$1) AND ($2::text IS NULL OR l.execution_origin=$2)
+      FROM days d LEFT JOIN app.platform_user_model_calls l ON (l.started_at AT TIME ZONE 'Asia/Shanghai')::date=d.calendar_date
+        AND l.started_at>=${annualStart} AND l.started_at<${annualEnd}
+        AND ($1::uuid IS NULL OR l.initiator_user_id=$1)
       GROUP BY d.calendar_date ORDER BY d.calendar_date`,
-        [userId, selected],
+        [userId],
       )
     ).rows;
   }
-  async #models(
-    tx: SqlExecutor,
-    userId: string | null,
-    selected: string | null,
-  ) {
+  async #models(tx: SqlExecutor, userId: string | null) {
     return (
       await tx.query<
         Aggregate & {
@@ -114,7 +86,7 @@ export class ModelUsageService {
             THEN NULLIF(btrim(m.model_snapshot->>'modelDisplayName'),'') END,'历史模型') model_display_name,
         COALESCE(NULLIF(btrim(s.name),''),NULLIF(btrim(revision.snapshot->'modelService'->>'name'),''),
           NULLIF(btrim(revision.snapshot->>'name'),''),'历史模型服务') model_service_name
-        FROM app.model_call_ledger l
+        FROM app.platform_user_model_calls l
         LEFT JOIN app.model_legacy_bindings binding ON binding.model_service_id=l.model_service_id AND binding.legacy_revision=l.model_config_revision
         LEFT JOIN app.ai_tasks t ON t.id=l.task_id AND t.owner_id=l.initiator_user_id
         LEFT JOIN app.ai_messages m ON m.id=t.assistant_message_id
@@ -132,45 +104,23 @@ export class ModelUsageService {
           CASE WHEN jsonb_typeof(revision.snapshot->'modelService'->'models')='array'
             THEN revision.snapshot->'modelService'->'models' ELSE '[]'::jsonb END) item
           WHERE item->>'id'=resolved.entry_id::text LIMIT 1) historical ON true
-        WHERE l.started_at>=${annualStart} AND ($1::uuid IS NULL OR l.initiator_user_id=$1)
-          AND ($2::text IS NULL OR l.execution_origin=$2)
+        WHERE l.started_at>=${annualStart} AND l.started_at<${annualEnd}
+          AND ($1::uuid IS NULL OR l.initiator_user_id=$1)
       ) SELECT l.model_key,(array_agg(l.model_display_name ORDER BY l.started_at DESC,l.id DESC))[1] model_display_name,
         (array_agg(l.model_service_name ORDER BY l.started_at DESC,l.id DESC))[1] model_service_name,
         l.source,count(l.id)::text ledger_rows,${aggregate}
       FROM labeled l GROUP BY l.model_key,l.source ORDER BY model_display_name,model_service_name,l.model_key,l.source`,
-        [userId, selected],
-      )
-    ).rows;
-  }
-  async #origins(
-    tx: SqlExecutor,
-    userId: string | null,
-  ): Promise<ReturnType<typeof originDto>[]> {
-    const rows = (
-      await tx.query<OriginRow>(
-        `WITH origins AS(SELECT unnest(ARRAY['liveProvider','fixture','legacyUnknown']) execution_origin)
-      SELECT o.execution_origin,count(l.id)::text ledger_rows,COALESCE(sum(l.request_count),0)::text confirmed_requests,
-      count(l.id) FILTER(WHERE l.request_count IS NULL)::text unknown_request_intents,count(l.id) FILTER(WHERE l.request_count=0)::text not_dispatched_calls,
-      sum(${effectiveTotal}) FILTER(WHERE ${eligible})::text recorded_tokens
-      FROM origins o LEFT JOIN app.model_call_ledger l ON l.execution_origin=o.execution_origin AND l.started_at>=${annualStart} AND ($1::uuid IS NULL OR l.initiator_user_id=$1)
-      GROUP BY o.execution_origin ORDER BY o.execution_origin`,
         [userId],
       )
     ).rows;
-    return rows.map(originDto);
   }
-  async personal(
-    actor: ActorContext,
-    rawScope: UsageOriginScope = 'liveProvider',
-  ) {
-    const scope = scopeSchema.parse(rawScope);
-    const selected = scope === 'all' ? null : scope;
+  async personal(actor: ActorContext) {
     return this.db.transaction(async (tx) => {
       await personalActor(tx, actor);
       const totals = (
         await tx.query<Aggregate>(
-          `SELECT ${aggregate} FROM app.model_call_ledger l WHERE l.initiator_user_id=$1 AND l.started_at>=${annualStart} AND ($2::text IS NULL OR l.execution_origin=$2)`,
-          [actor.userId, selected],
+          `SELECT ${aggregate} FROM app.platform_user_model_calls l WHERE l.initiator_user_id=$1 AND l.started_at>=${annualStart} AND l.started_at<${annualEnd}`,
+          [actor.userId],
         )
       ).rows[0];
       const hasAuxiliary = (
@@ -247,13 +197,12 @@ export class ModelUsageService {
           [actor.userId],
         )
       ).rows[0]!;
-      const heatmap = await this.#heatmap(tx, actor.userId, selected);
-      const models = await this.#models(tx, actor.userId, selected);
+      const heatmap = await this.#heatmap(tx, actor.userId);
+      const models = await this.#models(tx, actor.userId);
       return {
-        ...base(scope),
+        ...base,
         longestTaskScope: 'ended-platform-ai-and-auxiliary-tasks' as const,
         longestTaskPolicy: 'worker-start-to-matching-terminal-event' as const,
-        originBreakdown: await this.#origins(tx, actor.userId),
         summary: totals
           ? {
               input_tokens: totals.input_tokens,
@@ -291,36 +240,28 @@ export class ModelUsageService {
       };
     });
   }
-  async platform(
-    actor: ActorContext,
-    rawScope: UsageOriginScope = 'liveProvider',
-  ) {
-    const scope = scopeSchema.parse(rawScope);
-    const selected = scope === 'all' ? null : scope;
+  async platform(actor: ActorContext) {
     return this.db.transaction(async (tx) => {
       await requirePlatformAdmin(tx, actor);
       const totals = (
         await tx.query<Aggregate>(
-          `SELECT ${aggregate} FROM app.model_call_ledger l WHERE l.started_at>=${annualStart} AND ($1::text IS NULL OR l.execution_origin=$1)`,
-          [selected],
+          `SELECT ${aggregate} FROM app.platform_user_model_calls l WHERE l.started_at>=${annualStart} AND l.started_at<${annualEnd}`,
         )
       ).rows[0];
       const bySource = (
         await tx.query<Aggregate & { source: string }>(
-          `SELECT l.source,${aggregate} FROM app.model_call_ledger l WHERE l.started_at>=${annualStart} AND ($1::text IS NULL OR l.execution_origin=$1) GROUP BY l.source ORDER BY l.source`,
-          [selected],
+          `SELECT l.source,${aggregate} FROM app.platform_user_model_calls l WHERE l.started_at>=${annualStart} AND l.started_at<${annualEnd} GROUP BY l.source ORDER BY l.source`,
         )
       ).rows;
       const byUser = (
         await tx.query<
           Aggregate & { user_id: string; account: string; display_name: string }
         >(
-          `SELECT u.id user_id,u.display_account account,u.display_name,${aggregate} FROM app.model_call_ledger l JOIN app.users u ON u.id=l.initiator_user_id WHERE l.started_at>=${annualStart} AND ($1::text IS NULL OR l.execution_origin=$1) GROUP BY u.id ORDER BY u.account`,
-          [selected],
+          `SELECT u.id user_id,u.display_account account,u.display_name,${aggregate} FROM app.platform_user_model_calls l JOIN app.users u ON u.id=l.initiator_user_id WHERE l.started_at>=${annualStart} AND l.started_at<${annualEnd} GROUP BY u.id ORDER BY u.account`,
         )
       ).rows;
-      const byModelRows = await this.#models(tx, null, selected);
-      const heatmap = await this.#heatmap(tx, null, selected);
+      const byModelRows = await this.#models(tx, null);
+      const heatmap = await this.#heatmap(tx, null);
       const counters = (row: Aggregate) => ({
         tokens: row.tokens,
         calls: row.confirmed_requests,
@@ -331,8 +272,7 @@ export class ModelUsageService {
         not_dispatched_calls: row.not_dispatched_calls,
       });
       return {
-        ...base(scope),
-        originBreakdown: await this.#origins(tx, null),
+        ...base,
         heatmap,
         totals: totals ? counters(totals) : null,
         bySource: bySource.map((row) => ({

@@ -17,8 +17,8 @@ const receiptSchema = z.object({
 export type ReportReviewOperation =
   | 'problems.confirm'
   | 'problems.dismiss'
-  | 'problems.preview-confirm'
-  | 'problems.confirm-batch'
+  | 'problems.preview-report-batch'
+  | 'problems.confirm-report-batch'
   | 'problems.review-retest'
   | 'problems.report-extra'
   | 'results.assess'

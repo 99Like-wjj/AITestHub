@@ -152,24 +152,14 @@ export class ConversationsController {
           req.body,
         ),
       );
-    if (path === 'usage' && req.method === 'GET')
-      return res.json(
-        await this.tasks.usage(
-          actor,
-          z
-            .enum(['liveProvider', 'fixture', 'legacyUnknown', 'all'])
-            .parse(req.query.origin ?? 'liveProvider'),
-        ),
-      );
-    if (path === 'admin/usage' && req.method === 'GET')
-      return res.json(
-        await this.tasks.platformUsage(
-          actor,
-          z
-            .enum(['liveProvider', 'fixture', 'legacyUnknown', 'all'])
-            .parse(req.query.origin ?? 'liveProvider'),
-        ),
-      );
+    if (path === 'usage' && req.method === 'GET') {
+      z.strictObject({}).parse(req.query);
+      return res.json(await this.tasks.usage(actor));
+    }
+    if (path === 'admin/usage' && req.method === 'GET') {
+      z.strictObject({}).parse(req.query);
+      return res.json(await this.tasks.platformUsage(actor));
+    }
     const receipt =
       /^conversations\/([^/]+)\/send-receipts\/([^/]+)(\/close)?$/.exec(path);
     if (receipt?.[1] && receipt[2] && !receipt[3] && req.method === 'GET')

@@ -33,6 +33,7 @@ import {
   addRequirementVersionResourceInputSchema,
   createRequirementResourceInputSchema as createRequirementInputSchema,
   requirementCandidatesSchema,
+  requirementPageSchema,
   requirementVersionCreatedSchema,
 } from '../../../packages/contracts/src/requirements';
 import type {
@@ -96,7 +97,6 @@ export function RequirementComposer({
     | {
         requirement: Requirement;
         currentVersion: RequirementDetail['currentVersion'];
-        mode: 'replace' | 'successor';
       }
     | undefined;
   open: boolean;
@@ -107,6 +107,7 @@ export function RequirementComposer({
     title: string;
     businessNumber: string;
     summary: string;
+    predecessorRequirementId?: string;
   }>();
   const [materialRecord, setMaterialRecord] = useState<{
     key: object | null;
@@ -115,7 +116,13 @@ export function RequirementComposer({
   const [readyScope, setReadyScope] = useState<object | null>(null);
   const requirement = target?.requirement;
   const currentVersion = target?.currentVersion;
-  const replacing = target?.mode === 'replace';
+  const replacing = target !== undefined;
+  const [predecessorSearch, setPredecessorSearch] = useState('');
+  const [predecessorChoices, setPredecessorChoices] = useState<
+    { value: string; label: string }[]
+  >([]);
+  const [predecessorLoading, setPredecessorLoading] = useState(false);
+  const [predecessorError, setPredecessorError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [lookupPending, setLookupPending] = useState(false);
   const [adoptingVersion, setAdoptingVersion] = useState<string>();
@@ -144,15 +151,7 @@ export function RequirementComposer({
       busy: false,
       abort: new AbortController(),
     }),
-    [
-      projectId,
-      identity,
-      actor,
-      open,
-      requirement?.id,
-      currentVersion?.id,
-      target?.mode,
-    ],
+    [projectId, identity, actor, open, requirement?.id, currentVersion?.id],
   );
   const activeScope = useRef(scope);
   activeScope.current = scope;
@@ -182,6 +181,69 @@ export function RequirementComposer({
       scope.abort.abort();
     };
   }, [scope]);
+  useEffect(() => {
+    setPredecessorSearch('');
+    setPredecessorChoices([]);
+    setPredecessorError(undefined);
+  }, [scope]);
+  useEffect(() => {
+    if (!scope.open || replacing) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      pageSize: '50',
+      search: predecessorSearch.trim(),
+    });
+    setPredecessorLoading(true);
+    setPredecessorError(undefined);
+    const timer = window.setTimeout(() => {
+      void Promise.all(
+        [false, true].map((archived) => {
+          query.set('archived', String(archived));
+          return api(
+            '/projects/' + scope.projectId + '/requirements/page?' + query,
+            { signal: controller.signal },
+            requirementPageSchema,
+          );
+        }),
+      )
+        .then((pages) => {
+          if (controller.signal.aborted) return;
+          const options = pages.flatMap((page) =>
+            page.requirements.map((item) => ({
+              value: item.id,
+              label: [
+                item.businessNumber,
+                item.title,
+                item.lifecycle === 'archived' ? '已归档' : undefined,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            })),
+          );
+          const selected = form.getFieldValue('predecessorRequirementId');
+          setPredecessorChoices((previous) => [
+            ...options,
+            ...previous.filter(
+              (choice) =>
+                choice.value === selected &&
+                !options.some((option) => option.value === selected),
+            ),
+          ]);
+        })
+        .catch((failure: unknown) => {
+          if (!controller.signal.aborted)
+            setPredecessorError(describeError(failure));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setPredecessorLoading(false);
+        });
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [scope, replacing, predecessorSearch, form]);
+
   const capabilities = useProjectFileCapabilities(projectId, open),
     limits = capabilities.data?.limits;
   const countLimit = limits?.maxFilesPerBatch;
@@ -523,6 +585,7 @@ export function RequirementComposer({
     title: string;
     businessNumber: string;
     summary: string;
+    predecessorRequirementId?: string;
   }) {
     if (!current() || scope.busy) return;
     if (!limits) {
@@ -578,8 +641,8 @@ export function RequirementComposer({
               businessNumber: values.businessNumber?.trim() || null,
               summary: values.summary ?? '',
               materials: materialInputs,
-              ...(target?.mode === 'successor' && {
-                predecessorRequirementId: target.requirement.id,
+              ...(values.predecessorRequirementId && {
+                predecessorRequirementId: values.predecessorRequirementId,
               }),
             });
       const path = `/projects/${projectId}/requirements${replacing && target ? `/${target.requirement.id}/current-materials` : ''}`;
@@ -613,9 +676,7 @@ export function RequirementComposer({
   return (
     <>
       <Modal
-        title={
-          replacing ? '更新需求资料' : target ? '新建后续需求' : '新建需求'
-        }
+        title={replacing ? '更新需求资料' : '新增需求'}
         open={open}
         zIndex={uiLayers.dialog}
         width={1080}
@@ -643,9 +704,7 @@ export function RequirementComposer({
                 ? '完整上传与保存中'
                 : replacing
                   ? '保存当前资料'
-                  : target
-                    ? '创建后续需求'
-                    : '创建需求'}
+                  : '创建需求'}
             </Button>
           </Space>
         }
@@ -717,6 +776,28 @@ export function RequirementComposer({
                   <Input maxLength={100} disabled={pending || replacing} />
                 </Form.Item>
               </div>
+              {!replacing && (
+                <Form.Item
+                  name="predecessorRequirementId"
+                  label="前序需求（可选）"
+                  {...(predecessorError
+                    ? { validateStatus: 'error', help: predecessorError }
+                    : {})}
+                >
+                  <Select
+                    allowClear
+                    showSearch
+                    filterOption={false}
+                    onSearch={(value) =>
+                      setPredecessorSearch(value.slice(0, 200))
+                    }
+                    loading={predecessorLoading}
+                    disabled={draftPending}
+                    options={predecessorChoices}
+                    placeholder="按编号或名称查找前序需求"
+                  />
+                </Form.Item>
+              )}
               {!requirement && (
                 <Space className="section-alert" wrap>
                   <Button

@@ -49,7 +49,7 @@ import {
   type WorkspaceAccessMode,
 } from '../../../contracts/src/workspace-access.js';
 import { taskSourceProjectIds } from './source-projects.js';
-import { ModelUsageService, type UsageOriginScope } from './usage.js';
+import { ModelUsageService } from './usage.js';
 import {
   AiTaskAdmission,
   type AiTaskAdmissionPort,
@@ -406,14 +406,11 @@ export class AiTasksService {
       },
     );
   }
-  async usage(actor: ActorContext, scope: UsageOriginScope = 'liveProvider') {
-    return new ModelUsageService(this.db).personal(actor, scope);
+  async usage(actor: ActorContext) {
+    return new ModelUsageService(this.db).personal(actor);
   }
-  async platformUsage(
-    actor: ActorContext,
-    scope: UsageOriginScope = 'liveProvider',
-  ) {
-    return new ModelUsageService(this.db).platform(actor, scope);
+  async platformUsage(actor: ActorContext) {
+    return new ModelUsageService(this.db).platform(actor);
   }
 }
 
@@ -1104,8 +1101,8 @@ export class AiTaskWorker {
               ownerId: actor.userId,
             });
             await tx.query(
-              `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,task_id,model_service_id,model_config_revision,model_id,effort,status,execution_origin,model_entry_id,model_protocol)
-            VALUES($1,$2,'chat',$3,$4,$5,$6,$7,'dispatchIntent',$8,$9,$10)`,
+              `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,task_id,model_service_id,model_config_revision,model_id,effort,status,model_entry_id,model_protocol)
+            VALUES($1,$2,'chat',$3,$4,$5,$6,$7,'dispatchIntent',$8,$9)`,
               [
                 intentId,
                 actor.userId,
@@ -1114,13 +1111,17 @@ export class AiTaskWorker {
                 selection.configRevision,
                 selection.modelId,
                 selection.effort,
-                executionOrigin,
                 'runtimeVersion' in selection ? selection.modelEntryId : null,
                 'runtimeVersion' in selection
                   ? selection.protocol
                   : 'chatCompletions',
               ],
             );
+            if (executionOrigin === 'liveProvider')
+              await tx.query(
+                'INSERT INTO app.platform_user_model_usage(call_id) VALUES($1)',
+                [intentId],
+              );
             await recordDispatchFence(tx, {
               id: intentId,
               namespace: 'model',

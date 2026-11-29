@@ -27,6 +27,10 @@ import {
 } from '../../../packages/contracts/src/retests';
 import { assetListSchema } from '../../../packages/contracts/src/assets';
 import type { Asset } from '../../../packages/contracts/src/assets';
+import {
+  apiAutomationListSchema,
+  type ApiProjectAsset,
+} from '../../../packages/contracts/src/api-automation';
 import type { Issue } from '../../../packages/contracts/src/issues';
 import { testConfigurationListSchema } from '../../../packages/contracts/src/test-configuration';
 import type { TestConfigurationView } from '../../../packages/contracts/src/test-configuration';
@@ -511,7 +515,9 @@ export function RetestPreparationDialog({
   const [name, setName] = useState('');
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
   const [metadataError, setMetadataError] = useState<string>();
-  const [assets, setAssets] = useState<Record<string, Asset[]>>({});
+  const [assets, setAssets] = useState<
+    Record<string, (Asset | ApiProjectAsset)[]>
+  >({});
   const [prepared, setPrepared] = useState<Preparation | null>(null);
   const [version, setVersion] = useState(0);
   const command = useBusinessCommand(
@@ -563,9 +569,12 @@ export function RetestPreparationDialog({
   }, [target, project.id]);
   const keys = [
     ...new Set(
-      Object.values(choices)
-        .filter((row) => row.requirementVersionId)
-        .map((row) => `${row.kind}:${row.requirementVersionId}`),
+      (target?.issues ?? []).flatMap((issue) => {
+        const row = choices[issue.id];
+        return row?.requirementVersionId
+          ? [row.kind + ':' + issue.requirementId]
+          : [];
+      }),
     ),
   ]
     .sort()
@@ -575,15 +584,31 @@ export function RetestPreparationDialog({
     if (!keys) return;
     void Promise.allSettled(
       keys.split('|').map(async (key) => {
-        const [kind, versionId] = key.split(':');
-        return {
-          key,
-          response: await api(
-            `/projects/${project.id}/assets?kind=${kind}&requirementVersionId=${versionId}`,
-            { signal: controller.signal },
-            assetListSchema,
-          ),
-        };
+        const [kind, requirementId] = key.split(':');
+        const signal = controller.signal;
+        if (kind === 'API') {
+          const response = await api(
+            '/projects/' + project.id + '/api-automation',
+            { method: 'POST', body: { op: 'list' }, signal },
+            apiAutomationListSchema,
+          );
+          return {
+            key,
+            assets: [...response.scenarios, ...response.cases].filter(
+              (asset) =>
+                asset.requirementBasis?.requirementId === requirementId,
+            ),
+          };
+        }
+        const response = await api(
+          '/projects/' +
+            project.id +
+            '/assets?kind=UI&requirementId=' +
+            requirementId,
+          { signal },
+          assetListSchema,
+        );
+        return { key, assets: response.assets };
       }),
     ).then((results) => {
       if (controller.signal.aborted) return;
@@ -592,7 +617,7 @@ export function RetestPreparationDialog({
         ...Object.fromEntries(
           results.flatMap((result) =>
             result.status === 'fulfilled'
-              ? [[result.value.key, result.value.response.assets]]
+              ? [[result.value.key, result.value.assets]]
               : [],
           ),
         ),
@@ -692,7 +717,7 @@ export function RetestPreparationDialog({
             items={(target?.issues ?? []).map((issue) => {
               const row = choices[issue.id];
               const data = row?.requirementVersionId
-                ? (assets[`${row.kind}:${row.requirementVersionId}`] ?? [])
+                ? (assets[row.kind + ':' + issue.requirementId] ?? [])
                 : [];
               return {
                 key: issue.id,
@@ -794,7 +819,7 @@ export function RetestPreparationDialog({
                         .filter((asset) => asset.targetType === row.level)
                         .map((asset) => ({
                           value: asset.id,
-                          label: `${asset.title} · r${asset.revisionNo} · ${asset.reviewState}`,
+                          label: `${asset.title} · r${asset.revisionNo}`,
                         }))}
                       onChange={(ids: string[]) =>
                         update(

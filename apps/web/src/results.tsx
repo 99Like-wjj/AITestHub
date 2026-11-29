@@ -58,6 +58,7 @@ type Report = z.infer<typeof reportDetailSchema>['report'];
 const reportReasons: Record<string, string> = {
   'result-submission': '结果提交',
   'manual-export': '手动导出',
+  'authorized-export-snapshot': '手动导出',
   'manual-assessment': '人工结论登记',
   'manual-evidence-addition': '人工补充证据',
   'result-amendment': '采集说明修订',
@@ -499,23 +500,24 @@ export function ResultsPage({
       .catch(() => setReportNotice('链接未能复制，请从地址栏复制当前链接。'));
   }
   const reportControls = report ? (
-    <div className="report-workbench-controls">
+    <>
       <Select
-        aria-label="报告历史快照"
+        aria-label="报告视图"
+        optionLabelProp="shortLabel"
+        popupMatchSelectWidth={false}
         value={revisionId}
         onChange={(id: string) => {
           const query = new URLSearchParams(window.location.hash.split('?')[1]);
           if (id !== 'current') query.set('revisionId', id);
-          else {
-            query.delete('revisionId');
-            query.delete('resultRevisionId');
-          }
+          else query.delete('revisionId');
+          query.delete('resultRevisionId');
           window.location.hash = `reports?${query}`;
         }}
         options={[
-          { value: 'current', label: '当前汇总' },
+          { value: 'current', label: '当前汇总', shortLabel: '当前汇总' },
           ...report.history.map((row) => ({
             value: row.id,
+            shortLabel: '历史 r' + row.revisionNo + ' · 只读',
             label: `历史 r${row.revisionNo} · ${formatBeijingTime(row.createdAt, true)} · ${reportReasons[row.reason] ?? '已保存快照'}`,
           })),
         ]}
@@ -526,9 +528,9 @@ export function ResultsPage({
         disabled={revisionId !== 'current' && !historical}
         onClick={() => void exportReport()}
       >
-        {revisionId === 'current' ? '导出 HTML 快照' : '下载此历史修订'}
+        下载 HTML 快照
       </Button>
-    </div>
+    </>
   ) : null;
   return (
     <>

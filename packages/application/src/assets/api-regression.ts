@@ -25,6 +25,7 @@ import { DomainError, stale } from '../errors.js';
 import { audit } from '../events.js';
 import { canonicalJson, OperationService } from '../operations/service.js';
 import { recordBusinessActivity } from '../requirements/service.js';
+import { lockUsableRequirementVersion } from '../requirements/material-lock.js';
 import {
   getApiProjectAsset,
   getApiProjectCase,
@@ -88,12 +89,20 @@ export async function latestApiRegressionInTransaction(
   tx: SqlExecutor,
   projectId: string,
   caseId: string,
+  approvalSnapshotId?: string,
 ) {
-  await getApiProjectCase(tx, projectId, caseId);
+  const asset = await getApiProjectCase(tx, projectId, caseId);
+  if (asset.requirementVersionId)
+    await lockUsableRequirementVersion(
+      tx,
+      projectId,
+      asset.requirementVersionId,
+      false,
+    );
   const row = (
     await tx.query<RegressionRow>(
-      `${regressionSelect} AND s.case_id=$2 ORDER BY s.approval_sequence DESC LIMIT 1`,
-      [projectId, caseId],
+      `${regressionSelect} AND s.case_id=$2 AND ($3::uuid IS NULL OR s.id=$3) ORDER BY s.approval_sequence DESC LIMIT 1`,
+      [projectId, caseId, approvalSnapshotId ?? null],
     )
   ).rows[0];
   if (!row)

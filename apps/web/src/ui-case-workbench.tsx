@@ -15,6 +15,7 @@ import {
   Modal,
   Skeleton,
   Space,
+  Table,
   Tag,
   Typography,
 } from 'antd';
@@ -209,6 +210,9 @@ export function UiCaseWorkbench({
     draft: CaseSuggestionDraft;
     preview: z.infer<typeof precisePreviewSchema>;
   }>();
+  const [remainingPrompt, setRemainingPrompt] =
+    useState<z.infer<typeof precisePreviewSchema>>();
+  const reopenFocus = useRef<string | undefined>(undefined);
   const [approving, setApproving] = useState(false);
   const approvalInFlight = useRef(false);
   const approvalKey =
@@ -321,14 +325,8 @@ export function UiCaseWorkbench({
       ? (cases.find((asset) => asset.id === requestedCase) ??
         linkedRemoved?.asset)
       : cases[0];
-  const planVersionId =
-    active?.requirementVersionId ??
-    activeScene?.requirementVersionId ??
-    scope.requirementVersionId;
-  const planCases = useMemo(
-    () => cases.filter((asset) => asset.requirementVersionId === planVersionId),
-    [cases, planVersionId],
-  );
+  const planVersionId = scope.requirementVersionId;
+  const planCases = cases;
   const activeId = active?.id;
   const activeRevision = active?.revisionId;
   const activeRowVersion = active?.rowVersion;
@@ -608,16 +606,47 @@ export function UiCaseWorkbench({
     await onChanged();
   }
 
+  async function previewRemaining() {
+    if (!writable || busy || recovery || approvalInFlight.current) return;
+    approvalInFlight.current = true;
+    setApproving(true);
+    setApprovalError(undefined);
+    try {
+      const preview = await api(
+        '/projects/' + scope.projectId + '/assets/remaining-approval-preview',
+        {
+          method: 'POST',
+          body: {
+            commandId: crypto.randomUUID(),
+            requirementId: scope.requirementId,
+            requirementVersionId: scope.requirementVersionId,
+            excludeUnsavedCaseIds: cases
+              .filter((asset) => drafts[draftKey(asset)])
+              .map((asset) => asset.id),
+          },
+        },
+        precisePreviewSchema,
+      );
+      setRemainingPrompt(preview);
+    } catch (failure: unknown) {
+      setApprovalError(describeError(failure));
+    } finally {
+      approvalInFlight.current = false;
+      setApproving(false);
+    }
+  }
+
   async function approveCases(
     targets: Asset[],
     confirmed?: NonNullable<typeof approvalPrompt>,
+    remaining?: z.infer<typeof precisePreviewSchema>,
   ) {
     if (
       approvalInFlight.current ||
       !writable ||
       busy ||
       recovery ||
-      !targets.length
+      (!targets.length && !remaining?.items.some((row) => row.eligible))
     )
       return;
     approvalInFlight.current = true;
@@ -630,13 +659,16 @@ export function UiCaseWorkbench({
         setRecovery(pending);
         return;
       }
-      const objectIds = targets.map((asset) => asset.id);
+      const objectIds = remaining
+        ? remaining.items.map((item) => item.id)
+        : targets.map((asset) => asset.id);
       const basis = targets.map((asset) => ({
         id: asset.id,
         revisionId: asset.revisionId,
         rowVersion: asset.rowVersion,
       }));
       const preview =
+        remaining ??
         confirmed?.preview ??
         (await api(
           `/projects/${scope.projectId}/assets/approval-previews`,
@@ -658,6 +690,7 @@ export function UiCaseWorkbench({
         return;
       }
       setApprovalPrompt(undefined);
+      setRemainingPrompt(undefined);
       const record = {
         commandId: crypto.randomUUID(),
         scopeDigest: preview.scopeDigest,
@@ -769,23 +802,35 @@ export function UiCaseWorkbench({
               {readonly && ' · 只读'}
             </p>
           </div>
-          <Button
-            type="primary"
-            icon={<CalendarOutlined />}
-            aria-label="预览执行范围"
-            disabled={
-              !tester ||
-              readonly ||
-              earlier ||
-              busy ||
-              approving ||
-              !cases.length
-            }
-            onClick={() => setScopePlan(true)}
-          >
-            预览执行范围
-            {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
-          </Button>
+          <Space wrap>
+            {tester && !readonly && (
+              <Button
+                disabled={
+                  !eligibleForReview.length || busy || approving || !!recovery
+                }
+                onClick={() => void previewRemaining()}
+              >
+                评审通过剩余用例（{eligibleForReview.length}）
+              </Button>
+            )}
+            <Button
+              type="primary"
+              icon={<CalendarOutlined />}
+              aria-label="预览执行范围"
+              disabled={
+                !tester ||
+                readonly ||
+                earlier ||
+                busy ||
+                approving ||
+                !cases.length
+              }
+              onClick={() => setScopePlan(true)}
+            >
+              预览执行范围
+              {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
+            </Button>
+          </Space>
         </header>
         {writable && !loading && available && (
           <div className="ui-case-batch-actions" aria-label="批量审批">
@@ -1222,6 +1267,16 @@ export function UiCaseWorkbench({
                                     )}
                                   </>
                                 )}
+                                {displayedReview?.reopens
+                                  .filter(
+                                    (entry) => entry.revisionId === revisionId,
+                                  )
+                                  .map((entry) => (
+                                    <Typography.Text key={entry.id}>
+                                      {entry.actorName} 继续评审 ·{' '}
+                                      {formatBeijingTime(entry.createdAt, true)}
+                                    </Typography.Text>
+                                  ))}
                                 {origin && (
                                   <article>
                                     <strong>补充来源</strong>
@@ -1326,6 +1381,14 @@ export function UiCaseWorkbench({
                         }
                         onBusy={setBusy}
                         onApprove={() => void approveCases([currentAsset])}
+                        onReopened={async () => {
+                          reopenFocus.current = currentAsset.id;
+                          await onChanged();
+                        }}
+                        focusOnOpen={reopenFocus.current === currentAsset.id}
+                        onSuggestionFocus={() => {
+                          reopenFocus.current = undefined;
+                        }}
                         onChanged={onChanged}
                       />
                     ) : active && !readError ? (
@@ -1338,6 +1401,54 @@ export function UiCaseWorkbench({
           )
         )}
       </div>
+      {remainingPrompt && (
+        <Modal
+          open
+          width={680}
+          title="评审通过剩余用例"
+          cancelText="取消"
+          okText="确认审批"
+          confirmLoading={approving}
+          okButtonProps={{
+            disabled: !remainingPrompt.items.some((item) => item.eligible),
+          }}
+          onCancel={() => setRemainingPrompt(undefined)}
+          onOk={() => void approveCases([], undefined, remainingPrompt)}
+        >
+          <p className="caption">
+            {scope.title} · 资料 v{scope.versionNo} · 可审批{' '}
+            {remainingPrompt.items.filter((item) => item.eligible).length} 条
+          </p>
+          <Table
+            size="small"
+            rowKey="id"
+            pagination={{ pageSize: 8, showSizeChanger: false }}
+            dataSource={remainingPrompt.items}
+            columns={[
+              {
+                title: '用例',
+                dataIndex: 'title',
+                render: (title: string, row) => (
+                  <div>
+                    {title}
+                    <div className="caption">
+                      {cases.find((asset) => asset.id === row.id)?.revisionNo
+                        ? 'r' +
+                          cases.find((asset) => asset.id === row.id)?.revisionNo
+                        : row.revisionId}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                title: '审批确认',
+                render: (_, row) =>
+                  row.eligible ? '将审批通过' : row.reasons.join(' '),
+              },
+            ]}
+          />
+        </Modal>
+      )}
       {approvalPrompt && (
         <Modal
           open
@@ -1391,6 +1502,7 @@ export function UiCaseWorkbench({
           <Skeleton active />
         ) : (
           <>
+            <p className="caption">本轮需求资料 · v{scope.versionNo}</p>
             {eligible.length ? (
               <Checkbox.Group
                 className="ui-case-plan-list"
@@ -1401,6 +1513,15 @@ export function UiCaseWorkbench({
                 {eligible.map(({ asset }) => (
                   <Checkbox key={asset.id} value={asset.id}>
                     {asset.title} · r{asset.revisionNo}
+                    {asset.requirementBasis &&
+                      asset.requirementBasis.basisVersionId !==
+                        planVersionId && (
+                        <small className="caption">
+                          {' '}
+                          · 编写依据 v{asset.requirementBasis.basisVersionNo} ·
+                          本轮 v{scope.versionNo}
+                        </small>
+                      )}
                   </Checkbox>
                 ))}
               </Checkbox.Group>

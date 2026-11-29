@@ -58,6 +58,7 @@ export async function createIssueInTransaction(
     assigneeId: string | null;
     source: 'manualTester' | 'manualProduct' | 'confirmedProblem';
     resultIds: string[];
+    responsibilityModule?: Issue['responsibilityModule'];
   },
 ): Promise<Issue> {
   await requireRequirement(
@@ -77,8 +78,8 @@ export async function createIssueInTransaction(
   if (!sequence) throw new Error('Issue sequence unavailable');
   const id = randomUUID();
   await tx.query(
-    `INSERT INTO app.issues(id,project_id,number,requirement_id,requirement_version_id,title,description,severity,assignee_id,source,submitted_by)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    `INSERT INTO app.issues(id,project_id,number,requirement_id,requirement_version_id,title,description,severity,assignee_id,source,submitted_by,module_id,module_title)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [
       id,
       projectId,
@@ -91,6 +92,8 @@ export async function createIssueInTransaction(
       input.assigneeId,
       input.source,
       actor.userId,
+      input.responsibilityModule?.id ?? null,
+      input.responsibilityModule?.title ?? null,
     ],
   );
   await linkResults(tx, projectId, id, input.resultIds);
@@ -239,6 +242,11 @@ export class IssueService {
             assigneeId: input.assigneeId,
             requirementId,
             requirementVersionId,
+            responsibilityModule:
+              'directory' in item &&
+              item.directory?.requirementId === requirementId
+                ? item.directory.module
+                : undefined,
             source: 'manualTester',
             resultIds: [],
           });

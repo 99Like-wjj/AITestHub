@@ -59,6 +59,10 @@ import {
   saveCoverageCheckpointInputSchema,
 } from '../../../contracts/src/coverage-checkpoints.js';
 import { ReviewService } from '../assets/reviews.js';
+import {
+  remainingCaseApprovalInputSchema,
+  reopenCaseReviewInputSchema,
+} from '../../../contracts/src/ui-reviews.js';
 import { PlanService } from '../plans/service.js';
 import { UiExecutionService } from '../ui-executions/service.js';
 import { ResultService } from '../results/service.js';
@@ -422,6 +426,44 @@ export function createBusinessRegistry(
     shape('preview-approve', approvalPreviewInputSchema),
     'read',
     (a, i) => reviews.preview(a, i.projectId, i.input),
+  );
+  add(
+    'ath_reviews',
+    reviewDescription,
+    'preview-approve-remaining',
+    shape(
+      'preview-approve-remaining',
+      remainingCaseApprovalInputSchema.omit({ excludeUnsavedCaseIds: true }),
+    ),
+    'read',
+    (a, i) => reviews.previewRemaining(a, i.projectId, i.input),
+  );
+  add(
+    'ath_reviews',
+    reviewDescription,
+    'reopen-case',
+    z.strictObject({
+      op: z.literal('reopen-case'),
+      ...target,
+      input: reopenCaseReviewInputSchema,
+    }),
+    'write',
+    (a, i) => reviews.reopenCase(a, i.projectId, i.id, i.input),
+    async (a, i) => {
+      await db.transaction((tx) =>
+        requireProject(tx, a, i.projectId, 'reviews.approve'),
+      );
+      return {
+        reason: 'human-decision',
+        summary: '恢复当前已通过用例的评审，保留原批准快照。',
+        scope: {
+          caseId: i.id,
+          revisionId: i.input.revisionId,
+          approvalSnapshotId: i.input.approvalSnapshotId,
+        },
+        links: [link(i.projectId, 'assets', i.id)],
+      };
+    },
   );
   add(
     'ath_reviews',
@@ -976,17 +1018,24 @@ export function createBusinessRegistry(
     'ath_reports',
     reportDescription,
     'export-reference',
-    z.strictObject({ op: z.literal('export-reference'), ...target }),
+    z.strictObject({
+      op: z.literal('export-reference'),
+      ...target,
+      revisionId: idSchema.optional(),
+    }),
     'read',
     async (a, i) => {
-      const captured = await reports.captureExport(a, i.projectId, i.id);
+      const revisionId = i.revisionId
+        ? (await reports.revision(a, i.projectId, i.id, i.revisionId))
+            .revisionId
+        : (await reports.captureExport(a, i.projectId, i.id)).revisionId;
       return {
         reportId: i.id,
-        revisionId: captured.revisionId,
+        revisionId: revisionId,
         downloadPath:
           a.entrypoint === 'official-mcp'
-            ? `/api/v1/mcp/report-exports/${i.projectId}/${i.id}/${captured.revisionId}`
-            : `/api/v1/projects/${i.projectId}/reports/${i.id}/export?revisionId=${captured.revisionId}`,
+            ? `/api/v1/mcp/report-exports/${i.projectId}/${i.id}/${revisionId}`
+            : `/api/v1/projects/${i.projectId}/reports/${i.id}/export?revisionId=${revisionId}`,
         requiresCurrentAuthorization: true,
         binaryThroughMcp: false,
       };

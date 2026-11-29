@@ -38,7 +38,7 @@ async function main() {
   await controls.initialize();
   await assertModelProtocolCheckpoint(database, controls);
   await database.query(
-    'SELECT execution_origin,request_count,dispatch_certainty,logical_call_id,attempt_no FROM app.model_call_ledger LIMIT 0',
+    'SELECT request_count,dispatch_certainty,logical_call_id,attempt_no FROM app.platform_user_model_calls LIMIT 0',
   );
   await database.query('SELECT id FROM app.ai_model_attempts LIMIT 0');
   const storage = await createStorageFromEnvironment();

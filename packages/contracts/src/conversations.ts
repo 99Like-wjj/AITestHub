@@ -40,12 +40,6 @@ export const executionOriginSchema = z.enum([
   'liveProvider',
   'legacyUnknown',
 ]);
-export const usageOriginScopeSchema = z.enum([
-  'fixture',
-  'liveProvider',
-  'legacyUnknown',
-  'all',
-]);
 export const composerReferenceMarkerPattern =
   /@\[(?<referenceLabel>[^\]\r\n]{1,2400})\]\(ath-ref:(?<referenceKey>[a-zA-Z]+:[a-f0-9-]{36})\)/gu;
 export const conversationReferenceInputSchema = z.discriminatedUnion('kind', [
@@ -593,21 +587,11 @@ const usageCounters = {
 const usageBase = {
   timezone: z.literal('Asia/Shanghai'),
   range: z.literal('365days-including-today'),
-  executionOriginScope: usageOriginScopeSchema,
   totalPolicy: z.literal('reported-total-first-else-input-output'),
   requestPolicy: z.literal('native-fetch-invocations'),
   datePolicy: z.literal('call-start-date'),
   activityScope: z.literal('all-platform-user-tasks'),
-  originBreakdown: z.array(
-    z.strictObject({
-      executionOrigin: executionOriginSchema,
-      ledgerRows: decimalCountSchema,
-      confirmedRequests: decimalCountSchema,
-      unknownRequestIntents: decimalCountSchema,
-      notDispatchedCalls: decimalCountSchema,
-      recordedTokens: decimalCountSchema.nullable(),
-    }),
-  ),
+
 };
 export const personalUsageSchema = z.strictObject({
   ...usageBase,

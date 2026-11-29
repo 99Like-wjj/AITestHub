@@ -110,7 +110,9 @@ export async function currentModelConnections(tx: SqlExecutor) {
      FROM app.model_call_ledger l JOIN app.model_services s
        ON s.id=l.model_service_id AND s.config_revision=l.model_config_revision
      JOIN app.model_entries e ON e.model_service_id=l.model_service_id AND e.id=l.model_entry_id
-     WHERE l.execution_origin='liveProvider' AND l.model_entry_id IS NOT NULL
+     WHERE l.model_entry_id IS NOT NULL
+       AND (EXISTS(SELECT 1 FROM app.platform_user_model_usage u WHERE u.call_id=l.id)
+         OR EXISTS(SELECT 1 FROM app.live_model_connection_probes p WHERE p.call_id=l.id))
        AND l.model_id=e.model_id AND l.model_protocol=s.protocol
        AND ((l.status='completed' AND l.request_count=1) OR
          (l.status<>'completed' AND (l.request_count IS DISTINCT FROM 0 OR
@@ -282,8 +284,8 @@ export class ModelConnectionsService {
           target.context_limit === null ? null : Number(target.context_limit),
       });
       await tx.query(
-        `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,model_service_id,model_config_revision,model_id,model_entry_id,model_protocol,effort,status,execution_origin,request_count,dispatch_certainty,logical_call_id,attempt_no)
-         VALUES($1,$2,'background',$3,$4,$5,$6,$7,$8,'dispatchIntent',$9,0,'notDispatched',$1,0)`,
+        `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,model_service_id,model_config_revision,model_id,model_entry_id,model_protocol,effort,status,request_count,dispatch_certainty,logical_call_id,attempt_no)
+         VALUES($1,$2,'background',$3,$4,$5,$6,$7,$8,'dispatchIntent',0,'notDispatched',$1,0)`,
         [
           input.commandId,
           actor.userId,
@@ -293,9 +295,13 @@ export class ModelConnectionsService {
           input.modelEntryId,
           target.protocol,
           target.default_effort,
-          port.executionOrigin,
         ],
       );
+      if (port.executionOrigin === 'liveProvider')
+        await tx.query(
+          'INSERT INTO app.live_model_connection_probes(call_id) VALUES($1)',
+          [input.commandId],
+        );
       return { target, maxTokens };
     });
     if ('prior' in prepared) return this.receipt(prepared.prior);

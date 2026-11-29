@@ -35,9 +35,10 @@ async function requirement(
       requirement_id: string;
       title: string;
       version_no: number;
+      asset_anchor_id: string;
       archived_at: Date | null;
     }>(
-      `SELECT v.requirement_id,r.title,v.version_no,r.archived_at
+      `SELECT v.requirement_id,r.title,v.version_no,r.archived_at,COALESCE(r.material_lock_version_id,v.id) asset_anchor_id
        FROM app.requirement_versions v JOIN app.requirements r ON r.id=v.requirement_id
        WHERE v.project_id=$1 AND v.id=$2`,
       [projectId, versionId],
@@ -86,11 +87,15 @@ export async function freezeDirectory(
   versionId: string | null,
   kind: 'UI' | 'API',
   scenarioId: string | null,
+  directoryVersionId?: string,
 ): Promise<z.infer<typeof frozenDirectorySchema> | undefined> {
   if (!versionId) return undefined;
   const [owner, directory] = await Promise.all([
     requirement(tx, projectId, versionId),
-    readDirectory(tx, projectId, { requirementVersionId: versionId, kind }),
+    readDirectory(tx, projectId, {
+      requirementVersionId: directoryVersionId ?? versionId,
+      kind,
+    }),
   ]);
   const module = moduleFor(directory, scenarioId);
   return {
@@ -181,10 +186,13 @@ async function inspectDirectory(
      WHERE a.project_id=$1 AND a.requirement_version_id=$2 AND a.kind=$3
        AND a.target_type='scenario' AND a.removed_at IS NULL AND (a.kind='UI' OR a.project_api_owned)
      ORDER BY a.created_at,a.id`,
-      [projectId, proposal.requirementVersionId, proposal.kind],
+      [projectId, owner.asset_anchor_id, proposal.kind],
     )
   ).rows;
-  const current = await readDirectory(tx, projectId, proposal);
+  const current = await readDirectory(tx, projectId, {
+    ...proposal,
+    requirementVersionId: owner.asset_anchor_id,
+  });
   const scenarioIds = new Set(scenarios.map(({ id }) => id));
   const moduleIds = new Set(proposal.modules.map(({ id }) => id));
   const moduleNames = new Set(
@@ -227,14 +235,16 @@ export async function saveDirectoryInTransaction(
   proposal: AssetDirectoryProposal,
   baseDigest?: string,
 ) {
-  await lockDirectory(tx, projectId, proposal);
+  const owner = await requirement(tx, projectId, proposal.requirementVersionId);
+  const storage = { ...proposal, requirementVersionId: owner.asset_anchor_id };
+  await lockDirectory(tx, projectId, storage);
   const preview = await inspectDirectory(tx, projectId, proposal);
   if (baseDigest !== undefined && preview.digest !== baseDigest) stale();
   const directory = {
     modules: proposal.modules,
     assignments: proposal.assignments,
   };
-  await writeDirectory(tx, projectId, proposal, directory);
+  await writeDirectory(tx, projectId, storage, directory);
   return directory;
 }
 
@@ -248,8 +258,15 @@ export class AssetDirectoryService {
     const scope = assetDirectoryScopeSchema.parse(raw);
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
-      await requirement(tx, projectId, scope.requirementVersionId);
-      return readDirectory(tx, projectId, scope);
+      const owner = await requirement(
+        tx,
+        projectId,
+        scope.requirementVersionId,
+      );
+      return readDirectory(tx, projectId, {
+        ...scope,
+        requirementVersionId: owner.asset_anchor_id,
+      });
     });
   }
 
@@ -257,7 +274,15 @@ export class AssetDirectoryService {
     const proposal = assetDirectoryProposalSchema.parse(raw);
     return this.db.transaction(async (tx) => {
       await requireProjectDraftWrite(tx, actor, projectId, 'assets.write');
-      await lockDirectory(tx, projectId, proposal);
+      const owner = await requirement(
+        tx,
+        projectId,
+        proposal.requirementVersionId,
+      );
+      await lockDirectory(tx, projectId, {
+        ...proposal,
+        requirementVersionId: owner.asset_anchor_id,
+      });
       return inspectDirectory(tx, projectId, proposal);
     });
   }

@@ -103,7 +103,10 @@ export class AssetsController {
       );
     if (path === 'navigation' && req.method === 'GET') {
       const query = assetNavigationQuerySchema
-        .extend({ includeArchivedRequirements: booleanQueryValue(true) })
+        .extend({
+          includeArchivedRequirements: booleanQueryValue(true),
+          includeDirectory: booleanQueryValue(false),
+        })
         .parse(req.query);
       return res.json(
         await this.assets.navigation(
@@ -111,6 +114,7 @@ export class AssetsController {
           projectId,
           query.kind,
           query.includeArchivedRequirements,
+          query.includeDirectory,
         ),
       );
     }
@@ -173,6 +177,10 @@ export class AssetsController {
       );
     if (path === 'submissions' && req.method === 'POST')
       return res.json(await this.assets.submit(actor, projectId, req.body));
+    if (path === 'remaining-approval-preview' && req.method === 'POST')
+      return res.json(
+        await this.reviews.previewRemaining(actor, projectId, req.body),
+      );
     if (path === 'approval-previews' && req.method === 'POST')
       return res.json(await this.reviews.preview(actor, projectId, req.body));
     const approvalReceipt = /^approval-receipts\/([^/]+)$/.exec(path);
@@ -207,6 +215,16 @@ export class AssetsController {
         );
       throw new DomainError('VALIDATION_ERROR', '请选择需求或资料快照。', 400);
     }
+    const reopenCase = /^([^/]+)\/case-review\/reopen$/.exec(path)?.[1];
+    if (reopenCase && req.method === 'POST')
+      return res.json(
+        await this.reviews.reopenCase(
+          actor,
+          projectId,
+          idSchema.parse(reopenCase),
+          req.body,
+        ),
+      );
     const caseReview = /^([^/]+)\/case-review$/.exec(path)?.[1];
     if (caseReview && req.method === 'POST')
       return res.json(

@@ -4,6 +4,7 @@ import type { AssetRow } from './repository.js';
 export interface CaseReviewRow {
   id: string;
   revision_id: string;
+  current_requirement_version_id: string;
   row_version: number;
   review_state: AssetRow['review_state'];
   title: string;
@@ -47,6 +48,7 @@ export async function caseReviewRows(
   return (
     await tx.query<CaseReviewRow>(
       `SELECT a.id,a.current_revision_id revision_id,a.row_version,a.review_state,
+       head.id current_requirement_version_id,
        ar.content->>'title' title,r.archived_at IS NOT NULL archived,a.removed_at IS NOT NULL removed,
        EXISTS(SELECT 1 FROM app.test_assets p JOIN app.review_opinions o
          ON o.asset_id=p.id AND o.revision_id=p.current_revision_id AND o.removed_at IS NULL
@@ -57,6 +59,8 @@ export async function caseReviewRows(
     JOIN app.asset_revisions ar ON ar.id=a.current_revision_id
     JOIN app.requirement_versions v ON v.project_id=a.project_id AND v.id=a.requirement_version_id
     JOIN app.requirements r ON r.project_id=a.project_id AND r.id=v.requirement_id
+    JOIN LATERAL (SELECT h.id FROM app.requirement_versions h WHERE h.project_id=r.project_id
+      AND h.requirement_id=r.id ORDER BY h.version_no DESC LIMIT 1) head ON true
     LEFT JOIN LATERAL (
       SELECT count(*)>0 has_suggestions,bool_or(o.revision_id=a.current_revision_id OR NOT EXISTS(
         SELECT 1 FROM app.optimization_notes n WHERE n.asset_id=a.id AND n.opinion_id=o.id

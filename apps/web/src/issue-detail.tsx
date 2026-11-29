@@ -50,6 +50,20 @@ type IssueReviewEvidence = NonNullable<
 >;
 type ReviewedResult = z.infer<typeof resultDetailSchema>['result'];
 
+function reportReturnLink(projectId: string, issueId: string) {
+  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const origin = query.get('reportReturn');
+  if (query.get('issueId') !== issueId || !origin?.startsWith('#reports?'))
+    return;
+  const report = new URLSearchParams(origin.slice('#reports?'.length));
+  if (
+    report.get('projectId') !== projectId ||
+    !idSchema.safeParse(report.get('reportId')).success
+  )
+    return;
+  return '#reports?' + report.toString();
+}
+
 function resultLocation(
   projectId: string,
   link: IssueResultLink,
@@ -428,6 +442,8 @@ export function IssueDetailPanel({
   const developer = project.roles.includes('developer');
   const productRole = project.roles.includes('product');
   const activeIssue = issue?.issue;
+  const returnReport =
+    activeIssue && reportReturnLink(project.id, activeIssue.id);
   const owner = activeIssue?.assigneeId ?? null;
   const canManageOwned = tester || (developer && owner === userId);
   const canEdit = Boolean(
@@ -500,6 +516,9 @@ export function IssueDetailPanel({
                   : '需求名称暂不可用')}
             </span>{' '}
             ·{' '}
+            {base.responsibilityModule && (
+              <>责任模块 {base.responsibilityModule.title} · </>
+            )}
             {base.requirementVersionId
               ? version
                 ? `v${version.versionNo}`
@@ -513,16 +532,23 @@ export function IssueDetailPanel({
       }
       wide
       extra={
-        <Button
-          size="small"
-          onClick={() => {
-            requirementMetadata.refresh();
-            void load();
-          }}
-          loading={loading}
-        >
-          刷新
-        </Button>
+        <Space wrap>
+          {returnReport && (
+            <Button size="small" href={returnReport}>
+              返回测试报告
+            </Button>
+          )}
+          <Button
+            size="small"
+            onClick={() => {
+              requirementMetadata.refresh();
+              void load();
+            }}
+            loading={loading}
+          >
+            刷新
+          </Button>
+        </Space>
       }
       onClose={onClose}
     >

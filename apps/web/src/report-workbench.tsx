@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { groupDirectory } from './asset-directory';
 import type { ReactNode } from 'react';
-import { CheckOutlined } from '@ant-design/icons';
+import {
+  AimOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+} from '@ant-design/icons';
 import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Collapse,
   Descriptions,
   Empty,
@@ -15,27 +18,25 @@ import {
   Space,
   Typography,
 } from 'antd';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { reportDetailSchema } from '../../../packages/contracts/src/ui-results';
 import type { ReportHandling } from '../../../packages/contracts/src/report-handling';
 import type { ReportProblemReviewScope } from '../../../packages/contracts/src/issues';
 import { EvidenceGallery } from './evidence-gallery';
 import type { EvidenceGalleryItem } from './evidence-gallery';
-import { ReportResultReview } from './report-result-review';
+import {
+  ReportResultReview,
+  savedReportRetestDraft,
+} from './report-result-review';
+import { ReportBatchActions } from './report-batch';
 import { ResultDetailPanel } from './result-detail';
 import { outcomeLabels, ResultOutcomeTag } from './result-steps';
-import {
-  ReportReviewPanel,
-  ReportReviewBatch,
-  ReportBatchRecovery,
-  isBatchReviewable,
-  reportProblemLabel,
-} from './report-review';
+import { ReportReviewPanel, reportProblemLabel } from './report-review';
 import type { Project } from './types';
-import { BulkActionBar } from './bulk-action-bar';
 import { BeijingTime } from './beijing-time';
 import { DeliveryStatusTag } from './semantic-status';
 import { ResultFilters, ResultPagination } from './result-list';
+import { storedExplorerSetting, storeExplorerSetting } from './explorer-tree';
 
 type Report = z.infer<typeof reportDetailSchema>['report'];
 type Facts = Report['facts'];
@@ -50,12 +51,6 @@ type ReportSelection = {
   initialAction?: number;
   returnTo?: string;
 };
-type SelectedReview = {
-  candidate: Candidate;
-  scope: ReportProblemReviewScope;
-  title: string;
-  evidence: string;
-};
 
 const pageSize = 20;
 const statusKeys = [
@@ -66,6 +61,24 @@ const statusKeys = [
   'notExecuted',
   'notReported',
 ] as const;
+const readingSchema = z.object({
+  filter: z.enum(['all', ...statusKeys]).default('all'),
+  reviewFilter: z
+    .enum(['all', 'pending', 'retest', 'confirmed', 'dismissed'])
+    .default('all'),
+  scenario: z.string().nullable().default(null),
+  search: z.string().default(''),
+  page: z.number().int().positive().default(1),
+  closed: z.array(z.string()).default([]),
+  unreported: z.string().nullable().default(null),
+});
+function savedReading(key: string) {
+  try {
+    return readingSchema.parse(JSON.parse(storedExplorerSetting(key) ?? '{}'));
+  } catch {
+    return readingSchema.parse({});
+  }
+}
 const reviewFilters: { value: ReviewFilter; label: string }[] = [
   { value: 'all', label: '全部处理状态' },
   { value: 'pending', label: '待复核' },
@@ -276,17 +289,75 @@ export function ReportWorkbench({
   onChanged: () => Promise<void>;
   onPreview: (item: EvidenceGalleryItem) => void;
 }) {
-  const [filter, setFilter] = useState<Filter>('all');
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
-  const [scenario, setScenario] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [unreportedItemId, setUnreportedItemId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [batch, setBatch] = useState<{
-    items: SelectedReview[];
-    id: string;
-  } | null>(null);
+  const preference = 'aitesthub:report:' + userId + ':' + project.id;
+  const readingKey =
+    preference +
+    ':' +
+    report.id +
+    ':' +
+    (archived ? viewedRevisionId : 'current');
+  const [initial] = useState(() => savedReading(readingKey));
+  const [filter, setFilter] = useState<Filter>(initial.filter);
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(
+    initial.reviewFilter,
+  );
+  const [scenario, setScenario] = useState<string | null>(initial.scenario);
+  const [search, setSearch] = useState(initial.search);
+  const [page, setPage] = useState(initial.page);
+  const [closed, setClosed] = useState(() => new Set(initial.closed));
+  const [unreportedItemId, setUnreportedItemId] = useState<string | null>(
+    initial.unreported,
+  );
+  const [railClosed, setRailClosed] = useState(
+    () => storedExplorerSetting(preference + ':rail') === 'closed',
+  );
+  const [locateRequest, setLocateRequest] = useState(0);
+  const listRef = useRef<HTMLElement>(null);
+  const activeRowRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    storeExplorerSetting(
+      readingKey,
+      JSON.stringify({
+        filter,
+        reviewFilter,
+        scenario,
+        search,
+        page,
+        closed: [...closed],
+        unreported: unreportedItemId,
+      }),
+    );
+  }, [
+    readingKey,
+    filter,
+    reviewFilter,
+    scenario,
+    search,
+    page,
+    closed,
+    unreportedItemId,
+  ]);
+  useLayoutEffect(() => {
+    if (listRef.current)
+      listRef.current.scrollTop = Number(
+        storedExplorerSetting(readingKey + ':scroll') ?? '0',
+      );
+  }, [readingKey]);
+  useLayoutEffect(() => {
+    if (!locateRequest) return;
+    activeRowRef.current?.focus({ preventScroll: true });
+    activeRowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [locateRequest]);
+  const [draftChanged, setDraftChanged] = useState(0);
+  const excludeDraftResultIds = useMemo(
+    () =>
+      facts.items.flatMap(({ result }) =>
+        result && savedReportRetestDraft(userId, project.id, result.revisionId)
+          ? [result.id]
+          : [],
+      ),
+    [facts.items, userId, project.id, draftChanged],
+  );
   const [receivedIssue, setReceivedIssue] = useState<{
     id: string;
     number: string;
@@ -359,60 +430,36 @@ export function ReportWorkbench({
     focusedRevision && focused?.result?.revisionId !== focusedRevision;
   const detached = selection && !linked;
   const writableDetail = canReview && !previousRevision && !detached;
-  const eligible = new Map<string, SelectedReview>();
-  function candidateRows(item: Item) {
-    if (!writableDetail || resultStatus(item) !== 'failed' || !item.result)
-      return [];
-    return (byResult.get(item.result.id) ?? []).filter((candidate) => {
-      if (!isBatchReviewable(candidate)) return false;
-      const origin =
-        candidate.resultSources?.find(
-          (source) => source.resultId === item.result?.id,
-        )?.sourceRevisionId ??
-        (candidate.sourceResultId === item.result?.id
-          ? candidate.sourceResultRevisionId
-          : null);
-      return !origin || origin === item.result?.revisionId;
+  function locateFocused() {
+    if (!focused) return;
+    const index = matched.indexOf(focused);
+    if (index < 0) {
+      setFilter('all');
+      setReviewFilter('all');
+      setScenario(null);
+      setSearch('');
+    }
+    const destination = index < 0 ? facts.items.indexOf(focused) : index;
+    setPage(Math.floor(destination / pageSize) + 1);
+    setClosed((previous) => {
+      const next = new Set(previous);
+      next.delete(scenarioKey(focused));
+      return next;
+    });
+    setLocateRequest((value) => value + 1);
+  }
+  function toggleScene(id: string) {
+    setClosed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
   }
-  for (const item of pageItems) {
-    const scope = reportScope(report.id, report.revisionId, item);
-    if (!scope) continue;
-    for (const candidate of candidateRows(item))
-      if (!eligible.has(candidate.id))
-        eligible.set(candidate.id, {
-          candidate,
-          scope,
-          title: item.scopeItem.content.title,
-          evidence:
-            item.result?.content.actualObservations.slice(0, 170) ||
-            '本次未登记实际观察摘要',
-        });
-  }
-  const selectedRows = [...selected].flatMap((id) => {
-    const row = eligible.get(id);
-    return row ? [row] : [];
-  });
-
-  function resetSelection() {
-    setSelected(new Set());
-    setBatch(null);
-    setPage(1);
-  }
-  function clearFocusedResult() {
-    setUnreportedItemId(null);
-    if (selection)
-      setHash((query) => {
-        for (const key of [
-          'resultId',
-          'resultRevisionId',
-          'step',
-          'action',
-          'returnTo',
-          'fromIssueId',
-        ])
-          query.delete(key);
-      });
+  function toggleRail() {
+    const next = !railClosed;
+    storeExplorerSetting(preference + ':rail', next ? 'closed' : 'open');
+    setRailClosed(next);
   }
   function setHash(update: (query: URLSearchParams) => void) {
     const query = new URLSearchParams(window.location.hash.split('?')[1]);
@@ -434,19 +481,20 @@ export function ReportWorkbench({
       if (item.result) query.set('resultId', item.result.id);
     });
   }
-  function toggle(ids: string[], checked: boolean) {
-    setBatch(null);
-    setSelected((previous) => {
-      const next = new Set(previous);
-      for (const id of ids) {
-        if (checked && next.size < 100) next.add(id);
-        else if (!checked) next.delete(id);
-      }
-      return next;
-    });
-  }
   function issueLink(id: string) {
-    return `#issues?${new URLSearchParams({ projectId: project.id, issueId: id })}`;
+    const current = new URLSearchParams(window.location.hash.split('?')[1]);
+    current.delete('returnTo');
+    current.delete('fromIssueId');
+    current.delete('reportsBack');
+    if (focused?.result) current.set('resultId', focused.result.id);
+    return (
+      '#issues?' +
+      new URLSearchParams({
+        projectId: project.id,
+        issueId: id,
+        reportReturn: '#reports?' + current,
+      })
+    );
   }
   function chooseResultRevision(resultId: string, revisionId: string | null) {
     setHash((query) => {
@@ -457,27 +505,17 @@ export function ReportWorkbench({
   }
   function renderRow(item: Item) {
     const candidates = item.result ? (byResult.get(item.result.id) ?? []) : [];
-    const ids = candidateRows(item).map((candidate) => candidate.id);
-    const count = ids.filter((id) => selected.has(id)).length;
     const active = focused?.scopeItem.runItemId === item.scopeItem.runItemId;
     return (
       <div
         key={item.scopeItem.runItemId}
         className={`report-item ${active ? 'report-item-selected' : ''}`}
       >
-        {ids.length > 0 && (
-          <Checkbox
-            aria-label={`选择 ${item.scopeItem.content.title}`}
-            checked={count === ids.length}
-            indeterminate={count > 0 && count < ids.length}
-            disabled={!count && selectedRows.length >= 100}
-            onChange={(event) => toggle(ids, event.target.checked)}
-          />
-        )}
         <button
           className="report-item-select"
           type="button"
           aria-current={active ? 'true' : undefined}
+          ref={active ? activeRowRef : undefined}
           onClick={() => focus(item)}
         >
           <strong>{item.scopeItem.content.title}</strong>
@@ -532,6 +570,7 @@ export function ReportWorkbench({
           resultId={result.id}
           executionKind={facts.kind}
           inline
+          reportWorkbench
           reportBasisRevisionId={focusedRevision ?? result.revisionId}
           {...(selection?.initialStep
             ? { initialStep: selection.initialStep }
@@ -567,6 +606,7 @@ export function ReportWorkbench({
             setHash((query) => {
               query.set('resultId', result.id);
               query.set('step', String(id));
+              query.delete('action');
             })
           }
           onClose={() => undefined}
@@ -644,6 +684,8 @@ export function ReportWorkbench({
               source: 'original',
             }))}
           issues={issues}
+          issueHref={issueLink}
+          onDraftChanged={() => setDraftChanged((value) => value + 1)}
           summary={
             <div className="report-review-status">
               <div>
@@ -684,18 +726,6 @@ export function ReportWorkbench({
               }
             />
           )}
-        {previousRevision && (
-          <Alert
-            type="warning"
-            showIcon
-            title="正在查阅旧结果修订"
-            action={
-              <Button size="small" onClick={() => focus(item)}>
-                返回当前结果
-              </Button>
-            }
-          />
-        )}
         {candidates.length > 0 && (
           <details className="report-review-history">
             <summary>候选问题与原处理记录 · {candidates.length}</summary>
@@ -754,16 +784,21 @@ export function ReportWorkbench({
             </Typography.Text>
           </Space>
         </div>
-        {toolbar}
+        <div className="report-workbench-controls">
+          {toolbar}
+          <ReportBatchActions
+            projectId={project.id}
+            reportId={report.id}
+            reportRevisionId={viewedRevisionId}
+            allowed={canReview}
+            archived={archived}
+            changedAt={handling?.capturedAt ?? facts.capturedAt}
+            excludeDraftResultIds={excludeDraftResultIds}
+            onChanged={onChanged}
+            issueHref={issueLink}
+          />
+        </div>
       </div>
-      {archived && (
-        <Alert
-          type="info"
-          showIcon
-          title="历史报告只读"
-          description="本页展示该修订保存时的结果、证据与处理状态。"
-        />
-      )}
       {detached && (
         <Alert
           type="warning"
@@ -786,7 +821,7 @@ export function ReportWorkbench({
           title={'已覆盖场景 ' + coverage + '/' + groups.size}
           onClick={() => {
             setFilter('all');
-            resetSelection();
+            setPage(1);
           }}
         >
           <span>执行范围</span>
@@ -799,7 +834,7 @@ export function ReportWorkbench({
             key={key}
             onClick={() => {
               setFilter(key);
-              resetSelection();
+              setPage(1);
             }}
           >
             <span>
@@ -841,30 +876,35 @@ export function ReportWorkbench({
           </strong>
         </div>
       </div>
-      {batch && (
-        <ReportReviewBatch
-          key={batch.id}
-          project={project}
-          userId={userId}
-          rows={batch.items}
-          session={batch.id}
-          onClose={() => setBatch(null)}
-          onSaved={async () => {
-            setSelected(new Set());
-            await onChanged();
-          }}
-        />
-      )}
-      {!archived && !batch && (
-        <ReportBatchRecovery
-          projectId={project.id}
-          reportId={report.id}
-          onChanged={onChanged}
-        />
-      )}
-      <div className="report-desk-grid">
-        <section className="report-case-list" aria-label="场景与用例">
-          <h2>场景与用例</h2>
+      <div
+        className={
+          railClosed
+            ? 'report-desk-grid report-desk-rail-closed'
+            : 'report-desk-grid'
+        }
+      >
+        <section
+          className="report-case-list"
+          aria-label="场景与用例"
+          ref={listRef}
+          onScroll={(event) =>
+            storeExplorerSetting(
+              readingKey + ':scroll',
+              String(event.currentTarget.scrollTop),
+            )
+          }
+        >
+          <div className="report-pane-heading">
+            <h2>场景与用例</h2>
+            <Button
+              aria-label="定位当前结果"
+              title="定位当前结果"
+              size="small"
+              icon={<AimOutlined />}
+              disabled={!focused}
+              onClick={locateFocused}
+            />
+          </div>
           <ResultFilters
             search={{
               label: '搜索范围、用例或场景',
@@ -872,7 +912,7 @@ export function ReportWorkbench({
               value: search,
               onChange: (value) => {
                 setSearch(value);
-                resetSelection();
+                setPage(1);
               },
             }}
             onReset={() => {
@@ -880,7 +920,7 @@ export function ReportWorkbench({
               setScenario(null);
               setReviewFilter('all');
               setSearch('');
-              resetSelection();
+              setPage(1);
             }}
             summary={`${matched.length}/${facts.statistics.denominator} 项`}
           >
@@ -895,7 +935,7 @@ export function ReportWorkbench({
               }))}
               onChange={(value?: string) => {
                 setScenario(value ?? null);
-                resetSelection();
+                setPage(1);
               }}
             />
             <Select
@@ -904,43 +944,10 @@ export function ReportWorkbench({
               options={reviewFilters}
               onChange={(value) => {
                 setReviewFilter(value);
-                resetSelection();
+                setPage(1);
               }}
             />
           </ResultFilters>
-          {writableDetail && (
-            <BulkActionBar
-              selected={selectedRows.length}
-              scope={`仅当前筛选页的可处理结果${eligible.size > 100 ? '，每批最多 100 项' : ''}`}
-              onClear={() => {
-                setSelected(new Set());
-                setBatch(null);
-              }}
-              selectionActions={
-                <Button
-                  size="small"
-                  icon={<CheckOutlined />}
-                  disabled={eligible.size === 0 || Boolean(batch)}
-                  onClick={() => {
-                    setSelected(new Set([...eligible.keys()].slice(0, 100)));
-                    setBatch(null);
-                  }}
-                >
-                  全选待确认的失败用例
-                </Button>
-              }
-            >
-              <Button
-                size="small"
-                type="primary"
-                onClick={() =>
-                  setBatch({ items: selectedRows, id: crypto.randomUUID() })
-                }
-              >
-                预览批量转换
-              </Button>
-            </BulkActionBar>
-          )}
           {!scenePageGroups.length && (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -979,11 +986,16 @@ export function ReportWorkbench({
                   )}
                   {module.rows.map((group) => (
                     <section key={group.id}>
-                      <div className="report-scene-label">
+                      <button
+                        type="button"
+                        className="report-scene-label"
+                        aria-expanded={!closed.has(group.id)}
+                        onClick={() => toggleScene(group.id)}
+                      >
                         <span>{group.label}</span>
                         <small>{displayCoverage(group.total)}</small>
-                      </div>
-                      {group.visible.map(renderRow)}
+                      </button>
+                      {!closed.has(group.id) && group.visible.map(renderRow)}
                     </section>
                   ))}
                 </div>
@@ -995,8 +1007,27 @@ export function ReportWorkbench({
           {detail(focused)}
         </section>
         <aside className="report-review-rail" aria-label="人工复核与缺陷">
-          <h2>人工复核与缺陷</h2>
-          {review(focused)}
+          <div className="report-pane-heading">
+            {!railClosed && <h2>人工复核与缺陷</h2>}
+            <Button
+              aria-label={
+                railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷'
+              }
+              aria-expanded={!railClosed}
+              aria-controls="report-review-content"
+              title={railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷'}
+              size="small"
+              icon={railClosed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={toggleRail}
+            >
+              {railClosed && (
+                <span className="report-rail-caption">人工复核与缺陷</span>
+              )}
+            </Button>
+          </div>
+          <div id="report-review-content" hidden={railClosed}>
+            {review(focused)}
+          </div>
         </aside>
       </div>
       {matched.length > pageSize && (
@@ -1008,9 +1039,6 @@ export function ReportWorkbench({
             showSizeChanger={false}
             onChange={(value) => {
               setPage(value);
-              setSelected(new Set());
-              setBatch(null);
-              clearFocusedResult();
             }}
           />
         </ResultPagination>

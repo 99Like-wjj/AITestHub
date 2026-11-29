@@ -14,6 +14,9 @@ import {
   removeOpinionInputSchema,
 } from '../../../contracts/src/assets.js';
 import {
+  remainingCaseApprovalInputSchema,
+  reopenCaseReviewInputSchema,
+  reopenCaseReviewReceiptSchema,
   saveCaseSuggestionSchema,
   uiCaseReviewDetailSchema,
   uiCaseReviewStageListSchema,
@@ -29,6 +32,7 @@ import { audit } from '../events.js';
 import { DomainError, stale } from '../errors.js';
 import { canonicalJson, OperationService } from '../operations/service.js';
 import { recordBusinessActivity } from '../requirements/service.js';
+import { currentRequirementMaterialHead } from '../requirements/material-lock.js';
 import {
   assetDto,
   currentOpinions,
@@ -70,12 +74,43 @@ const storedPreviewItemSchema = z.strictObject({
   title: z.string(),
   kind: z.enum(['UI', 'API']),
   requirementVersionId: z.uuid(),
+  activeRequirementVersionId: z.uuid().optional(),
   rowVersion: z.number().int(),
   revisionId: z.uuid(),
   eligible: z.boolean(),
   reasons: z.array(z.string()),
   contextDigest: z.string(),
 });
+async function caseReopenEvents(
+  tx: SqlExecutor,
+  projectId: string,
+  caseId: string,
+  limit = 100,
+) {
+  const result = await tx.query<{
+    id: string;
+    approval_snapshot_id: string;
+    revision_id: string;
+    actor_id: string;
+    actor_name: string;
+    created_at: Date;
+  }>(
+    `SELECT e.id,e.actor_id,u.display_name actor_name,e.created_at,
+      e.payload->>'approvalSnapshotId' approval_snapshot_id,e.payload->>'revisionId' revision_id
+    FROM app.audit_events e JOIN app.users u ON u.id=e.actor_id
+    WHERE e.project_id=$1 AND e.object_id=$2 AND e.action='reviews.reopened'
+    ORDER BY e.seq DESC LIMIT $3`,
+    [projectId, caseId, limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    approvalSnapshotId: row.approval_snapshot_id,
+    revisionId: row.revision_id,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    createdAt: row.created_at.toISOString(),
+  }));
+}
 function approvalDto(row: ApprovalRow) {
   return approvalSnapshotSchema.parse({
     id: row.id,
@@ -186,6 +221,7 @@ export class ReviewService {
         revisionId: asset.current_revision_id,
         suggestions: suggestions.map((row) => row.suggestion),
         setTitle: assetDto(set).title,
+        reopens: await caseReopenEvents(tx, projectId, id),
         latestApproval: approval
           ? {
               id: approval.id,
@@ -263,6 +299,73 @@ export class ReviewService {
       };
     });
   }
+  async reopenCase(
+    actor: ActorContext,
+    projectId: string,
+    id: string,
+    raw: unknown,
+  ) {
+    const input = reopenCaseReviewInputSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'reviews.reopen-case',
+      input.commandId,
+      { id, ...input },
+      async (tx) => {
+        await requireProject(tx, actor, projectId, 'reviews.approve');
+      },
+      async (tx) => {
+        const initial = await getAsset(tx, projectId, id);
+        if (initial.kind !== 'UI' || initial.target_type !== 'case')
+          throw new DomainError('NOT_FOUND', '此范围内没有该 UI 用例。', 404);
+        await lockSet(tx, projectId, initial.set_id);
+        await lockCaseReviewRequirements(tx, projectId, [id]);
+        const asset = await getAsset(tx, projectId, id);
+        const [review] = await caseReviewRows(tx, projectId, { caseIds: [id] });
+        if (review?.archived)
+          throw new DomainError(
+            'PRECONDITIONS_MISSING',
+            '需求已归档，仅可查阅评审记录。',
+            422,
+          );
+        if (
+          asset.row_version !== input.rowVersion ||
+          asset.current_revision_id !== input.revisionId ||
+          asset.review_state !== 'approved'
+        )
+          stale();
+        const { approval } = await this.latestApprovedInTransaction(
+          tx,
+          projectId,
+          id,
+          'UI',
+        );
+        if (approval.id !== input.approvalSnapshotId) stale();
+        const changed = await tx.query<{ row_version: number }>(
+          "UPDATE app.test_assets SET review_state='pending',row_version=row_version+1 WHERE id=$1 RETURNING row_version",
+          [id],
+        );
+        await recordBusinessActivity(
+          tx,
+          projectId,
+          asset.requirement_version_id,
+        );
+        await audit(tx, actor, 'reviews.reopened', id, projectId, {
+          approvalSnapshotId: approval.id,
+          revisionId: asset.current_revision_id,
+        });
+        const [event] = await caseReopenEvents(tx, projectId, id, 1);
+        return reopenCaseReviewReceiptSchema.parse({
+          caseId: id,
+          rowVersion: changed.rows[0]?.row_version,
+          stage: 'pending',
+          event,
+        });
+      },
+      projectId,
+    );
+  }
+
   async saveCaseSuggestion(
     actor: ActorContext,
     projectId: string,
@@ -619,40 +722,77 @@ export class ReviewService {
     );
   }
   async preview(actor: ActorContext, projectId: string, raw: unknown) {
-    const input = approvalPreviewInputSchema.parse(raw);
+    return this.previewSelection(
+      actor,
+      projectId,
+      approvalPreviewInputSchema.parse(raw),
+    );
+  }
+
+  async previewRemaining(actor: ActorContext, projectId: string, raw: unknown) {
+    return this.previewSelection(
+      actor,
+      projectId,
+      remainingCaseApprovalInputSchema.parse(raw),
+    );
+  }
+
+  private async previewSelection(
+    actor: ActorContext,
+    projectId: string,
+    input:
+      | z.infer<typeof approvalPreviewInputSchema>
+      | z.infer<typeof remainingCaseApprovalInputSchema>,
+  ) {
+    const remaining = 'requirementId' in input ? input : null;
+    const kind = 'kind' in input ? input.kind : 'UI';
     return this.operations.execute(
       actor,
-      'reviews.preview',
+      remaining ? 'reviews.preview-remaining' : 'reviews.preview',
       input.commandId,
       input,
       async (transaction) => {
         await requireProject(transaction, actor, projectId, 'reviews.approve');
       },
       async (transaction) => {
-        if (input.kind === 'API')
+        if (kind === 'API')
           throw new DomainError(
             'PRECONDITIONS_MISSING',
             '接口用例通过完整调试后保存为可回归。',
             422,
           );
+        if (remaining) {
+          const head = await currentRequirementMaterialHead(
+            transaction,
+            projectId,
+            remaining.requirementId,
+          );
+          if (head.id !== remaining.requirementVersionId) stale();
+        }
         const items = [];
-        const reviewable = new Map(
-          (
-            await caseReviewRows(transaction, projectId, {
-              caseIds: input.objectIds,
-            })
-          ).map((row) => [row.id, row]),
+        const rows = await caseReviewRows(
+          transaction,
+          projectId,
+          'objectIds' in input
+            ? { caseIds: input.objectIds }
+            : { requirementId: input.requirementId },
         );
-        const baselines = new Map(input.baselines?.map((row) => [row.id, row]));
-        for (const id of input.objectIds) {
+        const reviewable = new Map(rows.map((row) => [row.id, row]));
+        const objectIds =
+          'objectIds' in input ? input.objectIds : rows.map((row) => row.id);
+        const baselineRows = 'objectIds' in input ? input.baselines : undefined;
+        const baselines = new Map(baselineRows?.map((row) => [row.id, row]));
+        const localDrafts = new Set(remaining?.excludeUnsavedCaseIds);
+        for (const id of objectIds) {
           const asset = await getAsset(transaction, projectId, id);
-          if (asset.kind !== input.kind)
+          if (asset.kind !== kind)
             throw new DomainError('NOT_FOUND', '此类型范围内没有该目标。', 404);
           const context = await reviewContext(transaction, asset);
           const candidate = reviewable.get(asset.id);
           const reasons = candidate
             ? caseApprovalReasons(candidate)
             : context.reasons;
+          if (localDrafts.has(id)) reasons.push('本人有未保存的评审建议。');
           const baseline = baselines.get(id);
           if (
             baseline &&
@@ -664,7 +804,11 @@ export class ReviewService {
             id,
             title: assetDto(asset).title,
             kind: asset.kind,
-            requirementVersionId: asset.requirement_version_id,
+            requirementVersionId:
+              remaining?.requirementVersionId ?? asset.requirement_version_id,
+            ...(remaining
+              ? { activeRequirementVersionId: remaining.requirementVersionId }
+              : {}),
             rowVersion: asset.row_version,
             revisionId: asset.current_revision_id,
             eligible: reasons.length === 0,
@@ -683,7 +827,7 @@ export class ReviewService {
             previewId,
             actor.userId,
             projectId,
-            input.kind,
+            kind,
             scopeDigest,
             JSON.stringify(items),
             createdAt,
@@ -694,7 +838,11 @@ export class ReviewService {
           scopeDigest,
           createdAt,
           items: items.map(
-            ({ contextDigest: _contextDigest, ...item }) => item,
+            ({
+              contextDigest: _contextDigest,
+              activeRequirementVersionId: _activeRequirementVersionId,
+              ...item
+            }) => item,
           ),
         });
       },
@@ -781,7 +929,10 @@ export class ReviewService {
             stale:
               asset.row_version !== item.rowVersion ||
               asset.current_revision_id !== item.revisionId ||
-              context.digest !== item.contextDigest,
+              context.digest !== item.contextDigest ||
+              (item.activeRequirementVersionId !== undefined &&
+                candidate?.current_requirement_version_id !==
+                  item.activeRequirementVersionId),
           });
         }
         for (const entry of validated) {

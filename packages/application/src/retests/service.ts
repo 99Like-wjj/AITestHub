@@ -1,4 +1,9 @@
 import { freezeDirectory } from '../assets/directory.js';
+import { executionRequirementBasis } from '../requirements/case-applicability.js';
+import {
+  lockUsableRequirementVersion,
+  requirementOwnerOfVersion,
+} from '../requirements/material-lock.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ActorContext } from '../../../contracts/src/identity.js';
@@ -85,7 +90,8 @@ export class RetestService {
             await tx.query<{ snapshot: unknown; run_id: string }>(
               `SELECT ri.snapshot,r.run_id FROM app.issue_result_links l
      JOIN app.results r ON r.id=l.result_id JOIN app.run_items ri ON ri.id=r.run_item_id
-     WHERE l.project_id=$1 AND l.issue_id=$2 ORDER BY r.run_id,ri.ordinal`,
+     JOIN app.runs run ON run.id=r.run_id
+     WHERE l.project_id=$1 AND l.issue_id=$2 ORDER BY run.created_at DESC,r.run_id,ri.ordinal`,
               [projectId, issue.id],
             )
           ).rows;
@@ -112,16 +118,16 @@ export class RetestService {
             continue;
           }
           if (
-            !(
-              await tx.query(
-                'SELECT 1 FROM app.requirement_versions WHERE project_id=$1 AND requirement_id=$2 AND id=$3',
-                [projectId, issue.requirement_id, versionId],
-              )
-            ).rowCount
+            (await lockUsableRequirementVersion(
+              tx,
+              projectId,
+              versionId,
+              false,
+            )) !== issue.requirement_id
           )
             throw new DomainError(
               'NOT_FOUND',
-              '复测需求版本不属于此缺陷对应需求。',
+              '复测资料不属于此缺陷对应需求。',
               404,
             );
           const explicit =
@@ -160,7 +166,11 @@ export class RetestService {
                 if (
                   a.targetType !== 'scenario' ||
                   (a.requirementVersionId !== null &&
-                    a.requirementVersionId !== versionId)
+                    (await requirementOwnerOfVersion(
+                      tx,
+                      projectId,
+                      a.requirementVersionId,
+                    )) !== issue.requirement_id)
                 )
                   throw new DomainError(
                     'BUSINESS_CONFLICT',
@@ -173,7 +183,11 @@ export class RetestService {
               if (
                 a.target_type !== 'scenario' ||
                 a.kind !== selected.kind ||
-                a.requirement_version_id !== versionId
+                (await requirementOwnerOfVersion(
+                  tx,
+                  projectId,
+                  a.requirement_version_id,
+                )) !== issue.requirement_id
               )
                 throw new DomainError(
                   'BUSINESS_CONFLICT',
@@ -184,9 +198,9 @@ export class RetestService {
             caseIds = (
               await tx.query<{ id: string }>(
                 `SELECT id FROM app.test_assets WHERE project_id=$1 AND kind=$2
-      AND (($2='UI' AND requirement_version_id=$3) OR ($2='API' AND set_id IS NULL))
-      AND parent_id=ANY($4::uuid[]) AND target_type='case' AND removed_at IS NULL ORDER BY created_at,id`,
-                [projectId, selected.kind, versionId, scenarioIds],
+      AND ($2='UI' OR set_id IS NULL)
+      AND parent_id=ANY($3::uuid[]) AND target_type='case' AND removed_at IS NULL ORDER BY created_at,id`,
+                [projectId, selected.kind, scenarioIds],
               )
             ).rows.map((c) => c.id);
           } else {
@@ -271,7 +285,11 @@ export class RetestService {
               asset.target_type !== 'case' ||
               asset.kind !== selected.kind ||
               (selected.kind === 'UI' &&
-                asset.requirement_version_id !== versionId)
+                (await requirementOwnerOfVersion(
+                  tx,
+                  projectId,
+                  asset.requirement_version_id,
+                )) !== issue.requirement_id)
             )
               throw new DomainError(
                 'BUSINESS_CONFLICT',
@@ -279,6 +297,9 @@ export class RetestService {
                 409,
               );
             try {
+              const original = explicit
+                ? undefined
+                : related.find(({ item }) => item.caseId === asset.id)?.item;
               if (selected.kind === 'API') {
                 const current = await getApiProjectCase(
                   tx,
@@ -287,7 +308,11 @@ export class RetestService {
                 );
                 if (
                   current.requirementVersionId !== null &&
-                  current.requirementVersionId !== versionId
+                  (await requirementOwnerOfVersion(
+                    tx,
+                    projectId,
+                    current.requirementVersionId,
+                  )) !== issue.requirement_id
                 )
                   throw new DomainError(
                     'BUSINESS_CONFLICT',
@@ -300,6 +325,11 @@ export class RetestService {
                   projectId,
                   { environment_id: selected.environmentId },
                   asset.id,
+                  {
+                    requirementVersionId: versionId,
+                    approvalSnapshotId:
+                      original?.approvalSnapshotId ?? undefined,
+                  },
                 );
                 if (!api.eligible) {
                   gap(
@@ -330,16 +360,20 @@ export class RetestService {
                         ? { disabledNodeIds: api.disabledNodeIds }
                         : {}),
                       approvalSnapshotId: approval.id,
-                      requirementVersionId: snapshot.case.requirementVersionId,
+                      requirementVersionId: api.requirementVersionId,
+                      ...(api.requirementBasis
+                        ? { requirementBasis: api.requirementBasis }
+                        : {}),
                       setId: null,
                       scenarioId: snapshot.scenario?.id ?? null,
                       scenario: snapshot.scenario?.content ?? null,
                       directory: await freezeDirectory(
                         tx,
                         projectId,
-                        snapshot.case.requirementVersionId,
+                        api.requirementVersionId,
                         'API',
                         snapshot.scenario?.id ?? null,
+                        snapshot.scenario?.requirementVersionId ?? undefined,
                       ),
                       content: row.content,
                       ordinal: group.scope.items.length,
@@ -354,13 +388,27 @@ export class RetestService {
                 group.configurations.set(asset.id, api.configuration);
                 continue;
               }
-              const approved =
-                await this.plans.reviews.latestApprovedInTransaction(
-                  tx,
-                  projectId,
-                  asset.id,
-                  'UI',
+              const approved = original?.approvalSnapshotId
+                ? await this.plans.reviews.getApprovalSnapshotInTransaction(
+                    tx,
+                    projectId,
+                    original.approvalSnapshotId,
+                  )
+                : await this.plans.reviews.latestApprovedInTransaction(
+                    tx,
+                    projectId,
+                    asset.id,
+                    'UI',
+                  );
+              if (approved.approval.caseId !== asset.id)
+                throw new DomainError(
+                  'BUSINESS_CONFLICT',
+                  '复测用例与原批准快照不一致。',
+                  409,
                 );
+              const scenario = scenarioContentSchema.parse(
+                approved.snapshot.scenario.content,
+              );
               const content = uiCaseContentSchema.parse(
                 approved.snapshot.case.content,
               );
@@ -379,19 +427,29 @@ export class RetestService {
                     caseId: asset.id,
                     caseRevisionId: approved.approval.caseRevisionId,
                     approvalSnapshotId: approved.approval.id,
-                    directory: await freezeDirectory(
+                    directory:
+                      original && 'directory' in original
+                        ? original.directory
+                        : await freezeDirectory(
+                            tx,
+                            projectId,
+                            versionId,
+                            'UI',
+                            approved.snapshot.scenario.id,
+                            scenario.requirementVersionId,
+                          ),
+                    requirementVersionId: versionId,
+                    requirementBasis: await executionRequirementBasis(
                       tx,
                       projectId,
                       versionId,
-                      'UI',
-                      approved.snapshot.scenario.id,
+                      asset.id,
+                      approved.approval.caseRevisionId,
+                      scenario.requirementVersionId,
                     ),
-                    requirementVersionId: versionId,
                     setId: asset.set_id,
                     scenarioId: approved.snapshot.scenario.id,
-                    scenario: scenarioContentSchema.parse(
-                      approved.snapshot.scenario.content,
-                    ),
+                    scenario,
                     content,
                     ordinal: group.scope.items.length,
                     issueIds: [issue.id],
@@ -641,6 +699,11 @@ export class RetestService {
         );
         if (template.kind !== 'API')
           throw new DomainError('NOT_FOUND', '此分组不是平台接口复测。', 404);
+        for (const versionId of new Set(
+          template.items.map((item) => item.requirementVersionId),
+        ))
+          if (versionId)
+            await lockUsableRequirementVersion(tx, projectId, versionId, false);
         const active = (
           await tx.query<{ run_id: string }>(
             `SELECT l.run_id FROM app.retest_group_runs l JOIN app.runs r ON r.id=l.run_id WHERE l.group_id=$1

@@ -83,6 +83,18 @@ export class IssuesController {
         return res
           .status(201)
           .json(await this.problems.report(actor, projectId, req.body));
+      if (path === 'report-batch' && req.method === 'GET')
+        return res.json(
+          await this.problems.reportBatchCount(actor, projectId, req.query),
+        );
+      if (path === 'report-batch/preview' && req.method === 'POST')
+        return res.json(
+          await this.problems.previewReportBatch(actor, projectId, req.body),
+        );
+      if (path === 'report-batch/confirm' && req.method === 'POST')
+        return res.json(
+          await this.problems.confirmReportBatch(actor, projectId, req.body),
+        );
       if (path === 'confirmation-previews' && req.method === 'POST')
         return res.json(
           await this.problems.previewBatch(actor, projectId, req.body),

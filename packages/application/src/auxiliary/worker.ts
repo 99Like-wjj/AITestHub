@@ -287,20 +287,9 @@ export class AuxiliaryWorker {
             '辅助任务已停止，不会发送模型。',
             409,
           );
-        const nativeColumns = (
-          await tx.query<{ ready: boolean }>(
-            "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='app.model_call_ledger'::regclass AND attname='model_entry_id' AND NOT attisdropped) AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='app.model_call_ledger'::regclass AND attname='model_protocol' AND NOT attisdropped) ready",
-          )
-        ).rows[0]?.ready;
-        if ('schemaVersion' in model && !nativeColumns)
-          throw new DomainError(
-            'DEPENDENCY_UNAVAILABLE',
-            '辅助模型账本升级未完成，不会发送模型。',
-            503,
-          );
         await tx.query(
-          `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,auxiliary_task_id,model_service_id,model_config_revision,model_id,effort,status,execution_origin${nativeColumns ? ',model_entry_id,model_protocol' : ''})
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'dispatchIntent',$9${nativeColumns ? ',$10,$11' : ''})`,
+          `INSERT INTO app.model_call_ledger(id,initiator_user_id,source,auxiliary_task_id,model_service_id,model_config_revision,model_id,effort,status,model_entry_id,model_protocol)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,'dispatchIntent',$9,$10)`,
           [
             callId,
             actor.userId,
@@ -310,15 +299,15 @@ export class AuxiliaryWorker {
             auxiliarySnapshotRevision(model),
             model.modelId,
             model.effort,
-            this.factory.executionOrigin,
-            ...(nativeColumns
-              ? [
-                  'schemaVersion' in model ? model.modelEntryId : null,
-                  'schemaVersion' in model ? model.protocol : 'chatCompletions',
-                ]
-              : []),
+            'schemaVersion' in model ? model.modelEntryId : null,
+            'schemaVersion' in model ? model.protocol : 'chatCompletions',
           ],
         );
+        if (this.factory.executionOrigin === 'liveProvider')
+          await tx.query(
+            'INSERT INTO app.platform_user_model_usage(call_id) VALUES($1)',
+            [callId],
+          );
         await tx.query(
           'UPDATE app.auxiliary_tasks SET call_id=$2 WHERE id=$1',
           [row.id, callId],

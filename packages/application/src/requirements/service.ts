@@ -469,14 +469,13 @@ export class RequirementService {
           ? await this.get(tx, input.projectId, input.predecessorRequirementId)
           : null;
         const predecessorVersionId = predecessor
-          ? (predecessor.material_lock_version_id ??
-            (
+          ? (
               await currentRequirementMaterialHead(
                 tx,
                 input.projectId,
                 predecessor.id,
               )
-            ).id)
+            ).id
           : null;
         const row = (
           await tx.query<RequirementRow>(
@@ -539,13 +538,6 @@ export class RequirementService {
       },
       async (tx) => {
         const requirement = await this.get(tx, projectId, id, true);
-        if (requirement.material_lock_version_id)
-          throw new DomainError(
-            'BUSINESS_CONFLICT',
-            '需求资料已锁定，请新建后续需求以维护新内容。',
-            409,
-            { lockedVersionId: requirement.material_lock_version_id },
-          );
         if (requirement.archived_at)
           throw new DomainError(
             'PRECONDITIONS_MISSING',
@@ -563,8 +555,15 @@ export class RequirementService {
           input.businessNumber === undefined
             ? requirement.business_number
             : input.businessNumber;
-        if (businessNumber !== requirement.business_number)
+        if (businessNumber !== requirement.business_number) {
+          if (requirement.material_lock_version_id)
+            throw new DomainError(
+              'PRECONDITIONS_MISSING',
+              '更新需求资料时保留原需求编号。',
+              422,
+            );
           await this.numberAvailable(tx, projectId, businessNumber);
+        }
         const policy = await this.policies.accept(tx, {
           ownerId: actor.userId,
           projectId,
@@ -591,6 +590,7 @@ export class RequirementService {
         if (!row) throw new Error('Requirement update returned no row');
         await audit(tx, actor, 'requirement.version-created', id, projectId, {
           versionId: version.id,
+          previousVersionId: latest.id,
         });
         const changed = requirementDto(row);
         if (row.title !== requirement.title)

@@ -16,6 +16,7 @@ issueStateSchema,
 problemStateSchema,
 uiOutcomeSchema,
 evidenceManifestItemSchema,
+assetModuleSchema,
 } from './domain.js';
 
 const uniqueIds = z
@@ -183,6 +184,8 @@ export const problemOperationLookupSchema = z.strictObject({
     'problems.dismiss',
     'problems.preview-confirm',
     'problems.confirm-batch',
+    'problems.preview-report-batch',
+    'problems.confirm-report-batch',
     'problems.review-retest',
     'problems.report-extra',
     'results.assess',
@@ -275,6 +278,7 @@ export const issueListQuerySchema = z.strictObject({
   includeArchivedRequirements: z.boolean().default(true),
   requirementId: idSchema.optional(),
   requirementVersion: z.union([idSchema,z.literal('unspecified')]).optional(),
+  moduleId: idSchema.optional(),
   state: issueStateSchema.optional(),
   severity: issueSeveritySchema.optional(),
   assigneeId: idSchema.optional(),
@@ -284,7 +288,7 @@ export const issueListQuerySchema = z.strictObject({
 });
 // Independent complete counts: requirement selection never narrows the tree query.
 export const issueCountsQuerySchema = issueListQuerySchema
-  .omit({ requirementId: true })
+  .omit({ requirementId: true, moduleId: true })
   .extend({
     unassignedOnly: z.boolean().default(false),
     problemState: problemStateSchema.optional(),
@@ -304,6 +308,7 @@ export const issueCountsResponseSchema = z.strictObject({
   requirements: z.array(
     z.strictObject({
       requirementId: idSchema,
+      modules: z.array(assetModuleSchema.extend(issueCountValuesSchema.shape)),
       ...issueCountValuesSchema.shape,
     }),
   ),
@@ -316,6 +321,7 @@ export const issueSchema = z.strictObject({
   number: z.string(),
   requirementId: idSchema,
   requirementVersionId: idSchema.nullable(),
+  responsibilityModule: assetModuleSchema.optional(),
   title: titleSchema,
   description,
   severity: issueSeveritySchema,
@@ -345,6 +351,7 @@ export const problemListQuerySchema = z.strictObject({
   state: problemStateSchema.optional(),
   requirementId: idSchema.optional(),
   requirementVersion: z.union([idSchema,z.literal('unspecified')]).optional(),
+  moduleId: idSchema.optional(),
   runId: idSchema.optional(),
   decidedOnly: z.boolean().optional(),
   participationOnly: z.boolean().default(true),
@@ -356,6 +363,7 @@ export const problemSchema = z.strictObject({
   projectId: idSchema,
   requirementId: idSchema,
   requirementVersionId: idSchema.nullable(),
+  responsibilityModule: assetModuleSchema.optional(),
   runId: idSchema,
   sourceResultId: idSchema.nullable(),
   sourceResultRevisionId: idSchema.nullable(),
@@ -481,17 +489,6 @@ export const problemConfirmationDecisionSchema = z.discriminatedUnion(
     confirmProblemInputSchema.options[1].omit({ commandId: true }),
   ],
 );
-export const webProblemConfirmationDecisionSchema = z.discriminatedUnion(
-  'target',
-  [
-    problemConfirmationDecisionSchema.options[0].extend({
-      reportReview: reportProblemReviewScopeSchema.optional(),
-    }),
-    problemConfirmationDecisionSchema.options[1].extend({
-      reportReview: reportProblemReviewScopeSchema.optional(),
-    }),
-  ],
-);
 export const previewProblemBatchInputSchema = z.strictObject({
   commandId: idSchema,
   decisions: z
@@ -509,17 +506,6 @@ export const previewProblemBatchInputSchema = z.strictObject({
       '问题选择不可重复',
     ),
 });
-export const webPreviewProblemBatchInputSchema =
-  previewProblemBatchInputSchema.extend({
-    decisions: z
-      .array(z.strictObject({
-        problemId: idSchema,
-        decision: webProblemConfirmationDecisionSchema,
-      }))
-      .min(1)
-      .max(100)
-      .refine((items) => new Set(items.map((item) => item.problemId)).size === items.length, '问题选择不可重复'),
-  });
 export const commitProblemBatchInputSchema = z.strictObject({
   commandId: commandIdSchema,
   previewId: idSchema,
@@ -539,11 +525,6 @@ export const problemBatchPreviewSchema = z.strictObject({
     }),
   ),
 });
-export const webProblemBatchPreviewSchema = problemBatchPreviewSchema.extend({
-  items: z.array(problemBatchPreviewSchema.shape.items.element.extend({
-    decision: webProblemConfirmationDecisionSchema,
-  })),
-});
 export const problemBatchReceiptSchema = z.strictObject({
   previewId: idSchema,
   scopeDigest: sha256Schema,
@@ -556,6 +537,36 @@ export const problemBatchReceiptSchema = z.strictObject({
     }),
   ),
 });
+export const reportProblemBatchScopeSchema = reportProblemReviewScopeSchema.pick({
+  reportId: true,
+  reportRevisionId: true,
+});
+export const reportProblemBatchPreviewInputSchema = reportProblemBatchScopeSchema.extend({
+  commandId: commandIdSchema,
+  excludeDraftResultIds: z.array(idSchema).max(10000).optional(),
+});
+export const reportProblemBatchCommitSchema = commitProblemBatchInputSchema.omit({ problemIds: true });
+export const reportProblemBatchCountSchema = z.strictObject({
+  eligibleCount: z.number().int().min(0),
+  resultIds: z.array(idSchema),
+});
+const reportProblemBatchItemSchema = z.strictObject({
+  resultId: idSchema,
+  resultRevisionId: idSchema,
+  title: titleSchema,
+  observation: z.string(),
+  problemId: idSchema.nullable(),
+  rowVersion: persistedRowVersionSchema.nullable(),
+  reason: z.string().nullable(),
+});
+export const reportProblemBatchPreviewSchema = reportProblemBatchScopeSchema.extend({
+  previewId: idSchema,
+  scopeDigest: sha256Schema,
+  items: z.array(reportProblemBatchItemSchema),
+  eligibleCount: z.number().int().min(0),
+  batchCount: z.number().int().min(0),
+});
+export const reportProblemBatchReceiptSchema = problemBatchReceiptSchema.merge(reportProblemBatchScopeSchema);
 export const issueListResponseSchema = z.strictObject({
   issues: z.array(issueSchema),
 });

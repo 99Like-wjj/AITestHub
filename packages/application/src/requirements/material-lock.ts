@@ -59,28 +59,35 @@ export async function lockRequirementForTestAsset(
       422,
     );
   // Resolve the current head in a new statement after waiting for the requirement row.
-  const locked = requirement.material_lock_version_id
+  const current = await currentRequirementMaterialHead(
+    tx,
+    projectId,
+    requirement.id,
+  );
+  const anchor = requirement.material_lock_version_id
     ? await materialVersion(tx, projectId, requirement.material_lock_version_id)
-    : await currentRequirementMaterialHead(tx, projectId, requirement.id);
+    : current;
   const basis =
-    scope.basisVersionId && scope.basisVersionId !== locked.id
+    scope.basisVersionId && scope.basisVersionId !== current.id
       ? await materialVersion(tx, projectId, scope.basisVersionId)
-      : locked;
+      : current;
   if (!requirement.material_lock_version_id)
     await tx.query(
       `UPDATE app.requirements
        SET material_lock_version_id=$3,material_locked_at=clock_timestamp(),material_locked_by=$4
        WHERE project_id=$1 AND id=$2`,
-      [projectId, requirement.id, locked.id, actorId],
+      [projectId, requirement.id, anchor.id, actorId],
     );
   return {
     requirementId: requirement.id,
     basisVersionId: basis.id,
     basisVersionNo: basis.version_no,
-    lockedVersionId: locked.id,
-    lockedVersionNo: locked.version_no,
+    lockedVersionId: anchor.id,
+    lockedVersionNo: anchor.version_no,
+    currentVersionId: current.id,
+    currentVersionNo: current.version_no,
     warning:
-      basis.id === locked.id ? null : 'REQUIREMENT_BASIS_DIFFERS_FROM_LOCKED',
+      basis.id === current.id ? null : 'REQUIREMENT_BASIS_DIFFERS_FROM_CURRENT',
   };
 }
 
@@ -120,7 +127,8 @@ export const requirementBasisProjection = `CASE WHEN locked_material.id IS NOT N
     'requirementId',basis_material.requirement_id,
     'basisVersionId',basis_material.id,'basisVersionNo',basis_material.version_no,
     'lockedVersionId',locked_material.id,'lockedVersionNo',locked_material.version_no,
-    'warning',CASE WHEN basis_material.id<>locked_material.id THEN 'REQUIREMENT_BASIS_DIFFERS_FROM_LOCKED' END
+    'currentVersionId',current_material.id,'currentVersionNo',current_material.version_no,
+    'warning',CASE WHEN basis_material.id<>current_material.id THEN 'REQUIREMENT_BASIS_DIFFERS_FROM_CURRENT' END
   ) END AS requirement_basis`;
 
 // The expressions are fixed SQL fragments of the callers' asset queries.
@@ -130,5 +138,44 @@ export function requirementBasisJoins(
 ): string {
   return `LEFT JOIN app.requirement_versions basis_material ON basis_material.project_id=${project} AND basis_material.id=${version}
     LEFT JOIN app.requirements basis_requirement ON basis_requirement.project_id=basis_material.project_id AND basis_requirement.id=basis_material.requirement_id
-    LEFT JOIN app.requirement_versions locked_material ON locked_material.project_id=basis_requirement.project_id AND locked_material.id=basis_requirement.material_lock_version_id`;
+    LEFT JOIN app.requirement_versions locked_material ON locked_material.project_id=basis_requirement.project_id AND locked_material.id=basis_requirement.material_lock_version_id
+    LEFT JOIN LATERAL (
+      SELECT h.id,h.version_no FROM app.requirement_versions h WHERE h.project_id=basis_requirement.project_id
+        AND h.requirement_id=basis_requirement.id ORDER BY h.version_no DESC LIMIT 1
+    ) current_material ON true`;
+}
+
+export async function lockUsableRequirementVersion(
+  tx: SqlExecutor,
+  projectId: string,
+  versionId: string,
+  requireCurrent: boolean,
+) {
+  const owner = (
+    await tx.query<{ id: string; archived_at: Date | null }>(
+      `SELECT r.id,r.archived_at
+       FROM app.requirements r JOIN app.requirement_versions v
+         ON v.project_id=r.project_id AND v.requirement_id=r.id
+       WHERE r.project_id=$1 AND v.id=$2 FOR SHARE OF r`,
+      [projectId, versionId],
+    )
+  ).rows[0];
+  if (!owner) throw new DomainError('NOT_FOUND', '此项目没有该需求资料。', 404);
+  if (owner.archived_at)
+    throw new DomainError(
+      'PRECONDITIONS_MISSING',
+      '需求已归档，历史范围可查阅。',
+      422,
+    );
+  if (
+    requireCurrent &&
+    (await currentRequirementMaterialHead(tx, projectId, owner.id)).id !==
+      versionId
+  )
+    throw new DomainError(
+      'PRECONDITIONS_MISSING',
+      '需求已有新版资料，请先确认当前计划范围。',
+      422,
+    );
+  return owner.id;
 }

@@ -18,6 +18,9 @@ import {
   confirmProblemInputSchema,
   dismissProblemInputSchema,
   previewProblemBatchInputSchema,
+  reportProblemBatchScopeSchema,
+  reportProblemBatchPreviewInputSchema,
+  reportProblemBatchCommitSchema,
   commitProblemBatchInputSchema,
 } from '../../../contracts/src/issues.js';
 import type { Database } from '../../../persistence/src/database.js';
@@ -129,6 +132,59 @@ export function registerIssueTools(
           decision: i.input,
         },
         links: [`/api/v1/projects/${i.projectId}/problems/${i.id}`],
+      };
+    },
+  );
+  add(
+    'ath_problems',
+    problemDescription,
+    'report-batch-count',
+    z.strictObject({
+      op: z.literal('report-batch-count'),
+      ...project,
+      input: reportProblemBatchScopeSchema,
+    }),
+    'read',
+    (a, i) => problems.reportBatchCount(a, i.projectId, i.input),
+  );
+  add(
+    'ath_problems',
+    problemDescription,
+    'preview-report-batch',
+    z.strictObject({
+      op: z.literal('preview-report-batch'),
+      ...project,
+      input: reportProblemBatchPreviewInputSchema.omit({
+        excludeDraftResultIds: true,
+      }),
+    }),
+    'read',
+    (a, i) => problems.previewReportBatch(a, i.projectId, i.input),
+  );
+  add(
+    'ath_problems',
+    problemDescription,
+    'confirm-report-batch',
+    z.strictObject({
+      op: z.literal('confirm-report-batch'),
+      ...project,
+      input: reportProblemBatchCommitSchema,
+    }),
+    'write',
+    (a, i) => problems.confirmReportBatch(a, i.projectId, i.input),
+    async (a, i) => {
+      const preview = await problems.reportBatchConfirmation(
+        a,
+        i.projectId,
+        i.input,
+      );
+      return {
+        reason: 'precise-scope',
+        summary: '将本轮报告预览中符合条件的失败项转为待认领缺陷。',
+        scope: preview,
+        links: [
+          '/api/v1/projects/' + i.projectId + '/reports/' + preview.reportId,
+        ],
       };
     },
   );

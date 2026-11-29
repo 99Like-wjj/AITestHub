@@ -14,6 +14,8 @@ export interface IssueRow {
   number: string;
   requirement_id: string;
   requirement_version_id: string | null;
+  module_id: string | null;
+  module_title: string | null;
   title: string;
   description: string;
   severity: 'severe' | 'normal' | 'minor';
@@ -39,6 +41,9 @@ export const issueDto = (row: IssueRow): Issue =>
     number: `BUG-${row.number.padStart(5, '0')}`,
     requirementId: row.requirement_id,
     requirementVersionId: row.requirement_version_id,
+    ...(row.module_id && row.module_title
+      ? { responsibilityModule: { id: row.module_id, title: row.module_title } }
+      : {}),
     title: row.title,
     description: row.description,
     severity: row.severity,

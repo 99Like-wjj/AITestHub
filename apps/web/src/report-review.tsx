@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Form, Input, Select, Skeleton, Space, Tag } from 'antd';
+import { Alert, Button, Form, Input, Select, Space, Tag } from 'antd';
 import type { z } from 'zod';
 import type { reportFactsSchema } from '../../../packages/contracts/src/ui-results';
 import type { ReportHandling } from '../../../packages/contracts/src/report-handling';
@@ -10,8 +10,6 @@ import {
   webDismissProblemInputSchema,
   problemDismissalReceiptSchema,
   problemConfirmationReceiptSchema,
-  webProblemBatchPreviewSchema,
-  problemBatchReceiptSchema,
 } from '../../../packages/contracts/src/issues';
 import type {
   Issue,
@@ -22,7 +20,6 @@ import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { IssueEditor } from './issue-forms';
 import type { EditorTarget } from './issue-forms';
-import { ProblemConfirmationBatch } from './issue-batch';
 import { problemStateLabels, useIssueContext } from './issue-context';
 import {
   ReportReceiptControl,
@@ -51,10 +48,6 @@ const dismissOptions: { value: Category; label: string }[] = [
   { value: 'expectationChange', label: '业务预期变化' },
   { value: 'notDefect', label: '非缺陷' },
 ];
-
-export function isBatchReviewable(problem: Candidate) {
-  return problem.state === 'pendingConfirmation' && !problem.latestReviewRetest;
-}
 
 export function reportProblemLabel(problem: Candidate) {
   return problem.state === 'pendingConfirmation' && problem.latestReviewRetest
@@ -627,179 +620,5 @@ function ReviewDisposition({
         )}
       </Form>
     </CommandDialog>
-  );
-}
-
-export function ReportReviewBatch({
-  project,
-  userId,
-  rows,
-  session,
-  onClose,
-  onSaved,
-}: {
-  project: Project;
-  userId: string;
-  rows: {
-    candidate: Candidate;
-    scope: ReportProblemReviewScope;
-    title: string;
-    evidence: string;
-  }[];
-  session: string;
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const { requirements, members } = useIssueContext(project.id, true, userId);
-  const [loaded, setLoaded] = useState<Problem[]>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.all(
-      rows.map(async ({ candidate }) => {
-        const { problem } = await readProblem(
-          project.id,
-          candidate.id,
-          controller.signal,
-        );
-        // Retain the row version from the exact reviewed selection, so an intervening
-        // change is shown by the server as an ineligible item.
-        return { ...problem, rowVersion: candidate.rowVersion };
-      }),
-    ).then(
-      (items) => {
-        if (!controller.signal.aborted) setLoaded(items);
-      },
-      (failure: unknown) => {
-        if (!controller.signal.aborted) setError(describeError(failure));
-      },
-    );
-    return () => controller.abort();
-  }, [project.id, rows]);
-  const target = useMemo(
-    () => (loaded ? { session, problems: loaded } : null),
-    [loaded, session],
-  );
-  const basis = useMemo(
-    () => new Map(rows.map(({ candidate, ...row }) => [candidate.id, row])),
-    [rows],
-  );
-  if (!target)
-    return (
-      <section className="report-inline-command">
-        <h2>批量确认范围</h2>
-        {error ? (
-          <Alert type="error" showIcon title={error} />
-        ) : (
-          <Skeleton active />
-        )}
-        <Button onClick={onClose}>关闭</Button>
-      </section>
-    );
-  return (
-    <ProblemConfirmationBatch
-      projectId={project.id}
-      target={target}
-      requirements={requirements}
-      members={members}
-      reportBasis={basis}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
-  );
-}
-
-export function ReportBatchRecovery({
-  projectId,
-  reportId,
-  onChanged,
-}: {
-  projectId: string;
-  reportId: string;
-  onChanged: () => Promise<void>;
-}) {
-  const preview = useReportCommandRecovery(
-    projectId,
-    'problems.preview-confirm',
-    reportId,
-  );
-  const commit = useReportCommandRecovery(
-    projectId,
-    'problems.confirm-batch',
-    reportId,
-  );
-  const [receipt, setReceipt] =
-    useState<z.infer<typeof problemBatchReceiptSchema>>();
-  if (
-    !preview.commandId &&
-    !commit.commandId &&
-    !receipt &&
-    !preview.message &&
-    !commit.message
-  )
-    return null;
-  return (
-    <section className="report-inline-command" aria-label="原批量处理回执">
-      <h2>原批量处理回执</h2>
-      <ReportReceiptControl
-        recovery={preview}
-        onCheck={() => {
-          const original = preview.commandId;
-          void preview.check(
-            webProblemBatchPreviewSchema,
-            (value) => {
-              if (
-                value.previewId !== original ||
-                value.items.some(
-                  (row) => row.decision.reportReview?.reportId !== reportId,
-                )
-              )
-                throw new Error('原预览没有绑定当前报告。');
-            },
-            () => undefined,
-          );
-        }}
-      />
-      <ReportReceiptControl
-        recovery={commit}
-        onCheck={() => {
-          void commit.check(
-            problemBatchReceiptSchema,
-            async (value) => {
-              setReceipt(value);
-              await onChanged();
-            },
-            () => undefined,
-          );
-        }}
-      />
-      {receipt && (
-        <ul>
-          {receipt.results.map((row) => (
-            <li key={row.problemId}>
-              {
-                {
-                  confirmed: '已确认',
-                  alreadyConfirmed: '此前已确认',
-                  conflict: '并发冲突',
-                  skipped: '已跳过',
-                }[row.status]
-              }
-              {' · '}
-              {row.issue ? (
-                <a
-                  href={`#issues?${new URLSearchParams({ projectId, issueId: row.issue.id })}`}
-                >
-                  {row.issue.number} · {row.issue.title}
-                </a>
-              ) : (
-                row.problemId
-              )}
-              {row.code ? ' · ' + row.code : ''}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

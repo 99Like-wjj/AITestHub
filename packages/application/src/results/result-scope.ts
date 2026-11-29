@@ -36,6 +36,9 @@ export async function readResultScope(
     revisionNo: row.revision_no,
     approvalSnapshotId: fixed.data.approvalSnapshotId,
     title: content.title,
+    ...('requirementBasis' in fixed.data && fixed.data.requirementBasis
+      ? { requirementBasis: fixed.data.requirementBasis }
+      : {}),
     ...('dataRow' in fixed.data && fixed.data.dataRow
       ? { dataRow: fixed.data.dataRow }
       : {}),

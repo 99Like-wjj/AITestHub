@@ -365,7 +365,8 @@ function PlanEditor({
                 : [];
             });
             const versionId =
-              handoff.versionId ?? candidates[0]?.requirementVersionId;
+              handoff.versionId ??
+              candidates[0]?.requirementBasis?.currentVersionId;
             if (kind === 'UI' && versionId)
               form.setFieldValue('requirementVersionId', versionId);
             const expected = new Map(
@@ -379,7 +380,7 @@ function PlanEditor({
             );
             const selected = candidates.filter((item) =>
               kind === 'UI'
-                ? item.requirementVersionId === versionId &&
+                ? item.requirementBasis?.currentVersionId === versionId &&
                   current.get(item.id)?.eligible === true &&
                   current.get(item.id)?.approvedRevisionId ===
                     item.revisionId &&
@@ -419,11 +420,22 @@ function PlanEditor({
       plan?.id ?? null,
       plan ? '修改计划范围' : '新建计划',
       async (key) => {
+        const originalApprovals = new Map(
+          plan?.kind === 'UI'
+            ? plan.items.map((item) => [item.caseId, item.approvalSnapshotId])
+            : [],
+        );
         const approvalBasis =
-          !plan && kind === 'UI' && handoff?.kind === 'UI'
-            ? handoff.approvalBasis.filter(({ caseId }) =>
-                caseIds.includes(caseId),
-              )
+          kind === 'UI'
+            ? caseIds.flatMap((caseId) => {
+                const approvalSnapshotId =
+                  (!upgrading && !refreshCaseIds.includes(caseId)
+                    ? originalApprovals.get(caseId)
+                    : undefined) ?? eligibleUi.get(caseId)?.approvalSnapshotId;
+                return approvalSnapshotId
+                  ? [{ caseId, approvalSnapshotId }]
+                  : [];
+              })
             : [];
         const input = {
           commandId: key,
@@ -458,11 +470,29 @@ function PlanEditor({
       onClose();
     }
   }
+  const existingUiVersion =
+    plan?.kind === 'UI' ? plan.requirementVersionId : undefined;
+  const planRequirement = navigation.requirements.find((requirement) =>
+    requirement.versions.some((version) => version.id === existingUiVersion),
+  );
+  const upgrading = Boolean(
+    existingUiVersion &&
+    selectedVersion &&
+    existingUiVersion !== selectedVersion,
+  );
+  const oldMaterial = Boolean(
+    planRequirement &&
+    selectedVersion &&
+    planRequirement.currentVersionId !== selectedVersion,
+  );
   const cases = assets.filter(
     (asset) =>
       asset.targetType === 'case' &&
       !asset.removedAt &&
-      (kind === 'API' || asset.requirementVersionId === selectedVersion),
+      (kind === 'API' ||
+        asset.requirementBasis?.currentVersionId === selectedVersion ||
+        (oldMaterial &&
+          planRequirement?.id === asset.requirementBasis?.requirementId)),
   );
   const originalIds = new Set(plan?.items.map((item) => item.caseId));
   const eligibleUi = new Map(eligibility.map((item) => [item.caseId, item]));
@@ -483,9 +513,12 @@ function PlanEditor({
       ]),
     ),
   );
+  const selectedMaterialNo = navigation.requirements
+    .flatMap((requirement) => requirement.versions)
+    .find((version) => version.id === selectedVersion)?.versionNo;
   const invalidSelection = caseIds.some(
     (id) =>
-      (!originalIds.has(id) || refreshCaseIds.includes(id)) &&
+      (upgrading || !originalIds.has(id) || refreshCaseIds.includes(id)) &&
       (kind === 'UI' ? !eligibleUi.get(id)?.eligible : !apiReady.has(id)),
   );
   return (
@@ -521,6 +554,7 @@ function PlanEditor({
                 loading ||
                 !caseIds.length ||
                 command.uncertain ||
+                oldMaterial ||
                 invalidSelection
               }
               loading={pending}
@@ -542,7 +576,7 @@ function PlanEditor({
           }
           description={
             kind === 'UI'
-              ? '同一需求版本下可逐条选入。修改计划时，原固定项只有勾选更新才会换修订。'
+              ? '同一需求下可逐条选入。切换资料时会重新核对已选范围，同版修改可逐条刷新用例修订。'
               : '可选择本项目各需求的接口用例。开始预览显示试跑资格和目标环境缺口。'
           }
           className="section-alert"
@@ -585,7 +619,10 @@ function PlanEditor({
           layout="vertical"
           onValuesChange={(changed: Partial<PlanFields>) => {
             setDirty(true);
-            if ('requirementVersionId' in changed) setCaseIds([]);
+            if ('requirementVersionId' in changed) {
+              setRefreshCaseIds([]);
+              if (!plan) setCaseIds([]);
+            }
           }}
           onFinish={(values: {
             name: string;
@@ -630,13 +667,31 @@ function PlanEditor({
                 rules={[{ required: true, message: '选择明确需求版本' }]}
               >
                 <Select
-                  disabled={locked || Boolean(plan)}
-                  options={navigation.requirements.flatMap((requirement) =>
-                    requirement.versions.map((version) => ({
-                      value: version.id,
-                      label: `${requirement.title} · v${version.versionNo}`,
-                    })),
-                  )}
+                  disabled={locked}
+                  options={navigation.requirements
+                    .filter(
+                      (requirement) =>
+                        !requirement.archived &&
+                        (!plan || requirement.id === planRequirement?.id),
+                    )
+                    .flatMap((requirement) =>
+                      requirement.versions
+                        .filter(
+                          (version) =>
+                            version.id === requirement.currentVersionId ||
+                            version.id === existingUiVersion,
+                        )
+                        .map((version) => ({
+                          value: version.id,
+                          label:
+                            requirement.title +
+                            ' · v' +
+                            version.versionNo +
+                            (version.id === requirement.currentVersionId
+                              ? ' · 当前'
+                              : ' · 原固定范围'),
+                        })),
+                    )}
                 />
               </Form.Item>
             )}
@@ -645,6 +700,11 @@ function PlanEditor({
             </Form.Item>
           </div>
         </Form>
+        {oldMaterial && (
+          <p className="caption">
+            此计划引用旧资料。选择当前资料后，从原已选用例中核对并保存新范围。
+          </p>
+        )}
         <Typography.Paragraph>
           已明确选择 {caseIds.length} 条。
           {kind === 'UI'
@@ -706,6 +766,19 @@ function PlanEditor({
                       requirementNames.has(asset.requirementVersionId)
                         ? `· ${requirementNames.get(asset.requirementVersionId)} `
                         : ''}
+                      {kind === 'UI' &&
+                        selectedMaterialNo &&
+                        asset.requirementBasis &&
+                        asset.requirementBasis.basisVersionId !==
+                          selectedVersion && (
+                          <>
+                            {' '}
+                            · 编写依据 v{
+                              asset.requirementBasis.basisVersionNo
+                            }{' '}
+                            · 本轮 v{selectedMaterialNo}
+                          </>
+                        )}
                       · 当前编辑 r{asset.revisionNo} ·{' '}
                       {'reviewState' in asset
                         ? reviewLabels[asset.reviewState]

@@ -294,7 +294,17 @@ export const latestApprovedResponseSchema = z.strictObject({
   approval: approvalSnapshotSchema,
   snapshot: approvalContentSnapshotSchema,
 });
+const assetNavigationEntrySchema = z.strictObject({
+  id: idSchema,
+  requirementId: idSchema,
+  requirementVersionId: idSchema,
+  parentId: idSchema.nullable(),
+  targetType: z.enum(['scenario', 'case']),
+  title: titleSchema,
+  module: assetModuleSchema.optional(),
+});
 export const assetNavigationSchema = z.strictObject({
+  directory: z.array(assetNavigationEntrySchema).optional(),
   requirements: z.array(
     z.strictObject({
       id: idSchema,
@@ -318,5 +328,6 @@ export const assetNavigationSchema = z.strictObject({
 
 export const assetNavigationQuerySchema = z.strictObject({
   kind: kindSchema,
+  includeDirectory: z.boolean().default(false),
   includeArchivedRequirements: z.boolean().default(true),
 });

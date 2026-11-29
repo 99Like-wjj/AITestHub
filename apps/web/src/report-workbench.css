@@ -23,7 +23,14 @@
 }
 
 .report-workbench-controls > .ant-select {
-  min-width: min(156px, 100%);
+  width: min(158px, 100%);
+}
+.report-workbench-controls > .ant-btn,
+.report-batch-entry {
+  flex-shrink: 0;
+}
+.report-batch-entry > .ant-btn {
+  min-width: 132px;
 }
 
 .report-workbench-content {
@@ -96,10 +103,30 @@
   gap: 12px;
   min-width: 0;
   grid-template-columns: clamp(190px, 17vw, 236px) minmax(0, 1fr) clamp(
-      286px,
-      26vw,
-      358px
+      280px,
+      23vw,
+      320px
     );
+}
+.report-desk-grid.report-desk-rail-closed {
+  grid-template-columns: clamp(190px, 17vw, 236px) minmax(0, 1fr) 44px;
+}
+.report-desk-rail-closed .report-review-rail {
+  padding: 9px;
+  overflow: visible;
+}
+.report-rail-caption {
+  display: none;
+}
+.report-pane-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+.report-pane-heading h2 {
+  margin-block-end: 0;
 }
 
 .report-evidence-coverage {
@@ -184,6 +211,12 @@
 
 .report-scene-label {
   display: flex;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
   justify-content: space-between;
   gap: 6px;
   padding: 8px 4px 4px;
@@ -191,6 +224,15 @@
   font-weight: 600;
 }
 
+.report-scene-label span::before {
+  content: '›';
+  display: inline-block;
+  margin-inline-end: 6px;
+  color: var(--muted);
+}
+.report-scene-label[aria-expanded='true'] span::before {
+  transform: rotate(90deg);
+}
 .report-scene-label small {
   white-space: nowrap;
 }
@@ -441,8 +483,13 @@
 }
 
 @media (max-width: 1040px) {
-  .report-desk-grid {
+  .report-desk-grid,
+  .report-desk-grid.report-desk-rail-closed {
     grid-template-columns: minmax(162px, 0.8fr) minmax(0, 3fr);
+  }
+
+  .report-rail-caption {
+    display: inline;
   }
 
   .report-review-rail {
@@ -454,7 +501,12 @@
 }
 
 @media (max-width: 650px) {
-  .report-desk-grid {
+  .report-workbench-controls {
+    justify-content: flex-start;
+  }
+
+  .report-desk-grid,
+  .report-desk-grid.report-desk-rail-closed {
     grid-template-columns: minmax(0, 1fr);
   }
 

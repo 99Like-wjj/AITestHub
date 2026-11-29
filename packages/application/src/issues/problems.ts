@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
 import {
   problemSchema,
   problemListQuerySchema,
@@ -18,11 +19,13 @@ import {
   previewProblemBatchInputSchema,
   commitProblemBatchInputSchema,
   problemBatchPreviewSchema,
-  webProblemBatchPreviewSchema,
-  webPreviewProblemBatchInputSchema,
   problemBatchReceiptSchema,
+  reportProblemBatchScopeSchema,
+  reportProblemBatchPreviewInputSchema,
+  reportProblemBatchPreviewSchema,
+  reportProblemBatchCommitSchema,
+  reportProblemBatchReceiptSchema,
   type Problem,
-  type ReportProblemReviewScope,
 } from '../../../contracts/src/issues.js';
 import {
   resultItemSchema,
@@ -62,28 +65,83 @@ import {
 } from './review-evidence.js';
 
 type ReviewConfirmation = ReturnType<typeof webConfirmProblemInputSchema.parse>;
+type ReportBatchItem = z.infer<
+  typeof reportProblemBatchPreviewSchema
+>['items'][number];
+const reportBatchSize = 100;
 
-function batchReportScope(
-  decisions: readonly {
-    decision: { reportReview?: ReportProblemReviewScope | undefined };
-  }[],
+type ReportBatchRow = {
+  result_id: string;
+  current_revision_id: string;
+  source_revision_id: string | null;
+  title: string;
+  observation: string;
+  outcome: string;
+  problem_id: string | null;
+  row_version: number | null;
+  state: ProblemRow['state'] | null;
+  is_archived: boolean;
+  already_linked: boolean;
+  reviewed: boolean;
+  has_evidence: boolean;
+};
+
+function reportBatchExclusion(
+  row: ReportBatchRow,
+  drafts: ReadonlySet<string>,
 ) {
-  const report = decisions.find(({ decision }) => decision.reportReview)
-    ?.decision.reportReview;
+  if (row.already_linked || row.state === 'confirmed') return '已有正式缺陷。';
+  if (row.state === 'dismissed') return '此候选已排除。';
+  if (row.is_archived) return '所属需求已归档。';
   if (
-    report &&
-    decisions.some(
-      ({ decision }) =>
-        decision.reportReview?.reportId !== report.reportId ||
-        decision.reportReview?.reportRevisionId !== report.reportRevisionId,
-    )
+    row.outcome !== 'failed' ||
+    (row.source_revision_id &&
+      row.source_revision_id !== row.current_revision_id)
   )
-    throw new DomainError(
-      'BUSINESS_CONFLICT',
-      '批量预览需要同一份当前报告及报告修订。',
-      409,
-    );
-  return report;
+    return '采集结果已更正，请逐条核对。';
+  if (row.reviewed || drafts.has(row.result_id))
+    return '已有人工复核或复测记录，请逐条处理。';
+  if (!row.problem_id) return '缺少明确的候选和需求归属，请逐条处理。';
+  if (!row.observation.trim() && !row.has_evidence)
+    return '缺少实际观察及已核验的证据。';
+  return null;
+}
+
+async function reportBatchRows(
+  tx: SqlExecutor,
+  projectId: string,
+  runId: string,
+  resultId?: string,
+) {
+  const rows = await tx.query<ReportBatchRow>(
+    `SELECT r.id result_id,r.current_revision_id,p.source_result_revision_id source_revision_id,
+      COALESCE(p.title,rr.content#>>'{resultSummary,title}',i.snapshot#>>'{content,title}','执行结果') title,
+      COALESCE(rr.content->>'actualObservations','') observation,rr.content->>'originalOutcome' outcome,
+      p.id problem_id,p.row_version,p.state,req.archived_at IS NOT NULL is_archived,
+      EXISTS(SELECT 1 FROM app.issue_result_links l JOIN app.issues existing ON existing.id=l.issue_id
+        WHERE l.project_id=r.project_id AND l.result_id=r.id
+          AND l.source_revision_id=r.current_revision_id AND existing.merged_into_id IS NULL) already_linked,
+      (r.current_assessment_revision_id IS NOT NULL OR EXISTS(
+        SELECT 1 FROM app.audit_events e WHERE e.project_id=r.project_id AND (
+          (e.action='problem.review-retest' AND e.object_id=p.id) OR
+          (e.action='result.human-retest' AND e.object_id=r.id
+            AND e.payload#>>'{reportReview,resultRevisionId}'=r.current_revision_id::text)
+        )
+      )) reviewed,
+      EXISTS(SELECT 1 FROM app.result_evidence_links l JOIN app.run_evidence e ON e.id=l.evidence_id
+        JOIN app.file_resources f ON f.id=e.file_id AND f.project_id=r.project_id
+        WHERE l.result_id=r.id AND rr.content->'evidenceRefs' ? e.local_evidence_id
+          AND f.status='verified' AND f.deleted_at IS NULL) has_evidence
+    FROM app.results r JOIN app.run_items i ON i.id=r.run_item_id
+    JOIN app.result_revisions rr ON rr.result_id=r.id AND rr.id=r.current_revision_id
+    LEFT JOIN app.problem_candidates p ON p.project_id=r.project_id AND p.source_result_id=r.id
+    LEFT JOIN app.requirements req ON req.project_id=p.project_id AND req.id=p.requirement_id
+    WHERE r.project_id=$1 AND r.run_id=$2 AND ($3::uuid IS NULL OR r.id=$3)
+      AND (p.id IS NOT NULL OR rr.content->>'originalOutcome'='failed')
+    ORDER BY i.ordinal,r.id`,
+    [projectId, runId, resultId ?? null],
+  );
+  return rows.rows;
 }
 
 interface ProblemRow {
@@ -91,6 +149,8 @@ interface ProblemRow {
   project_id: string;
   requirement_id: string;
   requirement_version_id: string | null;
+  module_id: string | null;
+  module_title: string | null;
   run_id: string;
   source_result_id: string | null;
   source_result_revision_id: string | null;
@@ -115,6 +175,9 @@ const dto = (row: ProblemRow): Problem =>
     projectId: row.project_id,
     requirementId: row.requirement_id,
     requirementVersionId: row.requirement_version_id,
+    ...(row.module_id && row.module_title
+      ? { responsibilityModule: { id: row.module_id, title: row.module_title } }
+      : {}),
     runId: row.run_id,
     sourceResultId: row.source_result_id,
     sourceResultRevisionId: row.source_result_revision_id,
@@ -234,8 +297,8 @@ export async function ensureFailedProblemInTransaction(
   const id = randomUUID();
   const inserted = (
     await tx.query<{ id: string }>(
-      `INSERT INTO app.problem_candidates(id,project_id,requirement_id,requirement_version_id,run_id,source_result_id,source_result_revision_id,title,description,suggested_severity,source,created_by)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'normal',$10,$11) ON CONFLICT(source_result_id) WHERE source_result_id IS NOT NULL DO NOTHING RETURNING id`,
+      `INSERT INTO app.problem_candidates(id,project_id,requirement_id,requirement_version_id,run_id,source_result_id,source_result_revision_id,title,description,suggested_severity,source,created_by,module_id,module_title)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'normal',$10,$11,$12,$13) ON CONFLICT(source_result_id) WHERE source_result_id IS NOT NULL DO NOTHING RETURNING id`,
       [
         id,
         projectId,
@@ -249,6 +312,12 @@ export async function ensureFailedProblemInTransaction(
           '此原始结果判断为失败，但未提供观察正文；只登记待确认，不推断正式缺陷。',
         source.kind === 'API' ? 'apiResult' : 'uiResult',
         actor.userId,
+        item.directory?.requirementId === version.requirement_id
+          ? (item.directory.module?.id ?? null)
+          : null,
+        item.directory?.requirementId === version.requirement_id
+          ? (item.directory.module?.title ?? null)
+          : null,
       ],
     )
   ).rows[0];
@@ -295,7 +364,7 @@ export class ProblemService {
       await requireProject(tx, actor, projectId, 'project.read');
       const rows = await tx.query<ProblemRow>(
         `${problemSelect} WHERE p.project_id=$1 AND ($2::text IS NULL OR p.state=$2) AND ($3::uuid IS NULL OR p.requirement_id=$3) AND ($4::uuid IS NULL OR p.run_id=$4)
-      AND (NOT $5 OR EXISTS(SELECT 1 FROM app.requirement_participants rp WHERE rp.requirement_id=p.requirement_id AND rp.user_id=$6 AND rp.active)) AND ($7='' OR position(lower($7) in lower(p.title||' '||p.description))>0) AND ($8 OR NOT EXISTS(SELECT 1 FROM app.requirements ar WHERE ar.id=p.requirement_id AND ar.project_id=p.project_id AND ar.archived_at IS NOT NULL)) AND ($9::text IS NULL OR ($9='unspecified' AND p.requirement_version_id IS NULL) OR p.requirement_version_id::text = $9) AND (NOT $10::boolean OR p.state<>'pendingConfirmation') ORDER BY p.created_at DESC,p.id LIMIT 200`,
+      AND (NOT $5 OR EXISTS(SELECT 1 FROM app.requirement_participants rp WHERE rp.requirement_id=p.requirement_id AND rp.user_id=$6 AND rp.active)) AND ($7='' OR position(lower($7) in lower(p.title||' '||p.description))>0) AND ($8 OR NOT EXISTS(SELECT 1 FROM app.requirements ar WHERE ar.id=p.requirement_id AND ar.project_id=p.project_id AND ar.archived_at IS NOT NULL)) AND ($9::text IS NULL OR ($9='unspecified' AND p.requirement_version_id IS NULL) OR p.requirement_version_id::text = $9) AND (NOT $10::boolean OR p.state<>'pendingConfirmation') AND ($11::uuid IS NULL OR p.module_id=$11) ORDER BY p.created_at DESC,p.id LIMIT 200`,
         [
           projectId,
           input.state ?? null,
@@ -307,6 +376,7 @@ export class ProblemService {
           input.includeArchivedRequirements,
           input.requirementVersion ?? null,
           input.decidedOnly ?? false,
+          input.moduleId ?? null,
         ],
       );
       return problemListResponseSchema.parse({ problems: rows.rows.map(dto) });
@@ -488,9 +558,16 @@ export class ProblemService {
               409,
             );
         }
+        const directory = reviewSource
+          ? scopeItemSchema.parse(reviewSource.snapshot).directory
+          : undefined;
+        const module =
+          directory?.requirementId === input.requirementId
+            ? directory.module
+            : undefined;
         const id = randomUUID();
         const inserted = await tx.query(
-          `INSERT INTO app.problem_candidates(id,project_id,requirement_id,requirement_version_id,run_id,title,description,suggested_severity,source,created_by,source_result_id,source_result_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'extraFinding',$9,$10,$11)
+          `INSERT INTO app.problem_candidates(id,project_id,requirement_id,requirement_version_id,run_id,title,description,suggested_severity,source,created_by,source_result_id,source_result_revision_id,module_id,module_title) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'extraFinding',$9,$10,$11,$12,$13)
           ON CONFLICT(source_result_id) WHERE source_result_id IS NOT NULL DO NOTHING RETURNING id`,
           [
             id,
@@ -504,6 +581,8 @@ export class ProblemService {
             actor.userId,
             anchoredResultId ?? null,
             anchoredRevisionId,
+            module?.id ?? null,
+            module?.title ?? null,
           ],
         );
         if (!inserted.rowCount && anchoredResultId) {
@@ -670,6 +749,12 @@ export class ProblemService {
     if (input.target === 'new')
       issue = await createIssueInTransaction(tx, actor, projectId, {
         ...input,
+        responsibilityModule:
+          input.requirementId === row.requirement_id &&
+          row.module_id &&
+          row.module_title
+            ? { id: row.module_id, title: row.module_title }
+            : undefined,
         source: 'confirmedProblem',
         resultIds: [],
       });
@@ -878,13 +963,227 @@ export class ProblemService {
       projectId,
     );
   }
+  async reportBatchCount(actor: ActorContext, projectId: string, raw: unknown) {
+    const scope = reportProblemBatchScopeSchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'reviews.approve');
+      const runId = await lockCurrentReport(tx, projectId, scope);
+      const rows = await reportBatchRows(tx, projectId, runId);
+      const drafts = new Set<string>();
+      const resultIds = rows
+        .filter((row) => !reportBatchExclusion(row, drafts))
+        .map((row) => row.result_id);
+      return { eligibleCount: resultIds.length, resultIds };
+    });
+  }
+
+  async previewReportBatch(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+  ) {
+    const input = reportProblemBatchPreviewInputSchema.parse(raw);
+    const { reportId, reportRevisionId } = input;
+    return this.operations.execute(
+      actor,
+      'problems.preview-report-batch',
+      input.commandId,
+      input,
+      async (tx) => {
+        await requireProject(tx, actor, projectId, 'reviews.approve');
+      },
+      async (tx) => {
+        const runId = await lockCurrentReport(tx, projectId, input);
+        const drafts = new Set(input.excludeDraftResultIds);
+        const items = (await reportBatchRows(tx, projectId, runId)).map(
+          (row): ReportBatchItem => ({
+            resultId: row.result_id,
+            resultRevisionId: row.current_revision_id,
+            title: row.title,
+            observation: row.observation.slice(0, 240),
+            problemId: row.problem_id,
+            rowVersion: row.row_version,
+            reason: reportBatchExclusion(row, drafts),
+          }),
+        );
+        const eligibleCount = items.filter(
+          (item) => item.reason === null,
+        ).length;
+        return reportProblemBatchPreviewSchema.parse({
+          previewId: input.commandId,
+          reportId,
+          reportRevisionId,
+          scopeDigest: semanticDigest({
+            projectId,
+            reportId,
+            reportRevisionId,
+            items,
+          }),
+          items,
+          eligibleCount,
+          batchCount: Math.ceil(eligibleCount / reportBatchSize),
+        });
+      },
+      projectId,
+    );
+  }
+
+  private async reportBatchSelection(
+    tx: SqlExecutor,
+    actor: ActorContext,
+    projectId: string,
+    input: z.infer<typeof reportProblemBatchCommitSchema>,
+  ) {
+    const stored = await tx.query<{ response: unknown }>(
+      "SELECT response FROM app.commands WHERE actor_id=$1 AND project_id=$2 AND operation='problems.preview-report-batch' AND key=$3 AND status='completed'",
+      [actor.userId, projectId, input.previewId],
+    );
+    const row = stored.rows[0];
+    if (!row)
+      throw new DomainError('NOT_FOUND', '没有本人对本轮报告的批量预览。', 404);
+    const preview = reportProblemBatchPreviewSchema.parse(row.response);
+    if (preview.scopeDigest !== input.scopeDigest) stale();
+    if (!preview.eligibleCount)
+      throw new DomainError(
+        'PRECONDITIONS_MISSING',
+        '本轮没有可批量转缺陷的失败项。',
+        422,
+      );
+    return preview;
+  }
+
+  async reportBatchConfirmation(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+  ) {
+    const input = reportProblemBatchCommitSchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'reviews.approve');
+      return this.reportBatchSelection(tx, actor, projectId, input);
+    });
+  }
+
+  async confirmReportBatch(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+  ) {
+    const input = reportProblemBatchCommitSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'problems.confirm-report-batch',
+      input.commandId,
+      input,
+      async (tx) => {
+        await requireProject(tx, actor, projectId, 'reviews.approve');
+        await lockIssueProject(tx, projectId);
+      },
+      async (tx) => {
+        const preview = await this.reportBatchSelection(
+          tx,
+          actor,
+          projectId,
+          input,
+        );
+        const scope = {
+          reportId: preview.reportId,
+          reportRevisionId: preview.reportRevisionId,
+        };
+        const runId = await lockCurrentReport(tx, projectId, scope);
+        const picked = preview.items.filter((item) => item.reason === null);
+        const drafts = new Set<string>();
+        const results: z.infer<
+          typeof reportProblemBatchReceiptSchema
+        >['results'] = [];
+        for (
+          let offset = 0;
+          offset < picked.length;
+          offset += reportBatchSize
+        ) {
+          for (const item of picked.slice(offset, offset + reportBatchSize)) {
+            const { problemId, resultId, resultRevisionId, rowVersion } = item;
+            if (!problemId || rowVersion === null)
+              throw new Error(
+                'The stored report preview has no candidate baseline',
+              );
+            await tx.query('SAVEPOINT report_batch_item');
+            try {
+              await tx.query(
+                'SELECT id FROM app.results WHERE id=$1 FOR UPDATE',
+                [resultId],
+              );
+              const [row] = await reportBatchRows(
+                tx,
+                projectId,
+                runId,
+                resultId,
+              );
+              if (
+                !row ||
+                row.problem_id !== problemId ||
+                row.current_revision_id !== resultRevisionId
+              )
+                stale();
+              const problem = await problemRow(tx, projectId, problemId);
+              const reason = reportBatchExclusion(row, drafts);
+              if (reason && problem.state !== 'confirmed')
+                throw new DomainError('PRECONDITIONS_MISSING', reason, 422);
+              const receipt = await this.confirmInTransaction(
+                tx,
+                actor,
+                projectId,
+                problemId,
+                {
+                  target: 'new',
+                  commandId: input.commandId,
+                  rowVersion,
+                  title: problem.title,
+                  description: problem.description,
+                  severity: problem.suggested_severity,
+                  assigneeId: null,
+                  requirementId: problem.requirement_id,
+                  requirementVersionId: problem.requirement_version_id,
+                  reportReview: { ...scope, resultId, resultRevisionId },
+                },
+                true,
+              );
+              results.push({
+                problemId,
+                issue: receipt.issue,
+                status: receipt.alreadyConfirmed
+                  ? 'alreadyConfirmed'
+                  : 'confirmed',
+                code: null,
+              });
+              await tx.query('RELEASE SAVEPOINT report_batch_item');
+            } catch (failure: unknown) {
+              await tx.query('ROLLBACK TO SAVEPOINT report_batch_item');
+              await tx.query('RELEASE SAVEPOINT report_batch_item');
+              if (!(failure instanceof DomainError)) throw failure;
+              results.push({
+                problemId,
+                issue: null,
+                status: 'conflict',
+                code: failure.code,
+              });
+            }
+          }
+        }
+        return reportProblemBatchReceiptSchema.parse({
+          ...scope,
+          previewId: preview.previewId,
+          scopeDigest: preview.scopeDigest,
+          results,
+        });
+      },
+      projectId,
+    );
+  }
+
   async previewBatch(actor: ActorContext, projectId: string, raw: unknown) {
     assertSafeResultContent(raw);
-    const input: ReturnType<typeof webPreviewProblemBatchInputSchema.parse> = (
-      actor.entrypoint === 'web'
-        ? webPreviewProblemBatchInputSchema
-        : previewProblemBatchInputSchema
-    ).parse(raw);
+    const input = previewProblemBatchInputSchema.parse(raw);
     return this.operations.execute(
       actor,
       'problems.preview-confirm',
@@ -894,8 +1193,6 @@ export class ProblemService {
         await requireProject(tx, actor, projectId, 'reviews.approve');
       },
       async (tx) => {
-        const report = batchReportScope(input.decisions);
-        if (report) await lockCurrentReport(tx, projectId, report);
         const items = [];
         for (const requested of input.decisions) {
           const row = await problemRow(tx, projectId, requested.problemId);
@@ -908,50 +1205,17 @@ export class ProblemService {
           if (!reason) {
             try {
               const decision = requested.decision;
-              if (decision.reportReview) {
-                if (row.state !== 'pendingConfirmation')
-                  throw new DomainError(
-                    'PRECONDITIONS_MISSING',
-                    '该候选不符合批量确认条件。',
-                    422,
-                  );
-                const source = await lockReportReview(
-                  tx,
-                  projectId,
-                  row.id,
-                  decision.reportReview,
-                );
-                await assertReportConfirmation(
-                  tx,
-                  projectId,
-                  row.id,
-                  decision.reportReview,
-                  source,
-                  true,
-                );
-              } else if (await latestReviewRetest(tx, projectId, row.id)) {
+              if (await latestReviewRetest(tx, projectId, row.id))
                 throw new DomainError(
                   'PRECONDITIONS_MISSING',
                   '已有人工复测记录，请在报告中单条复核。',
                   422,
                 );
-              }
               if (decision.target === 'existing') {
                 const target = await issueRow(tx, projectId, decision.issueId);
                 if (target.row_version !== decision.issueRowVersion)
                   reason = '目标正式缺陷基准已变化。';
               } else {
-                if (
-                  decision.reportReview &&
-                  (decision.requirementId !== row.requirement_id ||
-                    decision.requirementVersionId !==
-                      row.requirement_version_id)
-                )
-                  throw new DomainError(
-                    'BUSINESS_CONFLICT',
-                    '缺陷须保留候选的需求及版本。',
-                    409,
-                  );
                 await requireRequirement(
                   tx,
                   projectId,
@@ -974,7 +1238,7 @@ export class ProblemService {
         }
         const createdAt = new Date().toISOString();
         const scopeDigest = semanticDigest({ projectId, items });
-        return webProblemBatchPreviewSchema.parse({
+        return problemBatchPreviewSchema.parse({
           previewId: input.commandId,
           scopeDigest,
           items,
@@ -1003,11 +1267,7 @@ export class ProblemService {
           '没有本人在此项目的原问题确认预览。',
           404,
         );
-      return (
-        actor.entrypoint === 'web'
-          ? webProblemBatchPreviewSchema
-          : problemBatchPreviewSchema
-      ).parse(row.response);
+      return problemBatchPreviewSchema.parse(row.response);
     });
   }
   async batchSelectionPreview(
@@ -1049,11 +1309,7 @@ export class ProblemService {
         ).rows[0];
         if (!stored)
           throw new DomainError('NOT_FOUND', '没有本人原问题确认预览。', 404);
-        const preview: ReturnType<typeof webProblemBatchPreviewSchema.parse> = (
-          actor.entrypoint === 'web'
-            ? webProblemBatchPreviewSchema
-            : problemBatchPreviewSchema
-        ).parse(stored.response);
+        const preview = problemBatchPreviewSchema.parse(stored.response);
         if (
           preview.scopeDigest !== input.scopeDigest ||
           canonicalJson([...input.problemIds].sort()) !==
@@ -1064,8 +1320,6 @@ export class ProblemService {
             '提交不是原预览的精确问题集合；未扩大筛选。',
             409,
           );
-        const report = batchReportScope(preview.items);
-        if (report) await lockCurrentReport(tx, projectId, report);
         const results = [];
         const touchedIssues = new Set<string>();
         for (const [index, item] of preview.items.entries()) {

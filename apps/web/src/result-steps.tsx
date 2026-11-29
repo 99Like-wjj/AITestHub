@@ -194,6 +194,7 @@ export function ResultUiSteps({
   onStepSelect,
   onActionSelect,
   onOpen,
+  imageReading = false,
 }: {
   content: Content;
   scope?: Scope | undefined;
@@ -203,6 +204,7 @@ export function ResultUiSteps({
   onStepSelect?: ((ordinal: number) => void) | undefined;
   onActionSelect?: ((ordinal: number) => void) | undefined;
   onOpen: (item: EvidenceGalleryItem) => void;
+  imageReading?: boolean;
 }) {
   const steps = scope?.steps ?? [];
   const observations = content.stepObservations ?? [];
@@ -279,52 +281,6 @@ export function ResultUiSteps({
   }
   return (
     <div className="result-review-content">
-      {scope &&
-        (scope.preconditions.length > 0 ||
-          scope.expected ||
-          steps.length > 0) && (
-          <Collapse
-            size="small"
-            items={[
-              {
-                key: 'scope',
-                label: '用例依据与参考步骤',
-                children: (
-                  <div className="result-review-content">
-                    {scope.preconditions.length > 0 && (
-                      <div>
-                        <strong>前置条件</strong>
-                        <ul>
-                          {scope.preconditions.map((condition, index) => (
-                            <li key={index}>{condition}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {scope.expected && (
-                      <div>
-                        <strong>整体预期</strong>
-                        <p className="result-review-lines">{scope.expected}</p>
-                      </div>
-                    )}
-                    {steps.length > 0 && (
-                      <ol>
-                        {steps.map((entry, index) => (
-                          <li key={index}>
-                            {entry.action}
-                            {entry.expected && (
-                              <p className="caption">{entry.expected}</p>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
       {entries.length > 0 ? (
         <div className="result-review-layout">
           <aside className="result-review-panel" aria-label="执行步骤">
@@ -418,13 +374,17 @@ export function ResultUiSteps({
                   </div>
                 </div>
                 <h3>步骤证据</h3>
-                <EvidenceGallery
-                  items={evidence.filter((item) =>
-                    refs.has(item.manifest.localEvidenceId),
-                  )}
-                  onOpen={onOpen}
-                  emptyText="该步骤没有关联文件"
-                />
+                <div
+                  className={imageReading ? 'result-step-evidence' : undefined}
+                >
+                  <EvidenceGallery
+                    items={evidence.filter((item) =>
+                      refs.has(item.manifest.localEvidenceId),
+                    )}
+                    onOpen={onOpen}
+                    emptyText="该步骤没有关联文件"
+                  />
+                </div>
                 <EvidenceGapList
                   gaps={(content.evidenceGaps ?? []).filter((gap) =>
                     byAction
@@ -450,6 +410,55 @@ export function ResultUiSteps({
           showIcon
           title="原版本未记录分步"
           description="此结果保留整体观察和原执行动作。"
+        />
+      )}
+      {scope && (
+        <Collapse
+          size="small"
+          items={[
+            {
+              key: 'scope',
+              label: '用例依据与参考步骤',
+              children: (
+                <div className="result-review-content">
+                  <p className="caption">
+                    冻结用例修订 ·{' '}
+                    {scope.revisionNo
+                      ? 'r' + scope.revisionNo
+                      : (scope.revisionId ?? '未记录修订')}
+                  </p>
+                  {scope.preconditions.length > 0 && (
+                    <div>
+                      <strong>前置条件</strong>
+                      <ul>
+                        {scope.preconditions.map((condition, index) => (
+                          <li key={index}>{condition}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {scope.expected && (
+                    <div>
+                      <strong>整体预期</strong>
+                      <p className="result-review-lines">{scope.expected}</p>
+                    </div>
+                  )}
+                  {steps.length > 0 && (
+                    <ol>
+                      {steps.map((entry, index) => (
+                        <li key={index}>
+                          {entry.action}
+                          {entry.expected && (
+                            <p className="caption">{entry.expected}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              ),
+            },
+          ]}
         />
       )}
       {scope?.assertions?.length || content.assertionResults?.length ? (

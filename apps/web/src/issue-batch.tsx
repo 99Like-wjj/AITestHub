@@ -22,26 +22,16 @@ import {
   unmergeIssueInputSchema,
   unmergeIssueReceiptSchema,
   previewProblemBatchInputSchema,
-  webPreviewProblemBatchInputSchema,
   commitProblemBatchInputSchema,
   problemBatchPreviewSchema,
-  webProblemBatchPreviewSchema,
   problemBatchReceiptSchema,
   issueListResponseSchema,
 } from '../../../packages/contracts/src/issues';
-import type {
-  Issue,
-  Problem,
-  ReportProblemReviewScope,
-} from '../../../packages/contracts/src/issues';
+import type { Issue, Problem } from '../../../packages/contracts/src/issues';
 import { api, ApiError, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import type { IssueNavigation, IssueMember } from './issue-context';
 import { severityLabels, problemStateLabels } from './issue-context';
-import {
-  ReportReceiptControl,
-  useReportCommandRecovery,
-} from './report-command-recovery';
 
 export interface LifecycleTarget {
   session: string;
@@ -368,7 +358,6 @@ export function ProblemConfirmationBatch({
   target,
   requirements,
   members,
-  reportBasis,
   onClose,
   onSaved,
 }: {
@@ -376,20 +365,12 @@ export function ProblemConfirmationBatch({
   target: ProblemBatchTarget | null;
   requirements: IssueNavigation;
   members: IssueMember[];
-  reportBasis?: ReadonlyMap<
-    string,
-    {
-      scope: ReportProblemReviewScope;
-      title: string;
-      evidence: string;
-    }
-  >;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, DecisionDraft>>({});
   const [preview, setPreview] = useState<z.infer<
-    typeof webProblemBatchPreviewSchema
+    typeof problemBatchPreviewSchema
   > | null>(null);
   const [receipt, setReceipt] = useState<z.infer<
     typeof problemBatchReceiptSchema
@@ -403,18 +384,6 @@ export function ProblemConfirmationBatch({
   );
   const commitCommand = useBusinessCommand(
     target ? `${target.session}:commit:${preview?.previewId ?? 'none'}` : null,
-  );
-  const reviewScope =
-    reportBasis?.values().next().value?.scope.reportId ?? null;
-  const previewRecovery = useReportCommandRecovery(
-    projectId,
-    'problems.preview-confirm',
-    reviewScope,
-  );
-  const commitRecovery = useReportCommandRecovery(
-    projectId,
-    'problems.confirm-batch',
-    reviewScope,
   );
   useEffect(() => {
     if (!target) return;
@@ -479,20 +448,12 @@ export function ProblemConfirmationBatch({
     });
   }
   async function submit() {
-    if (
-      !target ||
-      receipt ||
-      (reportBasis && (previewRecovery.commandId || commitRecovery.commandId))
-    )
-      return;
+    if (!target || receipt) return;
     if (!preview) {
       const response = await previewCommand.run(async (commandId) => {
         const decisions = target.problems.map((problem) => {
           const row = drafts[problem.id];
           if (!row) throw new Error('问题确认草稿尚未就绪。');
-          const reportReview = reportBasis?.get(problem.id)?.scope;
-          if (reportBasis && !reportReview)
-            throw new Error('缺少此候选固定的报告依据。');
           return {
             problemId: problem.id,
             decision:
@@ -502,7 +463,6 @@ export function ProblemConfirmationBatch({
                     rowVersion: problem.rowVersion,
                     issueId: row.issueId,
                     issueRowVersion: row.issueRowVersion,
-                    ...(reportReview ? { reportReview } : {}),
                   }
                 : {
                     target: 'new',
@@ -513,15 +473,10 @@ export function ProblemConfirmationBatch({
                     description: row.description,
                     severity: row.severity,
                     assigneeId: row.assigneeId,
-                    ...(reportReview ? { reportReview } : {}),
                   },
           };
         });
-        const input = (
-          reportBasis
-            ? webPreviewProblemBatchInputSchema
-            : previewProblemBatchInputSchema
-        ).parse({
+        const input = previewProblemBatchInputSchema.parse({
           commandId,
           decisions,
         });
@@ -532,9 +487,7 @@ export function ProblemConfirmationBatch({
               method: 'POST',
               body: input,
             },
-            reportBasis
-              ? webProblemBatchPreviewSchema
-              : problemBatchPreviewSchema,
+            problemBatchPreviewSchema,
           );
           if (
             result.previewId !== commandId ||
@@ -548,9 +501,7 @@ export function ProblemConfirmationBatch({
             );
           return result;
         };
-        return reportBasis
-          ? previewRecovery.send(commandId, request)
-          : request();
+        return request();
       });
       if (response) setPreview(response);
       return;
@@ -583,102 +534,39 @@ export function ProblemConfirmationBatch({
           );
         return receipt;
       };
-      return reportBasis ? commitRecovery.send(commandId, request) : request();
+      return request();
     });
     if (response) {
       setReceipt(response);
       await onSaved();
     }
   }
-  function checkPreview() {
-    const id = previewRecovery.commandId;
-    if (!id || !target) return;
-    void previewRecovery.check(
-      webProblemBatchPreviewSchema,
-      (value) => {
-        if (value.previewId !== id) throw new Error('原预览标识不一致。');
-        if (
-          JSON.stringify(value.items.map((row) => row.problem.id).sort()) !==
-          JSON.stringify(target.problems.map((row) => row.id).sort())
-        )
-          throw new Error('原预览范围与当前选择不同，请按原选择重新打开核对。');
-        previewCommand.confirmRecoveredReceipt();
-        setPreview(value);
-      },
-      () => previewCommand.closeRecoveredReceipt(id),
-    );
-  }
-  function checkCommit() {
-    const id = commitRecovery.commandId;
-    if (!id || !target) return;
-    void commitRecovery.check(
-      problemBatchReceiptSchema,
-      async (value) => {
-        if (
-          preview &&
-          (value.previewId !== preview.previewId ||
-            value.scopeDigest !== preview.scopeDigest)
-        )
-          throw new Error('原提交未绑定当前预览。');
-        setReceipt(value);
-        commitCommand.confirmRecoveredReceipt();
-        await onSaved();
-      },
-      () => commitCommand.closeRecoveredReceipt(id),
-    );
-  }
   const command = preview ? commitCommand : previewCommand;
-  const recovering = Boolean(
-    reportBasis && (commitRecovery.commandId || previewRecovery.commandId),
-  );
   return (
     <CommandDialog
       open={target !== null}
-      inline={!!reportBasis}
       title="问题批量确认 · 精确新建/关联"
       command={command}
       dirty={!preview}
       onClose={onClose}
       onSave={() => void submit()}
       allowSave={
-        !receipt &&
-        !recovering &&
-        (!preview || preview.items.some((row) => row.eligible))
+        !receipt && (!preview || preview.items.some((row) => row.eligible))
       }
       saveLabel={
         receipt
           ? '已取得逐项回执'
           : preview
-            ? reportBasis
-              ? '确认转换 ' +
-                preview.items.filter((row) => row.eligible).length +
-                ' 项'
-              : '明确确认预览全部问题'
+            ? '明确确认预览全部问题'
             : '生成服务端精确预览'
       }
       width={1100}
     >
-      {reportBasis && (
-        <>
-          <ReportReceiptControl
-            recovery={previewRecovery}
-            onCheck={checkPreview}
-          />
-          <ReportReceiptControl
-            recovery={commitRecovery}
-            onCheck={checkCommit}
-          />
-        </>
-      )}
       <Alert
         type="info"
         showIcon
         title="逐项选择新建或关联，预览后才明确提交"
-        description={
-          reportBasis
-            ? '本次固定已选候选及其报告依据。逐项核对新建或关联的目标。'
-            : '此前非缺陷的纠正会保留原决定历史。原始/最终结果不被确认覆盖；不自动合并根因，不以人工复现或补证为强制前提。'
-        }
+        description="此前非缺陷的纠正会保留原决定历史。原始/最终结果不被确认覆盖；不自动合并根因，不以人工复现或补证为强制前提。"
         className="section-alert"
       />
       {candidateError && (
@@ -706,11 +594,6 @@ export function ProblemConfirmationBatch({
                     <Typography.Text>
                       {row.problem.decisionNote}
                     </Typography.Text>
-                    {reportBasis?.get(row.problem.id) && (
-                      <Typography.Text type="secondary">
-                        {reportBasis.get(row.problem.id)?.evidence}
-                      </Typography.Text>
-                    )}
                   </Space>
                 ),
               },
@@ -758,9 +641,7 @@ export function ProblemConfirmationBatch({
           />
           {!receipt && (
             <Button
-              disabled={
-                commitCommand.pending || commitCommand.uncertain || recovering
-              }
+              disabled={commitCommand.pending || commitCommand.uncertain}
               onClick={() => {
                 setPreview(null);
                 setPreviewVersion((value) => value + 1);
@@ -801,12 +682,6 @@ export function ProblemConfirmationBatch({
               label: `${problem.title} · ${problemStateLabels[problem.state]}`,
               children: row ? (
                 <Space direction="vertical" style={{ width: '100%' }}>
-                  {reportBasis?.get(problem.id) && (
-                    <Typography.Text type="secondary">
-                      {reportBasis.get(problem.id)?.title} ·{' '}
-                      {reportBasis.get(problem.id)?.evidence}
-                    </Typography.Text>
-                  )}
                   {problem.state === 'dismissed' && (
                     <Alert
                       type="warning"

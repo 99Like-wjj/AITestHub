@@ -464,8 +464,37 @@ export async function applyLatestSecurity(
     await transaction.query(
       'UPDATE app.model_entries SET verification=\'{"status":"unverified","checkedAt":null,"checks":{}}\'::jsonb',
     );
+  const usageReady = (
+    await transaction.query<{ ready: boolean }>(
+      "SELECT to_regclass('app.platform_user_model_usage') IS NOT NULL ready",
+    )
+  ).rows[0]?.ready;
+  const usageRecorded = state.migrations.some(
+    (row) => row.version === '0069_provider_user_usage.sql',
+  );
   for (const original of state.modelCalls) {
-    const row = { ...original };
+    const { platform_user_usage: membership, ...row } = original;
+    if (usageRecorded && (!usageReady || typeof membership !== 'boolean'))
+      throw inconsistent();
+    const qualified =
+      membership === true ||
+      (usageReady &&
+        !usageRecorded &&
+        row.execution_origin === 'liveProvider' &&
+        row.initiator_user_id !== null);
+    if (usageReady) {
+      if (
+        row.execution_origin === 'fixture' ||
+        row.execution_origin === 'legacyUnknown'
+      ) {
+        row.input_tokens = null;
+        row.output_tokens = null;
+        row.total_tokens = null;
+        row.cached_input_tokens = null;
+        row.reasoning_output_tokens = null;
+      }
+      delete row.execution_origin;
+    }
     if (
       row.task_id &&
       !(
@@ -486,6 +515,11 @@ export async function applyLatestSecurity(
     )
       row.auxiliary_task_id = null;
     await upsert(transaction, 'model_call_ledger', [row]);
+    if (qualified)
+      await transaction.query(
+        'INSERT INTO app.platform_user_model_usage(call_id) VALUES($1) ON CONFLICT DO NOTHING',
+        [row.id],
+      );
   }
   if (options.runtimeSafety === false) {
     await transaction.query('SET CONSTRAINTS ALL IMMEDIATE');

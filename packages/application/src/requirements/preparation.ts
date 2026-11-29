@@ -71,10 +71,9 @@ export async function prepareRequirementVersion(
           row_version: number;
           next_version: number;
           base_version_id: string;
-          material_lock_version_id: string | null;
           archived_at: Date | null;
         }>(
-          `SELECT r.id,r.row_version,r.material_lock_version_id,r.archived_at,
+          `SELECT r.id,r.row_version,r.archived_at,
              v.id base_version_id,v.version_no+1 next_version
            FROM app.requirements r
            JOIN LATERAL(SELECT id,version_no FROM app.requirement_versions
@@ -84,13 +83,6 @@ export async function prepareRequirementVersion(
         )
       ).rows[0];
       if (!row) throw new DomainError('NOT_FOUND', '此项目内没有该需求。', 404);
-      if (!existing && row.material_lock_version_id)
-        throw new DomainError(
-          'BUSINESS_CONFLICT',
-          '需求资料已锁定，请新建后续需求以维护新内容。',
-          409,
-          { lockedVersionId: row.material_lock_version_id },
-        );
       if (!existing && row.archived_at)
         throw new DomainError(
           'PRECONDITIONS_MISSING',

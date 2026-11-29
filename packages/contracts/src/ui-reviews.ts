@@ -13,6 +13,33 @@ export const saveCaseSuggestionSchema = z.strictObject({
   base: z.strictObject({id: idSchema, rowVersion: persistedRowVersionSchema}).nullable(),
 });
 
+const caseReopenEventSchema = z.strictObject({
+  id: idSchema,
+  approvalSnapshotId: idSchema,
+  revisionId: idSchema,
+  actorId: idSchema,
+  actorName: z.string().min(1),
+  createdAt: timestampSchema,
+});
+export const reopenCaseReviewInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  approvalSnapshotId: idSchema,
+  revisionId: idSchema,
+  rowVersion: persistedRowVersionSchema,
+});
+export const reopenCaseReviewReceiptSchema = z.strictObject({
+  caseId: idSchema,
+  rowVersion: persistedRowVersionSchema,
+  stage: z.literal('pending'),
+  event: caseReopenEventSchema,
+});
+export const remainingCaseApprovalInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  requirementId: idSchema,
+  requirementVersionId: idSchema,
+  excludeUnsavedCaseIds: z.array(idSchema).max(10000).optional(),
+});
+
 const caseSuggestionSchema=z.strictObject({id:idSchema,sourceRevisionId:idSchema,
   sourceRevisionNo:persistedRowVersionSchema,body:z.string().min(1).max(10000),createdBy:idSchema,
   createdAt:timestampSchema,response:z.string().nullable(),
@@ -23,6 +50,7 @@ const caseSuggestionSchema=z.strictObject({id:idSchema,sourceRevisionId:idSchema
 
 export const uiCaseReviewDetailSchema=z.strictObject({
   caseId:idSchema,revisionId:idSchema,suggestions:z.array(caseSuggestionSchema),setTitle:titleSchema,
+  reopens: z.array(caseReopenEventSchema),
   latestApproval:z.strictObject({id:idSchema,revisionId:idSchema,revisionNo:persistedRowVersionSchema,approvedAt:timestampSchema}).nullable(),
 });
 

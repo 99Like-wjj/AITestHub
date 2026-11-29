@@ -51,7 +51,7 @@ export function registerDomainTools(
     'ath_requirement_materials',
     {
       description:
-        '读取现行资料或固定历史修订，幂等新建需求或编辑未锁定资料。材料必须已完整上传；不接受本地路径或二进制。',
+        '读取当前或固定历史资料，幂等新增需求或在同一需求下保存新版资料。新增时可指定前序需求。材料必须已完整上传。',
       inputSchema: z.union([
         prepareRequirementVersionInputSchema.options[0].extend({
           op: z.literal('prepare-version'),

@@ -104,10 +104,13 @@ export async function inspectUiCaseImport(
       '已归档需求不能导入用例。',
       422,
     );
+  const currentVersion = await currentRequirementMaterialHead(
+    tx,
+    projectId,
+    input.requirementId,
+  );
   const availableBasis =
-    requirement.material_lock_version_id ??
-    (await currentRequirementMaterialHead(tx, projectId, input.requirementId))
-      .id;
+    requirement.material_lock_version_id ?? currentVersion.id;
   const directoryScope = {
     kind: 'UI' as const,
     requirementVersionId: availableBasis,
@@ -177,7 +180,7 @@ export async function inspectUiCaseImport(
     view.requirementVersionId = draft.requirementVersionId;
     view.oldBasis =
       allowedBasis.has(draft.requirementVersionId) &&
-      draft.requirementVersionId !== availableBasis;
+      draft.requirementVersionId !== currentVersion.id;
     const proposed = draft.modules;
     const modules = proposed ?? directory.modules;
     if (proposed) {

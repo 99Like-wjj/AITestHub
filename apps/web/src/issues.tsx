@@ -272,20 +272,33 @@ export function IssuesPage({
   const [requirementSelection, setRequirementSelection] = useState<{
     scope: string;
     id: string | null;
+    moduleId: string | null;
   }>(() => ({
     scope: requirementScope,
     id: idSchema.safeParse(issueUrlQuery().get('requirementId')).data ?? null,
+    moduleId: idSchema.safeParse(issueUrlQuery().get('moduleId')).data ?? null,
   }));
   const [requirementVersion, setRequirementVersion] = useState(
-    () => issueUrlQuery().get('requirementVersion') ?? '',
+    () =>
+      issueListQuerySchema.shape.requirementVersion.safeParse(
+        issueUrlQuery().get('requirementVersion'),
+      ).data ?? '',
   );
   const [requirementSearch, setRequirementSearch] = useState('');
   const requirementId =
     requirementSelection.scope === requirementScope
       ? requirementSelection.id
       : null;
-  const setRequirementId = (id: string | null) => {
-    setRequirementSelection({ scope: requirementScope, id });
+  const moduleId = requirementId ? requirementSelection.moduleId : null;
+  const setRequirementId = (
+    id: string | null,
+    selectedModuleId: string | null = null,
+  ) => {
+    setRequirementSelection({
+      scope: requirementScope,
+      id,
+      moduleId: selectedModuleId,
+    });
     setRequirementVersion('');
   };
   const [search, setSearch] = useState('');
@@ -305,6 +318,7 @@ export function IssuesPage({
       tab,
       requirementId,
       requirementVersion,
+      moduleId,
       search,
       state,
       severity,
@@ -418,6 +432,7 @@ export function IssuesPage({
       search,
       ...(requirementId ? { requirementId } : {}),
       ...(requirementId && requirementVersion ? { requirementVersion } : {}),
+      ...(moduleId ? { moduleId } : {}),
       ...(tab === 'retest'
         ? { state: 'awaitingRetest' }
         : state
@@ -435,6 +450,7 @@ export function IssuesPage({
       includeArchivedRequirements,
       ...(requirementId ? { requirementId } : {}),
       ...(requirementId && requirementVersion ? { requirementVersion } : {}),
+      ...(moduleId ? { moduleId } : {}),
       ...(tab === 'triage'
         ? {
             decidedOnly: true,
@@ -499,6 +515,7 @@ export function IssuesPage({
     tab,
     requirementId,
     requirementVersion,
+    moduleId,
     search,
     state,
     severity,
@@ -574,6 +591,7 @@ export function IssuesPage({
     if (requirementId) query.set('requirementId', requirementId);
     if (requirementId && requirementVersion)
       query.set('requirementVersion', requirementVersion);
+    if (moduleId) query.set('moduleId', moduleId);
     if (selected)
       query.set(
         selected.kind === 'issue' ? 'issueId' : 'problemId',
@@ -630,32 +648,33 @@ export function IssuesPage({
       const records = directoryRecords.filter(
         (record) => record.requirementId === requirement.id,
       );
-      const children = requirement.versions.map((version): ExplorerNode => ({
-        id: `version:${requirement.id}:${version.id}`,
-        title: `版本 v${version.versionNo}`,
-        children: records
-          .filter((record) => record.requirementVersionId === version.id)
-          .map((record) => ({
-            id: `record:${record.id}`,
-            title: record.title,
-            kind: 'issue',
-            ...('number' in record && { detail: record.number }),
-          })),
-      }));
-      const unspecified = records.filter(
-        (record) => record.requirementVersionId === null,
-      );
-      if (unspecified.length)
-        children.push({
-          id: `version:${requirement.id}:unspecified`,
-          title: '未指定版本',
-          children: unspecified.map((record) => ({
-            id: `record:${record.id}`,
-            title: record.title,
-            kind: 'issue',
-            ...('number' in record && { detail: record.number }),
-          })),
-        });
+      const modules = counts.get(requirement.id)?.modules ?? [];
+      const recordNode = (record: Issue | Problem): ExplorerNode => ({
+        id: 'record:' + record.id,
+        title: record.title,
+        kind: 'issue',
+        ...('number' in record && { detail: record.number }),
+      });
+      const children =
+        modules.length > 1
+          ? [
+              ...modules.map((module): ExplorerNode => ({
+                id: 'module:' + requirement.id + ':' + module.id,
+                title: module.title,
+                ...(problemTab(tab)
+                  ? {}
+                  : { count: module.formal + ' 项缺陷' }),
+                children: records
+                  .filter(
+                    (record) => record.responsibilityModule?.id === module.id,
+                  )
+                  .map(recordNode),
+              })),
+              ...records
+                .filter((record) => !record.responsibilityModule)
+                .map(recordNode),
+            ]
+          : records.map(recordNode);
       return {
         id: `requirement:${requirement.id}`,
         title: requirement.title,
@@ -665,8 +684,14 @@ export function IssuesPage({
       };
     }),
   ];
-  const selectedCounts = requirementId
+  const requirementCounts = requirementId
     ? counts.get(requirementId)
+    : undefined;
+  const selectedModule = requirementCounts?.modules.find(
+    (module) => module.id === moduleId,
+  );
+  const selectedCounts = requirementId
+    ? (selectedModule ?? requirementCounts)
     : aggregate.data?.totals;
   const requirementOf = (id: string) =>
     context.requirements.find((r) => r.id === id);
@@ -803,7 +828,7 @@ export function IssuesPage({
           }}
           search={requirementSearch}
           onSearchChange={setRequirementSearch}
-          searchPlaceholder="搜索需求名称或 ID"
+          searchPlaceholder="搜索需求、模块或缺陷"
         >
           <ExplorerTree
             nodes={issueDirectory}
@@ -813,8 +838,8 @@ export function IssuesPage({
               selection
                 ? `record:${selection.id}`
                 : requirementId
-                  ? requirementVersion
-                    ? `version:${requirementId}:${requirementVersion}`
+                  ? moduleId
+                    ? `module:${requirementId}:${moduleId}`
                     : `requirement:${requirementId}`
                   : 'all'
             }
@@ -823,12 +848,10 @@ export function IssuesPage({
               if (key === 'all') setRequirementId(null);
               else if (key.startsWith('requirement:'))
                 setRequirementId(key.slice(12));
-              else if (key.startsWith('version:')) {
-                const [, id, version] = key.split(':');
-                if (id && version) {
-                  setRequirementId(id);
-                  setRequirementVersion(version);
-                }
+              else if (key.startsWith('module:')) {
+                const [, id, selectedModuleId] = key.split(':');
+                if (id && selectedModuleId)
+                  setRequirementId(id, selectedModuleId);
               } else {
                 const id = key.slice(7);
                 if (directoryRecords.some((record) => record.id === id))
@@ -858,7 +881,17 @@ export function IssuesPage({
                       : scope === 'mine'
                         ? '当前负责人为本人'
                         : '当前项目全部需求'}{' '}
-                    · 需求目录汇总各版本，列表按选定版本展示
+                    {selectedModule && <> · {selectedModule.title}</>}
+                    {requirementVersion && requirementId && (
+                      <>
+                        {' '}
+                        · 历史资料{' '}
+                        {versionLabel({
+                          requirementId,
+                          requirementVersionId: requirementVersion,
+                        })}
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="row wrap issue-directory-results-controls">
@@ -881,23 +914,13 @@ export function IssuesPage({
                       </button>
                     ))}
                   </div>
-                  {requirementId && (
-                    <Select
-                      aria-label="需求版本"
-                      placeholder="全部版本"
-                      allowClear
-                      value={requirementVersion || undefined}
-                      options={[
-                        ...(requirementOf(requirementId)?.versions ?? []).map(
-                          (v) => ({ value: v.id, label: 'v' + v.versionNo }),
-                        ),
-                        { value: 'unspecified', label: '未指定版本' },
-                      ]}
-                      onChange={(value: string | undefined) =>
-                        setRequirementVersion(value ?? '')
-                      }
-                      style={{ minWidth: 160 }}
-                    />
+                  {requirementVersion && (
+                    <Button
+                      size="small"
+                      onClick={() => setRequirementVersion('')}
+                    >
+                      查看需求下全部记录
+                    </Button>
                   )}
                 </div>
               </div>
@@ -1115,7 +1138,11 @@ export function IssuesPage({
                             >
                               {row.title}
                             </Button>
-                            <div className="caption">{versionLabel(row)}</div>
+                            {row.responsibilityModule && (
+                              <div className="caption">
+                                {row.responsibilityModule.title}
+                              </div>
+                            )}
                           </div>
                         ),
                       },
@@ -1277,7 +1304,7 @@ export function IssuesPage({
                                   requirement.id === row.requirementId,
                               )?.title ?? row.requirementId}
                               {' · '}
-                              {versionLabel(row)}
+                              {row.responsibilityModule?.title ?? ''}
                             </div>
                             <IssueSeverityTag severity={row.severity} />
                             {row.mergedIntoId && (

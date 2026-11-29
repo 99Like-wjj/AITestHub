@@ -6,7 +6,10 @@ import {
   type Asset,
 } from '../../../packages/contracts/src/assets';
 import { idSchema } from '../../../packages/contracts/src/base';
-import { uiCaseReviewDetailSchema } from '../../../packages/contracts/src/ui-reviews';
+import {
+  reopenCaseReviewReceiptSchema,
+  uiCaseReviewDetailSchema,
+} from '../../../packages/contracts/src/ui-reviews';
 import { api, ApiError, describeError } from './api';
 import { formatBeijingTime } from './beijing-time';
 import type { CaseSuggestionDraft } from './ui-case-suggestion-draft';
@@ -30,6 +33,9 @@ export function UiCaseReviewPane({
   onDraft,
   onBusy,
   onApprove,
+  onReopened,
+  focusOnOpen,
+  onSuggestionFocus,
   onChanged,
 }: {
   asset: Asset;
@@ -41,12 +47,18 @@ export function UiCaseReviewPane({
   onDraft: (value: CaseSuggestionDraft | undefined) => void;
   onBusy: (busy: boolean) => void;
   onApprove: () => void;
+  onReopened: () => Promise<void>;
+  focusOnOpen: boolean;
+  onSuggestionFocus: () => void;
   onChanged: () => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState<ReviewDetail>();
   const savingRef = useRef(false);
+  const reopenCommand = useRef<{ id: string; approvalId: string } | undefined>(
+    undefined,
+  );
   const command = useRef<{ id: string; fingerprint: string } | undefined>(
     undefined,
   );
@@ -102,6 +114,50 @@ export function UiCaseReviewPane({
     }
   }
 
+  async function reopen() {
+    const approval = review.latestApproval;
+    if (
+      !approval ||
+      approval.revisionId !== asset.revisionId ||
+      !writable ||
+      approving ||
+      savingRef.current
+    )
+      return;
+    savingRef.current = true;
+    setSaving(true);
+    onBusy(true);
+    setError(undefined);
+    if (reopenCommand.current?.approvalId !== approval.id)
+      reopenCommand.current = {
+        id: crypto.randomUUID(),
+        approvalId: approval.id,
+      };
+    try {
+      await api(
+        path + '/reopen',
+        {
+          method: 'POST',
+          body: {
+            commandId: reopenCommand.current.id,
+            approvalSnapshotId: approval.id,
+            revisionId: asset.revisionId,
+            rowVersion: asset.rowVersion,
+          },
+        },
+        reopenCaseReviewReceiptSchema,
+      );
+      reopenCommand.current = undefined;
+      await onReopened();
+    } catch (failure: unknown) {
+      setError(describeError(failure));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+      onBusy(false);
+    }
+  }
+
   return (
     <>
       {editing && (
@@ -110,6 +166,8 @@ export function UiCaseReviewPane({
           <Input.TextArea
             id="ui-case-suggestion"
             rows={4}
+            autoFocus={focusOnOpen}
+            onFocus={onSuggestionFocus}
             value={text}
             maxLength={10000}
             placeholder="填写需要更正的步骤、条件或预期结果"
@@ -174,9 +232,22 @@ export function UiCaseReviewPane({
         </Typography.Text>
       )}
       {asset.reviewState === 'approved' && review.latestApproval && (
-        <Typography.Text>
-          已审批通过 r{review.latestApproval.revisionNo}
-        </Typography.Text>
+        <Space direction="vertical" size={6}>
+          <Typography.Text>
+            已审批通过 r{review.latestApproval.revisionNo}
+          </Typography.Text>
+          {writable &&
+            review.latestApproval.revisionId === asset.revisionId && (
+              <Button
+                size="small"
+                disabled={approving}
+                loading={saving}
+                onClick={() => void reopen()}
+              >
+                继续评审
+              </Button>
+            )}
+        </Space>
       )}
       {latest?.response && (
         <div className="ui-case-review-response">
