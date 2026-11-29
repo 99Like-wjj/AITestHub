@@ -14,9 +14,9 @@ AITestHub brings **requirements, test cases, UI and API execution, evidence, def
 
 <a id="demo"></a>
 
-## Hosted demo and self-hosted trial
+## Online demo
 
-This README does not yet list a verified public visitor endpoint. To try the workflow, follow the [local Docker guide](deploy/local/README.md) and use a synthetic project for the [quick start](#get-started). Do not use real customer data or production accounts in a demo.
+[Open the AITestHub online demo](https://43.140.215.129/)
 
 <a id="screens"></a>
 

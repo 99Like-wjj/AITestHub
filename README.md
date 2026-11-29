@@ -7,16 +7,16 @@
 <p align="center"><strong>开源 AI 测试协作平台 · 官方 MCP · 配套 Skills</strong></p>
 
 <p align="center">
-  <a href="#demo">演示与体验</a> · <a href="#screens">界面截图</a> · <a href="#workflow">测试工作流</a> · <a href="#skills">Skill 生态</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a> · <a href="./README.en.md">English</a>
+  <a href="#demo">在线演示</a> · <a href="#screens">界面截图</a> · <a href="#workflow">测试工作流</a> · <a href="#skills">Skill 生态</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a> · <a href="./README.en.md">English</a>
 </p>
 
 AITestHub 把**需求、测试用例、UI/API 执行、证据、缺陷和复测**串进同一个项目。AI 可以基于需求和项目知识起草用例，在本地执行浏览器测试，或把接口文档整理为平台原生的 API 回归资产；平台保留权限、人工评审、版本和运行历史，让团队能回查每条结论从哪来。
 
 <a id="demo"></a>
 
-## 演示与体验
+## 在线演示
 
-当前未附可验证的公开访客入口。想实际操作，可以先按[本地 Docker 指南](deploy/local/README.md)搭建实例，在合成项目里走一遍下面的[快速开始](#get-started)。不要使用真实客户资料或生产账号做演示。
+[打开 AITestHub 在线演示](https://43.140.215.129/)
 
 <a id="screens"></a>
 
