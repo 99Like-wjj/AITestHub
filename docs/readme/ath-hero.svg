@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390" role="img" aria-labelledby="title desc">
+  <title id="title">AITestHub • AI testing workspace</title>
+  <desc id="desc">An original AITestHub illustration showing the path from test design through execution to evidence and retest.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#081716"/><stop offset="1" stop-color="#15332b"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#45a77f" stop-opacity=".38"/><stop offset="1" stop-color="#45a77f" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0v28" fill="none" stroke="#91d4b5" stroke-opacity=".13"/></pattern>
+    <linearGradient id="signal"><stop stop-color="#52c8a0"/><stop offset="1" stop-color="#c2fbd9"/></linearGradient>
+    <clipPath id="frame"><rect x="1" y="1" width="1198" height="388" rx="29"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="390" fill="url(#bg)"/>
+    <ellipse cx="875" cy="164" rx="410" ry="330" fill="url(#glow)"/>
+    <rect x="624" width="576" height="390" fill="url(#grid)"/>
+    <path d="M626 0v390M624 327h576" fill="none" stroke="#9ae2bc" stroke-opacity=".14"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="388" rx="29" fill="none" stroke="#396759" stroke-width="2"/>
+  <g font-family="system-ui, sans-serif">
+    <circle cx="65" cy="82" r="5" fill="#8bd2ad"/>
+    <text x="82" y="88" fill="#a4e8c4" font-size="19" font-weight="650" letter-spacing="3">OPEN SOURCE · QA WORKSPACE</text>
+    <text x="57" y="180" fill="#f1fbf6" font-size="82" font-weight="750" letter-spacing="-4">AITestHub</text>
+    <text x="61" y="230" fill="#c1dacf" font-size="29">AI testing with a traceable workflow</text>
+    <g font-family="ui-monospace, monospace" font-size="18" font-weight="600">
+      <rect x="61" y="276" width="93" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="88" y="301" fill="#a4e8c4">MCP</text>
+      <rect x="164" y="276" width="119" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="188" y="301" fill="#a4e8c4">SKILLS</text>
+      <rect x="293" y="276" width="143" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="316" y="301" fill="#a4e8c4">UI + API</text>
+    </g>
+    <g transform="translate(667 66)">
+      <rect width="465" height="256" rx="19" fill="#101f1e" stroke="#55937d" stroke-width="2"/>
+      <path d="M0 48h465" stroke="#346557"/>
+      <circle cx="24" cy="24" r="4" fill="#8bd2ad"/><circle cx="39" cy="24" r="4" fill="#558573"/><circle cx="54" cy="24" r="4" fill="#376659"/>
+      <text x="90" y="30" fill="#b2d5c5" font-size="16" font-family="monospace" letter-spacing="2">WORKFLOW / 01–04</text>
+      <path d="M33 81v134" fill="none" stroke="#436f61" stroke-width="2"/>
+      <g fill="#182e29" stroke="#315849"><rect x="60" y="64" width="380" height="35" rx="7"/><rect x="60" y="108" width="380" height="35" rx="7"/><rect x="60" y="152" width="380" height="35" rx="7"/><rect x="60" y="196" width="380" height="35" rx="7"/></g>
+      <g fill="url(#signal)"><circle cx="33" cy="81" r="5"/><circle cx="33" cy="125" r="5"/><circle cx="33" cy="169" r="5"/><circle cx="33" cy="213" r="5"/></g>
+      <g fill="#ebf9f2" font-size="20" font-weight="600"><text x="77" y="88">Design &amp; review</text><text x="77" y="132">Execute tests</text><text x="77" y="176">Collect evidence</text><text x="77" y="220">Track &amp; retest</text></g>
+      <g fill="#9fddbf" font-size="15" font-family="monospace" text-anchor="end"><text x="420" y="87">01</text><text x="420" y="131">02</text><text x="420" y="175">03</text><text x="420" y="219">04</text></g>
+    </g>
+  </g>
+</svg>

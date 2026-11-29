@@ -1,12 +1,47 @@
-# AITestHub
+<p align="center">
+  <img src="docs/readme/ath-hero.svg" alt="AITestHub：从设计评审、测试执行到证据和复测" width="960">
+</p>
 
-**从需求、用例到执行、证据和复测，把 AI 测试接进团队工作流。**
+<h1 align="center">AITestHub</h1>
 
-AITestHub 是一个开源的 AI 辅助测试协作平台。AI 可以根据需求和项目知识设计用例，在本地操作浏览器，或把接口文档整理成可执行的回归资产；平台负责项目权限、人工评审、版本、运行记录和报告。
+<p align="center"><strong>开源 AI 测试协作平台 · 官方 MCP · 配套 Skills</strong></p>
 
-[配套 Skills](#skills) · [开始使用](#get-started) · [本地部署与开发](#development) · [贡献与许可](#contributing)
+<p align="center">
+  <a href="#demo">演示与体验</a> · <a href="#screens">界面截图</a> · <a href="#workflow">测试工作流</a> · <a href="#skills">Skill 生态</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a> · <a href="./README.en.md">English</a>
+</p>
 
-## 一次测试怎么走
+AITestHub 把**需求、测试用例、UI/API 执行、证据、缺陷和复测**串进同一个项目。AI 可以基于需求和项目知识起草用例，在本地执行浏览器测试，或把接口文档整理为平台原生的 API 回归资产；平台保留权限、人工评审、版本和运行历史，让团队能回查每条结论从哪来。
+
+<a id="demo"></a>
+
+## 演示与体验
+
+当前未附可验证的公开访客入口。想实际操作，可以先按[本地 Docker 指南](deploy/local/README.md)搭建实例，在合成项目里走一遍下面的[快速开始](#get-started)。不要使用真实客户资料或生产账号做演示。
+
+<a id="screens"></a>
+
+## 界面截图
+
+截图来自当前源码在本地运行的真实 Web 界面，使用合成项目和模拟接口响应，不代表公网服务已开放。
+
+**项目概览**：在一处查看进行中的需求、待评审的用例、缺陷和执行记录。
+
+![AITestHub 项目概览，显示合成项目的需求和待办](docs/readme/project-overview.png)
+
+<details>
+<summary>展开：AI 工作台</summary>
+
+在对话中按项目和需求限定范围，从测试场景、Skill 或知识条目开始。
+
+![AITestHub AI 工作台，显示测试场景、Skill 和知识三个入口](docs/readme/ai-workspace.png)
+
+</details>
+
+<a id="workflow"></a>
+
+## 从需求到复测
+
+**AI 负责起草、执行与整理证据；人负责批准测试范围和最终结论。** 同一个项目里，需求版本、已批准的用例修订、运行原始记录与人工结论各自保留。用例后续换版，不会把旧运行改成新结果。
 
 ```mermaid
 flowchart LR
@@ -14,83 +49,71 @@ flowchart LR
     B --> C["人工评审 · 固定执行范围"]
     C --> D["UI：本地 AI + Ego"]
     C --> E["API：平台 Worker"]
-    D --> F["结果、证据和报告"]
+    D --> F["运行结果 · 证据 · 报告"]
     E --> F
-    F --> G["缺陷跟踪与复测"]
+    F --> G["缺陷跟踪 · 关联复测"]
 ```
 
-- **设计有依据：** 用例从需求、原型和项目规则出发。UI 用例可以固定业务目标与预期，不必预先写死每一步点击。
-- **执行有范围：** UI 在用户本地的 AI 宿主与 Ego 中执行，平台不远程启动浏览器；常规 API 回归由平台 Worker 执行。
-- **结论能回查：** 运行关联固定范围和用例版本；原始结果、证据和人工结论分别保留，复测可以关联新运行而不覆盖旧记录。
+| 阶段                    | AITestHub 能做什么                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| AI 工作台               | 在对话中引用需求版本、项目知识和附件，查看模型执行与工具回执。接入模型后可在平台使用；外部 AI 可走官方 MCP。                   |
+| 需求与用例              | 用需求版本、素材和项目规则起草 UI/API 用例，在对应的 UI 或 API 用例入口评审。UI 用例可写业务目标与预期，无需预先写死每次点击。 |
+| 项目接口目录与 API 回归 | 管理项目级接口定义，也可关联需求版本。回归工作台支持请求链、变量提取和断言，由平台 Worker 执行。                               |
+| 测试计划与本地 UI 执行  | 计划固定已批准用例的修订。授权的本地 AI 领取 UI 范围，用 Ego 执行并回传；平台不远程启动浏览器。                                |
+| 报告、缺陷与复测        | 回看原始运行、证据和人工结论；复测通过不会自动关缺陷，修复关闭需要符合当前提修要求的有效复测通过。                             |
+| 项目知识                | 维护可复用的项目地图和规则；需要合并两份知识资料时，先比较差异，再选择要提交的处理结果。                                       |
+
+查看实现：[AI 工作台](apps/web/src/workspace.tsx) · [计划与用例修订](packages/application/src/plans/service.ts) · [接口执行 Worker](apps/api-worker/src/runner.ts) · [缺陷生命周期](packages/application/src/issues/lifecycle.ts) · [官方 MCP](apps/api/src/mcp.ts)。
 
 <a id="skills"></a>
 
-## 配套 Skills
+## 配套 Skill 生态
 
-按任务选用，不必一次装齐。**Skill 提供工作方法，官方 MCP 提供平台操作入口，平台仍负责权限与审批。**
+**官方 MCP 提供平台操作入口，Skill 提供任务方法，平台仍负责权限和评审。** 按任务选用，不必一次装齐。
 
-| 你想做什么                             | Skill 仓库                                                                   | 从哪里开始                                                                                                                                                                                                 |
-| -------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 把需求、原型和规则变成测试点与待审用例 | [Case Design](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill)      | [ath-case-design](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/blob/main/skills/ath-case-design/SKILL.md)：提供目标项目、需求版本和 UI/API 范围，先生成草稿，再到平台评审。                    |
-| 整理项目地图、通用规则和知识条目       | [Project Knowledge](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill) | [ath-project-knowledge](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/blob/main/skills/ath-project-knowledge/SKILL.md)：指定项目与资料范围，按需读取；有两份独立资料时先比较，再在平台处理差异。 |
-| 在本地执行已批准的 Web UI 测试         | [Ego UI Test](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill)         | [ath-web-execute](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/blob/main/skills/ath-web-execute/SKILL.md)：准备本地 AI、Ego 与宿主接入，领取已批准的 UI 范围，再回传结果和证据。                  |
-| 把接口文档变成平台原生回归用例         | [API Test](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill)            | [ath-api-regression](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/blob/main/skills/ath-api-regression/SKILL.md)：输入接口 Markdown 和目标场景，生成请求链、变量和断言；调试与执行在平台进行。     |
+| 任务              | 仓库与 Skill                                                                                                                                                                                                      | 准备什么                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 设计测试点和用例  | [Case Design](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill) · [`ath-case-design`](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/blob/main/skills/ath-case-design/SKILL.md)                 | 目标项目、需求版本、UI/API 范围。先出草稿，再评审。                  |
+| 让 AI 理解项目    | [Project Knowledge](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill) · [`ath-project-knowledge`](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/blob/main/skills/ath-project-knowledge/SKILL.md) | 项目地图、术语、通用规则和待整理资料。                               |
+| 在本地执行 Web UI | [Ego UI Test](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill) · [`ath-web-execute`](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/blob/main/skills/ath-web-execute/SKILL.md)                       | 已批准的执行范围、本地 AI、Ego 和受信宿主端口。                      |
+| 建立 API 回归资产 | [API Test](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill) · [`ath-api-regression`](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/blob/main/skills/ath-api-regression/SKILL.md)                    | 接口 Markdown 和目标场景，生成请求链、变量及断言，在平台调试与执行。 |
 
-> 仓库里的 `SKILL.md` 是使用入口，不等于安装完毕。外部 AI 宿主的 Skill 加载方式、构建或打包要求，以各仓库 README 和宿主适配说明为准。Ego UI Test 还需要本地浏览器能力及受信宿主端口。
+`SKILL.md` 是使用入口。实际安装、构建、打包和宿主接入方式以各仓库 README 为准。
 
 <a id="get-started"></a>
 
-## 开始使用
+## 快速开始
 
-**已有 AITestHub 实例？** 从一个项目、一份需求和一条测试流程开始：
+1. **准备一个项目。** 使用已有实例或[自己部署](#development)，确认需求版本、测试环境和操作权限。
+2. **先评审一条用例。** 用平台 AI，或在支持 MCP 的本地 AI 宿主中用该实例签发的授权密钥接入官方 MCP（`/mcp`），再按任务选 Skill。先生成草稿，然后到平台核对并评审。
+3. **执行并回查结果。** 发起已批准的本地 UI 执行，或在平台运行配置好的 API 用例；从报告检查预期、实际结果和证据。
 
-1. 在平台确认项目、需求版本、测试环境与权限。第一次体验建议用合成项目和测试账号。
-2. 使用平台 AI，或让支持 MCP 的本地 AI 宿主连接该实例的官方 MCP。按上表选择 Skill，先生成一条用例草稿，在平台核对并评审。
-3. 通过已批准的 UI 计划发起本地执行，或在平台执行配置好的 API 用例。最后从报告回查预期、实际结果和证据。
+可以先对 AI 说：
 
-**可以这样对 AI 说：**「用 `ath-case-design`，根据这个项目的需求 V1，为登录流程设计 UI 测试点和用例草稿。先给我审阅，不执行。」
-
-**想自己搭建？** 跟随下方 Docker 配置和源码构建说明。不要把已有实例的凭据或真实测试资料填进仓库。
+> 用 `ath-case-design`，根据这个项目的需求 V1，设计登录流程的 UI 测试点和用例草稿。先给我评审，不执行。
 
 <a id="development"></a>
 
-## 本地部署与开发
+## 自部署与开发
 
-- **本地实例：** 从 [本地 Docker 配置](deploy/local/README.md) 开始。环境设置、数据库与对象存储凭据使用库外私有配置。已有实例升级前先备份，并按目标版本核对升级方案。
-- **部署与运维：** 参考 [GitHub Actions 与发布流程](docs/development/ci-cd.md)、[部署配置边界](deploy/personal-cloud/CONFIGURATION.md)和[运行工具分类](scripts/README.md)。源码更新不会自动更新已部署实例。
+- **本地实例：** [Docker 配置与启动](deploy/local/README.md)。
+- **源码开发：** [开发规范](docs/development/README.md)、[独立 MCP 客户端](tooling/local-client/README.md)。
+- **发布运维：** [CI/CD](docs/development/ci-cd.md)、[云端配置边界](deploy/personal-cloud/CONFIGURATION.md)、[运行工具](scripts/README.md)。源码更新不等于已部署实例更新。
 
-### 从源码构建
-
-使用 [package.json](package.json) 锁定的 Node.js、pnpm 版本与提交的锁文件：
+从源码构建时，按 [package.json](package.json) 安装锁定的 Node.js 与 pnpm：
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm build
-pnpm format:check
 ```
 
-[独立 MCP 客户端](tooling/local-client/README.md)使用自己的锁文件：
-
-```sh
-cd tooling/local-client
-pnpm --ignore-workspace install --frozen-lockfile
-pnpm --ignore-workspace build
-```
-
-### 代码位置
-
-- `apps/`：Web、HTTP API、官方 MCP 入口及 AI/API Workers。
-- `packages/`：共享契约、业务服务、持久化、存储和模型适配。
-- `tooling/local-client/`：可独立构建的 MCP 客户端与契约。
-- `deploy/`：本地 Docker 配置、可移植模板和发布工具。
+独立 MCP 客户端使用自己的锁文件，按[客户端打包说明](tooling/local-client/README.md)构建。
 
 <a id="contributing"></a>
 
 ## 贡献与许可
 
-修改前请阅读 [贡献指南](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md) 与 [工程规范](docs/development/README.md)。提交前运行 `pnpm quality:check`，并对照[审查清单](docs/development/review-checklist.md)。
+请先看[贡献指南](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md)和[审查清单](docs/development/review-checklist.md)。提交前运行 `pnpm quality:check`。真实实例配置、凭据和私有证据不随源码分发，详见[源码发布范围](SOURCE_PUBLICATION.md)和[安全说明](SECURITY.md)。本项目采用 [MIT License](LICENSE)。
 
-公开仓库包含源码和可移植配置。私有测试套件、运行证据、真实实例配置与凭据不随源码分发。详见[源码发布范围](SOURCE_PUBLICATION.md)和[安全说明](SECURITY.md)。
-
-[MIT License](LICENSE)
+**相关方向：** AI 测试（AI testing）、测试管理、测试自动化、UI 自动化、API 测试、回归测试、浏览器自动化、MCP、Agent Skills。
