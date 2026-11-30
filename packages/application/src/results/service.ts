@@ -175,11 +175,18 @@ export class ResultService {
           payloadDigest: fileIntentDigest(input),
           existing: false,
         });
-        if (run.source === 'uiArchive')
+        if (run.source === 'uiArchive') {
+          if (input.replacement.blockages)
+            throw new DomainError(
+              'VALIDATION_ERROR',
+              '原归档不接受新的阻塞来源字段。',
+              422,
+            );
           assertResultStepEvidenceReferences(input.replacement);
-        else
+        } else
           await assertResultEvidenceScope(
             tx,
+            actor,
             projectId,
             row.run_id,
             input.replacement,
@@ -585,7 +592,10 @@ export async function recordApiCaseInTransaction(
       409,
     );
   }
-  if (!['passed', 'failed', 'notExecuted'].includes(item.originalOutcome))
+  if (
+    item.blockages ||
+    !['passed', 'failed', 'notExecuted'].includes(item.originalOutcome)
+  )
     throw new DomainError(
       'VALIDATION_ERROR',
       '接口原始结论仅通过/失败/未执行。',

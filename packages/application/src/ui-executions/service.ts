@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { UI_BLOCKAGE_POLICY } from '../../../contracts/src/ui-blockage-rules.js';
 import { reportExecutionScopeSchema } from '../../../contracts/src/ui-archives.js';
 import {
   executionScopeSchema,
@@ -171,6 +172,7 @@ export class UiExecutionService {
         const runId = randomUUID();
         const withoutDigest = {
           schemaVersion: 'ath.execution-scope.v1',
+          resultPolicy: UI_BLOCKAGE_POLICY,
           runId,
           sourceType: input.sourceType,
           sourceRevisionId: input.sourceRevisionId,

@@ -30,7 +30,12 @@ import {
 } from './report-result-review';
 import { ReportBatchActions } from './report-batch';
 import { ResultDetailPanel } from './result-detail';
-import { outcomeLabels, ResultOutcomeTag } from './result-steps';
+import {
+  ReportBlockageContext,
+  reportOutcomeLabel,
+  ResultOutcomeTag,
+} from './result-steps';
+import { UI_BLOCKAGE_POLICY } from '../../../packages/contracts/src/ui-blockage-rules';
 import { ReportReviewPanel, reportProblemLabel } from './report-review';
 import type { Project } from './types';
 import { BeijingTime } from './beijing-time';
@@ -762,7 +767,10 @@ export function ReportWorkbench({
     group.rows.some(observed),
   ).length;
   const evidenceCoverage = reportEvidenceCoverage(facts);
-  return (
+  const usesBlockagePolicy =
+    'resultPolicy' in facts.scope &&
+    facts.scope.resultPolicy === UI_BLOCKAGE_POLICY;
+  const content = (
     <div className="report-workbench-content">
       <div className="report-workbench-heading">
         <div>
@@ -839,7 +847,7 @@ export function ReportWorkbench({
           >
             <span>
               {key === 'passed' || key === 'failed' ? '当前 ' : ''}
-              {outcomeLabels[key]}
+              {reportOutcomeLabel(key, usesBlockagePolicy)}
             </span>
             <strong>{facts.statistics.reported[key]}</strong>
           </button>
@@ -1133,5 +1141,10 @@ export function ReportWorkbench({
         />
       )}
     </div>
+  );
+  return (
+    <ReportBlockageContext.Provider value={usesBlockagePolicy}>
+      {content}
+    </ReportBlockageContext.Provider>
   );
 }

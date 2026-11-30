@@ -3,6 +3,8 @@ import { reportScopeItemSchema } from '../../../contracts/src/ui-archives.js';
 import type { z } from 'zod';
 import type { SqlExecutor } from '../../../persistence/src/database.js';
 import { DomainError } from '../errors.js';
+import type { ActorContext } from '../../../contracts/src/identity.js';
+import { assertUiBlockage } from './ui-blockage.js';
 
 export async function readResultScope(
   tx: SqlExecutor,
@@ -58,6 +60,7 @@ export async function readResultScope(
 
 export async function assertResultEvidenceScope(
   tx: SqlExecutor,
+  actor: ActorContext,
   projectId: string,
   runId: string,
   item: z.infer<typeof resultItemSchema>,
@@ -79,7 +82,12 @@ export async function assertResultEvidenceScope(
     ...(item.assertionResults ?? []).map((assertion) => assertion.assertionId),
     ...(item.evidenceGaps ?? []).flatMap((gap) => gap.assertionIds ?? []),
   ];
-  if (!ordinals.length && !assertionIds.length) return;
+  const hasBlockage =
+    !!item.blockages ||
+    item.originalOutcome === 'blocked' ||
+    item.assertionResults?.some((check) => check.outcome === 'blocked') ||
+    item.stepObservations?.some((step) => step.outcome === 'blocked');
+  if (!ordinals.length && !assertionIds.length && !hasBlockage) return;
   const scope = await readResultScope(tx, projectId, runId, item.runItemId);
   if (
     !scope ||
@@ -94,6 +102,10 @@ export async function assertResultEvidenceScope(
   const knownAssertions = new Set(
     scope.assertions?.map((assertion) => assertion.id),
   );
+  if (hasBlockage)
+    await assertUiBlockage(tx, actor, projectId, runId, item, [
+      ...knownAssertions,
+    ]);
   if (assertionIds.some((id) => !knownAssertions.has(id)))
     throw new DomainError(
       'VALIDATION_ERROR',

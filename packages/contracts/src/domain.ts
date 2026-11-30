@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UI_BLOCKAGE_POLICY } from './ui-blockage-rules.js';
 import {
   apiSharedScriptReferenceSchema,
   apiSharedScriptSourceSchema,
@@ -784,6 +785,7 @@ export const scopeItemSchema = z.strictObject({
 export const executionScopeSchema = z
   .strictObject({
     schemaVersion: z.literal('ath.execution-scope.v1'),
+    resultPolicy: z.literal(UI_BLOCKAGE_POLICY).optional(),
     runId: idSchema,
     sourceType: z.enum(['plan', 'retestPreparation', 'debug']),
     sourceRevisionId: idSchema,
@@ -803,6 +805,7 @@ export const executionScopeSchema = z
       .optional(),
   })
   .superRefine((scope, context) => {
+    if (scope.resultPolicy && scope.kind !== 'UI') context.addIssue({code:'custom',path:['resultPolicy'],message:'前置缺陷口径只适用于正式 UI 执行。'});
     for (const [index, item] of scope.items.entries()) {
       const scenario = item.scenario;
       const basis = item.requirementBasis;
@@ -890,6 +893,18 @@ const evidenceStepOrdinal = z.number().int().min(1).max(100);
 const uniqueList = <T extends z.ZodType>(entry: T, limit: number) =>
   z.array(entry).max(limit).refine((values) => new Set(values).size === values.length, '关联项不可重复');
 const observationAssertionIds = uniqueList(localIdSchema, 100);
+const blockageEvidenceRefs = z.array(localIdSchema).min(1).max(100).refine(refs => new Set(refs).size === refs.length, '阻塞来源的证据引用不能重复');
+export const uiBlockageSchema = z.strictObject({
+  assertionId: localIdSchema.optional(),
+  requiredDependency: z.string().trim().min(1).max(4000),
+  unreachableAction: z.string().trim().min(1).max(4000),
+  recoveryCondition: z.string().trim().min(1).max(4000).optional(),
+  sources: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({kind:z.literal('sameResult'),assertionId:localIdSchema,evidenceRefs:blockageEvidenceRefs}),
+    z.strictObject({kind:z.literal('resultRevision'),resultId:idSchema,revisionId:idSchema,assertionId:localIdSchema.optional(),evidenceRefs:blockageEvidenceRefs}),
+    z.strictObject({kind:z.literal('finding'),problemId:idSchema,evidenceRefs:blockageEvidenceRefs}),
+  ])).min(1).max(100),
+});
 export const resultObservationSchema = z.strictObject({
   actual: z.string().trim().min(1).max(10_000),
   assertionIds: observationAssertionIds.optional(),
@@ -925,6 +940,7 @@ export const resultItemSchema = z.strictObject({
   localResultId: localIdSchema,
   originalOutcome: uiOutcomeSchema,
   resultSummary: resultSummarySchema.optional(),
+  blockages: z.array(uiBlockageSchema).min(1).max(100).optional(),
   actualObservations: safeTextSchema,
   actualActions: z.array(z.string().max(10_000)).max(1000).optional(),
   reason: z.string().max(10_000).optional(),
@@ -952,7 +968,7 @@ export const resultSubmissionSchema = z
     snapshotDigest: sha256Schema,
     completion: z.enum(['partial', 'complete']),
     endedAt: timestampSchema,
-    items: z.array(resultItemSchema).max(10_000),
+    items: z.array(resultItemSchema.omit({blockages: true})).max(10_000),
     evidenceManifest: z.array(evidenceManifestItemSchema).max(100),
     notExecutedItemIds: z.array(idSchema).max(10_000),
   })

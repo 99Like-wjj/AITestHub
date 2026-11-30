@@ -657,6 +657,39 @@ export function ResultDetailPanel({
               {content.resultSummary?.impact && (
                 <p className="caption">影响 · {content.resultSummary.impact}</p>
               )}
+              {content.blockages?.map((blockage) => (
+                <p
+                  className="caption preserve-lines"
+                  key={blockage.assertionId ?? 'case'}
+                >
+                  {blockage.assertionId ? blockage.assertionId + ' · ' : ''}
+                  阻塞原因 · {blockage.requiredDependency}。未开展 ·{' '}
+                  {blockage.unreachableAction}。
+                  {blockage.sources.map((source) => {
+                    const ref =
+                      source.kind === 'sameResult'
+                        ? source.assertionId
+                        : source.kind === 'finding'
+                          ? source.problemId
+                          : [
+                              source.resultId,
+                              source.revisionId,
+                              source.assertionId,
+                            ]
+                              .filter(Boolean)
+                              .join(' / ');
+                    return (
+                      ' 上游 ' +
+                      ref +
+                      ' · ' +
+                      source.evidenceRefs.join('、') +
+                      '。'
+                    );
+                  })}
+                  {blockage.recoveryCondition &&
+                    ' 恢复条件 · ' + blockage.recoveryCondition}
+                </p>
+              ))}
               <h3>需求原文</h3>
               <RequirementQuotes refs={result.scopeItem?.basisRefs ?? []} />
             </div>

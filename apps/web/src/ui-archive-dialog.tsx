@@ -1,12 +1,10 @@
 import { useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Space, Table, Typography } from 'antd';
 import { z } from 'zod';
+import { resultSubmissionReceiptSchema } from '../../../packages/contracts/src/domain';
 import {
-  evidenceManifestItemSchema,
-  resultItemSchema,
-  resultSubmissionReceiptSchema,
-} from '../../../packages/contracts/src/domain';
-import {
+  archiveLocalEvidenceSchema,
+  archiveLocalResultSchema,
   uiArchiveInputSchema,
   uiArchivePreviewSchema,
   uiArchiveReceiptSchema,
@@ -20,16 +18,10 @@ import type { Project } from './types';
 import { uploadProjectFile } from './file-channel';
 import { identityContextEpoch, currentIdentityOwner } from './identity-context';
 
-const importedResult = resultItemSchema.omit({ runItemId: true }).extend({
-  localItemId: z.string().min(1).max(200),
-});
-const importedManifest = evidenceManifestItemSchema
-  .omit({ fileId: true })
-  .extend({ filename: z.string().min(1).max(512) });
 const importSchema = z.strictObject({
   execution: uiArchiveInputSchema,
-  results: z.array(importedResult).min(1).max(10000),
-  evidence: z.array(importedManifest).max(100).default([]),
+  results: z.array(archiveLocalResultSchema).min(1).max(10000),
+  evidence: z.array(archiveLocalEvidenceSchema).max(100).default([]),
 });
 type Preview = {
   digest: string;

@@ -124,7 +124,7 @@ export async function appendUiOriginal(
       code: 'LOCAL_RESULT_ID_CONFLICT',
       message: '此本地结果标识已经属于另一固定项。',
     };
-  await assertResultEvidenceScope(tx, projectId, runId, item);
+  await assertResultEvidenceScope(tx, actor, projectId, runId, item);
   const evidenceIds = await evidenceIdsForReferences(
       tx,
       runId,

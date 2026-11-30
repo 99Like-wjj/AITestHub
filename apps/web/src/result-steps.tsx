@@ -1,5 +1,5 @@
 import { InlineNotice } from './inline-notice';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { Alert, Card, Collapse, Tag, Typography } from 'antd';
 import type { z } from 'zod';
 import type {
@@ -29,7 +29,17 @@ const gapLabels: Record<Gap['state'], string> = {
   pendingUpload: '已采集待上传',
   uploadFailed: '上传失败',
 };
+export const ReportBlockageContext = createContext(false);
+export function reportOutcomeLabel(
+  outcome: string,
+  usesBlockagePolicy: boolean,
+) {
+  return outcome === 'blocked' && usesBlockagePolicy
+    ? '阻塞'
+    : (outcomeLabels[outcome] ?? outcome);
+}
 export function ResultOutcomeTag({ outcome }: { outcome: string }) {
+  const usesBlockagePolicy = useContext(ReportBlockageContext);
   return (
     <StatusTag
       tone={
@@ -42,7 +52,7 @@ export function ResultOutcomeTag({ outcome }: { outcome: string }) {
               : 'neutral'
       }
     >
-      {outcomeLabels[outcome] ?? outcome}
+      {reportOutcomeLabel(outcome, usesBlockagePolicy)}
     </StatusTag>
   );
 }

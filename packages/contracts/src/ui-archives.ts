@@ -11,6 +11,9 @@ import {
   uiOutcomeSchema,
 } from './domain.js';
 
+const archiveResultItemSchema = resultItemSchema.omit({blockages: true});
+export const archiveLocalResultSchema = archiveResultItemSchema.omit({runItemId: true}).extend({localItemId: localIdSchema});
+export const archiveLocalEvidenceSchema = evidenceManifestItemSchema.omit({fileId: true}).extend({filename:z.string().min(1).max(512)});
 const archiveEntrySchema = z.strictObject({
   localItemId: localIdSchema,
   title: titleSchema,
@@ -90,7 +93,7 @@ export const uiArchiveResultSubmissionSchema = z
     submissionId: commandIdSchema,
     snapshotDigest: sha256Schema,
     endedAt: timestampSchema,
-    items: z.array(resultItemSchema).min(1).max(10_000),
+    items: z.array(archiveResultItemSchema).min(1).max(10_000),
     evidenceManifest: z.array(evidenceManifestItemSchema).max(200),
   })
   .superRefine((input, context) => {
