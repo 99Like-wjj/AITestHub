@@ -1,4 +1,9 @@
-<h1 align="center"><img src="apps/web/public/brand-f-color.png" width="38" height="38" alt=""> AITestHub</h1>
+<h1 align="center" id="aitesthub">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/brand-horizontal-dark.png">
+    <img src="apps/web/public/brand-f-horizontal.png" width="400" alt="AITestHub">
+  </picture>
+</h1>
 
 <p align="center"><a href="./README.en.md">English</a> · <a href="https://43.140.215.129/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
 
