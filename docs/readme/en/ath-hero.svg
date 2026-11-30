@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" lang="en" viewBox="0 0 1200 350" width="1200" height="350" role="img" aria-labelledby="title desc">
+  <title id="title">How companion Skills exchange data with AITestHub</title>
+  <desc id="desc">Project Knowledge, Case Design, Local UI Execution, and API Testing use official MCP to exchange records. Local AI runs the browser with Ego. The platform runs API debugging and regression.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .heading { fill: #173c31; font-size: 25px; font-weight: 650; }
+    .skill-name, .direction { fill: #173c31; font-size: 18px; font-weight: 650; }
+    .skill-id { fill: #476259; font: 14px Consolas, "Liberation Mono", monospace; }
+    .body { fill: #304c41; font-size: 16px; }
+    .skill-description { fill: #304c41; font-size: 15.5px; }
+    .request { fill: #17684f; }
+    .response { fill: #285485; }
+    .foot { fill: #344c42; font-size: 16px; }
+  </style>
+  <rect x="1" y="1" width="1198" height="348" rx="16" fill="#f3f8f5" stroke="#b6cfc2"/>
+  <g class="local">
+    <rect x="14" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <text x="34" y="47" class="heading">Companion Skills for local AI</text>
+    <path d="M34 61H383M34 121H383M34 178H383M34 235H383" stroke="#d8e6df"/>
+    <g class="skill-row">
+      <text x="34" y="87" class="skill-name">Project knowledge</text>
+      <text x="383" y="87" text-anchor="end" class="skill-id">ath-project-knowledge</text>
+      <text x="34" y="109" class="skill-description">Maintain feature maps, business rules, and sources</text>
+    </g>
+    <g class="skill-row">
+      <text x="34" y="144" class="skill-name">Case design</text>
+      <text x="383" y="144" text-anchor="end" class="skill-id">ath-case-design</text>
+      <text x="34" y="166" class="skill-description">Draft test cases and address review comments</text>
+    </g>
+    <g class="skill-row">
+      <text x="34" y="201" class="skill-name">Local UI execution</text>
+      <text x="383" y="201" text-anchor="end" class="skill-id">ath-web-execute</text>
+      <text x="34" y="223" class="skill-description">Run approved checks with Ego and record evidence</text>
+    </g>
+    <g class="skill-row">
+      <text x="34" y="258" class="skill-name">API testing</text>
+      <text x="383" y="258" text-anchor="end" class="skill-id">ath-api-regression</text>
+      <text x="34" y="280" class="skill-description">Maintain endpoints, request chains, and assertions</text>
+    </g>
+  </g>
+  <g class="exchange" text-anchor="middle">
+    <text x="600" y="47" class="heading">Official MCP</text>
+    <text x="600" y="98" class="direction request">Submitted by the local host</text>
+    <text x="600" y="124" class="body">Knowledge updates, case drafts, UI results</text>
+    <path d="M414 142H786M775 134l11 8-11 8" fill="none" stroke="#277457" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="600" y="203" class="direction response">Returned on request</text>
+    <text x="600" y="229" class="body">Receipts, review feedback, scope, and reports</text>
+    <path d="M786 247H414M425 239l-11 8 11 8" fill="none" stroke="#366995" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g class="platform">
+    <rect x="795" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <text x="815" y="47" class="heading">AITestHub project</text>
+    <path d="M815 61H1165" stroke="#d5e3db"/>
+    <path d="M821 91V263" stroke="#94b4a3" stroke-width="2"/>
+    <g fill="#39765c" stroke="#ffffff" stroke-width="2">
+      <circle cx="821" cy="91" r="5"/>
+      <circle cx="821" cy="134" r="5"/>
+      <circle cx="821" cy="177" r="5"/>
+      <circle cx="821" cy="220" r="5"/>
+      <circle cx="821" cy="263" r="5"/>
+    </g>
+    <text x="837" y="97" class="body">Requirement versions, knowledge, API catalog</text>
+    <text x="837" y="140" class="body">Case revisions, reviews, and test plans</text>
+    <text x="837" y="183" class="body">Run API cases for debugging and regression</text>
+    <text x="837" y="226" class="body">Run results and evidence → test reports</text>
+    <text x="837" y="269" class="body">Linked issues → retests after a fix</text>
+  </g>
+  <path d="M14 307H1186" stroke="#c7d9ce"/>
+  <text x="32" y="335" class="foot" font-weight="650">File transfer</text>
+  <text x="146" y="335" class="foot">MCP registers files and returns references. File contents use an authenticated channel on the same platform.</text>
+</svg>

@@ -1,40 +1,71 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390" role="img" aria-labelledby="title desc">
-  <title id="title">AITestHub • AI testing workspace</title>
-  <desc id="desc">An original AITestHub illustration showing the path from test design through execution to evidence and retest.</desc>
-  <defs>
-    <linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#081716"/><stop offset="1" stop-color="#15332b"/></linearGradient>
-    <radialGradient id="glow"><stop stop-color="#45a77f" stop-opacity=".38"/><stop offset="1" stop-color="#45a77f" stop-opacity="0"/></radialGradient>
-    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0v28" fill="none" stroke="#91d4b5" stroke-opacity=".13"/></pattern>
-    <linearGradient id="signal"><stop stop-color="#52c8a0"/><stop offset="1" stop-color="#c2fbd9"/></linearGradient>
-    <clipPath id="frame"><rect x="1" y="1" width="1198" height="388" rx="29"/></clipPath>
-  </defs>
-  <g clip-path="url(#frame)">
-    <rect width="1200" height="390" fill="url(#bg)"/>
-    <ellipse cx="875" cy="164" rx="410" ry="330" fill="url(#glow)"/>
-    <rect x="624" width="576" height="390" fill="url(#grid)"/>
-    <path d="M626 0v390M624 327h576" fill="none" stroke="#9ae2bc" stroke-opacity=".14"/>
-  </g>
-  <rect x="1" y="1" width="1198" height="388" rx="29" fill="none" stroke="#396759" stroke-width="2"/>
-  <g font-family="system-ui, sans-serif">
-    <circle cx="65" cy="82" r="5" fill="#8bd2ad"/>
-    <text x="82" y="88" fill="#a4e8c4" font-size="19" font-weight="650" letter-spacing="3">OPEN SOURCE · QA WORKSPACE</text>
-    <text x="57" y="180" fill="#f1fbf6" font-size="82" font-weight="750" letter-spacing="-4">AITestHub</text>
-    <text x="61" y="230" fill="#c1dacf" font-size="29">AI testing with a traceable workflow</text>
-    <g font-family="ui-monospace, monospace" font-size="18" font-weight="600">
-      <rect x="61" y="276" width="93" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="88" y="301" fill="#a4e8c4">MCP</text>
-      <rect x="164" y="276" width="119" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="188" y="301" fill="#a4e8c4">SKILLS</text>
-      <rect x="293" y="276" width="143" height="38" rx="19" fill="#1d3a33" stroke="#508875"/><text x="316" y="301" fill="#a4e8c4">UI + API</text>
+<svg xmlns="http://www.w3.org/2000/svg" lang="zh-CN" viewBox="0 0 1200 350" width="1200" height="350" role="img" aria-labelledby="title desc">
+  <title id="title">配套 Skill 与 AITestHub 的数据流转</title>
+  <desc id="desc">项目知识库、用例设计、UI 执行和 API 测试等配套 Skill 通过官方 MCP 交换记录。本地 AI 用 Ego 验证 UI，平台执行接口调试和回归。</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .heading { fill: #173c31; font-size: 25px; font-weight: 650; }
+    .skill-name, .direction { fill: #173c31; font-size: 18px; font-weight: 650; }
+    .skill-id { fill: #476259; font: 14px Consolas, "Liberation Mono", monospace; }
+    .body { fill: #304c41; font-size: 16px; }
+    .skill-description { fill: #304c41; font-size: 15.5px; }
+    .request { fill: #17684f; }
+    .response { fill: #285485; }
+    .foot { fill: #344c42; font-size: 16px; }
+  </style>
+  <rect x="1" y="1" width="1198" height="348" rx="16" fill="#f3f8f5" stroke="#b6cfc2"/>
+  <g class="local">
+    <rect x="14" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <text x="34" y="47" class="heading">本地 AI 与配套 Skill</text>
+    <path d="M34 61H383M34 121H383M34 178H383M34 235H383" stroke="#d8e6df"/>
+    <g class="skill-row">
+      <text x="34" y="87" class="skill-name">项目知识库</text>
+      <text x="383" y="87" text-anchor="end" class="skill-id">ath-project-knowledge</text>
+      <text x="34" y="109" class="skill-description">维护功能地图、业务规则和资料来源</text>
     </g>
-    <g transform="translate(667 66)">
-      <rect width="465" height="256" rx="19" fill="#101f1e" stroke="#55937d" stroke-width="2"/>
-      <path d="M0 48h465" stroke="#346557"/>
-      <circle cx="24" cy="24" r="4" fill="#8bd2ad"/><circle cx="39" cy="24" r="4" fill="#558573"/><circle cx="54" cy="24" r="4" fill="#376659"/>
-      <text x="90" y="30" fill="#b2d5c5" font-size="16" font-family="monospace" letter-spacing="2">WORKFLOW / 01–04</text>
-      <path d="M33 81v134" fill="none" stroke="#436f61" stroke-width="2"/>
-      <g fill="#182e29" stroke="#315849"><rect x="60" y="64" width="380" height="35" rx="7"/><rect x="60" y="108" width="380" height="35" rx="7"/><rect x="60" y="152" width="380" height="35" rx="7"/><rect x="60" y="196" width="380" height="35" rx="7"/></g>
-      <g fill="url(#signal)"><circle cx="33" cy="81" r="5"/><circle cx="33" cy="125" r="5"/><circle cx="33" cy="169" r="5"/><circle cx="33" cy="213" r="5"/></g>
-      <g fill="#ebf9f2" font-size="20" font-weight="600"><text x="77" y="88">Design &amp; review</text><text x="77" y="132">Execute tests</text><text x="77" y="176">Collect evidence</text><text x="77" y="220">Track &amp; retest</text></g>
-      <g fill="#9fddbf" font-size="15" font-family="monospace" text-anchor="end"><text x="420" y="87">01</text><text x="420" y="131">02</text><text x="420" y="175">03</text><text x="420" y="219">04</text></g>
+    <g class="skill-row">
+      <text x="34" y="144" class="skill-name">用例设计</text>
+      <text x="383" y="144" text-anchor="end" class="skill-id">ath-case-design</text>
+      <text x="34" y="166" class="skill-description">起草测试点、场景和用例，回应评审意见</text>
+    </g>
+    <g class="skill-row">
+      <text x="34" y="201" class="skill-name">本地 UI 执行</text>
+      <text x="383" y="201" text-anchor="end" class="skill-id">ath-web-execute</text>
+      <text x="34" y="223" class="skill-description">用 Ego 执行批准的范围，记录观察与证据</text>
+    </g>
+    <g class="skill-row">
+      <text x="34" y="258" class="skill-name">API 测试</text>
+      <text x="383" y="258" text-anchor="end" class="skill-id">ath-api-regression</text>
+      <text x="34" y="280" class="skill-description">维护接口目录、请求链、变量和断言</text>
     </g>
   </g>
+  <g class="exchange" text-anchor="middle">
+    <text x="600" y="47" class="heading">官方 MCP</text>
+    <text x="600" y="98" class="direction request">本地提交</text>
+    <text x="600" y="124" class="body">知识变更、用例草稿、UI 执行结果</text>
+    <path d="M414 142H786M775 134l11 8-11 8" fill="none" stroke="#277457" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="600" y="203" class="direction response">按本地请求返回</text>
+    <text x="600" y="229" class="body">回执、评审意见、执行范围与报告</text>
+    <path d="M786 247H414M425 239l-11 8 11 8" fill="none" stroke="#366995" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g class="platform">
+    <rect x="795" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <text x="815" y="47" class="heading">AITestHub 项目</text>
+    <path d="M815 61H1165" stroke="#d5e3db"/>
+    <path d="M821 91V263" stroke="#94b4a3" stroke-width="2"/>
+    <g fill="#39765c" stroke="#ffffff" stroke-width="2">
+      <circle cx="821" cy="91" r="5"/>
+      <circle cx="821" cy="134" r="5"/>
+      <circle cx="821" cy="177" r="5"/>
+      <circle cx="821" cy="220" r="5"/>
+      <circle cx="821" cy="263" r="5"/>
+    </g>
+    <text x="837" y="97" class="body">需求版本、项目知识与接口目录</text>
+    <text x="837" y="140" class="body">用例修订、评审与测试计划</text>
+    <text x="837" y="183" class="body">平台执行 API 调试和回归</text>
+    <text x="837" y="226" class="body">运行结果与证据 → 测试报告</text>
+    <text x="837" y="269" class="body">关联缺陷 → 修复后的复测</text>
+  </g>
+  <path d="M14 307H1186" stroke="#c7d9ce"/>
+  <text x="32" y="335" class="foot" font-weight="650">附件与证据</text>
+  <text x="146" y="335" class="foot">MCP 登记文件并返回引用。原件通过同一平台的授权文件通道上传或下载。</text>
 </svg>

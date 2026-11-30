@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" lang="en" width="1200" height="596" viewBox="0 0 1200 596" role="img" aria-labelledby="title desc">
+  <title id="title">Test workflow from requirements to retesting</title>
+  <desc id="desc">The nodes show the project workflow. The arrows describe how AI can generate, update, or query its records. Cases feed review and planning, then local UI testing or platform API regression. Results feed the run report. Findings can become linked issues for developers to fix. Failed retests feed back into repair, and a qualifying passing retest supports issue closure.</desc>
+  <defs>
+    <marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 9 10" refX="8" refY="5" markerWidth="9" markerHeight="10" orient="auto">
+      <path d="M1 1L8 5L1 9" fill="none" stroke="#3d6d5c" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .title { fill: #163c30; font-size: 25px; font-weight: 650; }
+    .legend { fill: #47625a; font-size: 15px; }
+    .stage rect { fill: #eff6f1; stroke: #98b9a5; stroke-width: 1.4; }
+    .stage text { fill: #183d2e; font-size: 21px; font-weight: 650; text-anchor: middle; }
+    .execution rect { fill: #e6f2eb; stroke: #82aa92; }
+    .api rect, .issue rect { fill: #edf3f8; stroke: #abc0d1; }
+    .api text, .issue text { fill: #254966; }
+    .result rect { fill: #dfefe5; stroke: #82ac92; }
+    .arrow { fill: none; stroke: #3d6d5c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .conditional .arrow { stroke-dasharray: 6 4; }
+    .ai-action { fill: #39584d; font-size: 14px; }
+  </style>
+  <rect x="1" y="1" width="1198" height="594" rx="14" fill="#ffffff" stroke="#c1d2c8"/>
+  <text x="31" y="40" class="title">Test workflow from requirements to retesting</text>
+  <text x="1168" y="38" text-anchor="end" class="legend">Small labels on arrows show what AI can do</text>
+  <path d="M31 56H1168" stroke="#d4e1da"/>
+  <g id="stage-requirements" class="stage main">
+    <rect x="32" y="79" width="212" height="56" rx="10"/>
+    <text x="138" y="107" dominant-baseline="central">Requirements</text>
+  </g>
+  <g id="stage-cases" class="stage main">
+    <rect x="490" y="79" width="220" height="56" rx="10"/>
+    <text x="600" y="107" dominant-baseline="central">Scenarios &amp; cases</text>
+  </g>
+  <g id="stage-plan" class="stage main">
+    <rect x="950" y="79" width="218" height="56" rx="10"/>
+    <text x="1059" y="107" dominant-baseline="central">Review &amp; test plans</text>
+  </g>
+  <g id="stage-ui" class="stage execution">
+    <rect x="490" y="182" width="220" height="56" rx="10"/>
+    <text x="600" y="210" dominant-baseline="central">Local UI testing</text>
+  </g>
+  <g id="stage-api" class="stage execution api">
+    <rect x="490" y="264" width="220" height="56" rx="10"/>
+    <text x="600" y="292" dominant-baseline="central">Platform API tests</text>
+  </g>
+  <g id="stage-report" class="stage result">
+    <rect x="32" y="221" width="212" height="60" rx="10"/>
+    <text x="138" y="251" dominant-baseline="central">Results &amp; reports</text>
+  </g>
+  <g id="stage-issue" class="stage issue">
+    <rect x="32" y="379" width="212" height="60" rx="10"/>
+    <text x="138" y="409" dominant-baseline="central">Issue tracking</text>
+  </g>
+  <g id="stage-fix" class="stage issue">
+    <rect x="490" y="379" width="220" height="60" rx="10"/>
+    <text x="600" y="409" dominant-baseline="central">Development fixes</text>
+  </g>
+  <g id="stage-retest" class="stage main">
+    <rect x="950" y="379" width="218" height="60" rx="10"/>
+    <text x="1059" y="409" dominant-baseline="central">Retesting</text>
+  </g>
+  <g id="stage-closure" class="stage result terminal">
+    <rect x="32" y="523" width="212" height="50" rx="25"/>
+    <text x="138" y="548" dominant-baseline="central">Issue closure</text>
+  </g>
+
+  <g id="requirements-to-cases" class="transition standard" data-from="requirements" data-to="cases">
+    <path class="arrow" d="M247 107 H485" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="367" y="82">Look up project rules and criteria</tspan>
+      <tspan x="367" y="100">Draft cases, test data, and checks</tspan>
+    </text>
+  </g>
+  <g id="cases-to-plan" class="transition standard" data-from="cases" data-to="plan">
+    <path class="arrow" d="M713 107 H945" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="829" y="82">Revise cases and submit approvals</tspan>
+      <tspan x="829" y="100">Qualify API cases and create plans</tspan>
+    </text>
+  </g>
+  <g id="plan-to-ui" class="transition standard" data-from="plan" data-to="ui">
+    <path class="arrow" d="M1059 210 H715" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="877" y="185">Retrieve approved case revisions</tspan>
+      <tspan x="877" y="203">Claim the scope and operate Ego</tspan>
+    </text>
+  </g>
+  <g id="plan-to-api" class="transition standard" data-from="plan" data-to="api">
+    <path class="arrow" d="M1059 138 V286 Q1059 292 1053 292 H715" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="877" y="267">Look up eligible revisions and environments</tspan>
+      <tspan x="877" y="285">Start a platform debug or regression run</tspan>
+    </text>
+  </g>
+  <g id="ui-to-report" class="transition standard" data-from="ui" data-to="report">
+    <path class="arrow" d="M487 210 H281 Q275 210 275 216 V233 Q275 239 269 239 H249" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="379" y="185">Return actions and evidence</tspan>
+      <tspan x="379" y="203">Record each case verdict</tspan>
+    </text>
+  </g>
+  <g id="api-to-report" class="transition standard" data-from="api" data-to="report">
+    <path class="arrow" d="M487 292 H281 Q275 292 275 286 V269 Q275 263 269 263 H249" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="379" y="267">Read API traces and assertions</tspan>
+      <tspan x="379" y="285">Summarize failing steps</tspan>
+    </text>
+  </g>
+  <g id="report-to-issue" class="transition conditional" data-from="report" data-to="issue">
+    <path class="arrow" d="M138 284 V374" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="start">
+      <tspan x="154" y="329">Summarize results and record the final assessment</tspan>
+      <tspan x="154" y="347">File or link an issue when a problem is found</tspan>
+    </text>
+  </g>
+  <g id="issue-to-fix" class="transition standard" data-from="issue" data-to="fix">
+    <path class="arrow" d="M247 409 H485" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="366" y="384">Look up cases and evidence</tspan>
+      <tspan x="366" y="402">Suggest leads and log progress</tspan>
+    </text>
+  </g>
+  <g id="fix-to-retest" class="transition standard" data-from="fix" data-to="retest">
+    <path class="arrow" d="M713 409 H945" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="829" y="384">Submit the fix and retest scope</tspan>
+      <tspan x="829" y="402">Retest the UI or start an API retest</tspan>
+    </text>
+  </g>
+  <g id="retest-to-fix" class="transition conditional" data-from="retest" data-to="fix">
+    <path class="arrow" d="M1059 483 H606 Q600 483 600 477 V444" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="826" y="458">Return evidence of a failed retest</tspan>
+      <tspan x="826" y="476">Update the issue history</tspan>
+    </text>
+  </g>
+  <g id="retest-to-closure" class="transition standard" data-from="retest" data-to="closure">
+    <path class="arrow" d="M1059 442 V542 Q1059 548 1053 548 H249" marker-end="url(#arrowhead)"/>
+    <text class="ai-action" text-anchor="middle">
+      <tspan x="661" y="523">Compare both runs and record the retest outcome</tspan>
+      <tspan x="661" y="541">Submit closure as fixed after the latest qualifying retest passes</tspan>
+    </text>
+  </g>
+  <g fill="#3d6d5c" aria-hidden="true">
+    <circle cx="1059" cy="210" r="3"/><circle cx="1059" cy="483" r="3"/>
+  </g>
+</svg>

@@ -1,110 +1,154 @@
-<p align="center">
-  <img src="apps/web/public/brand-f-color.png" alt="" width="72" height="72">
-</p>
+<h1 align="center"><img src="apps/web/public/brand-f-color.png" width="38" height="38" alt=""> AITestHub</h1>
 
-<h1 align="center">AITestHub</h1>
+<p align="center"><a href="./README.en.md">English</a> · <a href="https://43.140.215.129/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
 
-<p align="center"><strong>开源 AI 测试协作平台 · 官方 MCP · 配套 Skills</strong></p>
+AITestHub 是面向产品、测试和开发团队的开源测试协作平台。产品和测试围绕同一版需求核对用例与结果，开发从缺陷找到失败证据，提交修复后跟进复测。AI 可以参与资料分析、用例设计与修订、浏览器测试和结果整理，平台负责接口回归并保存每轮记录。
 
-<p align="center">
-  <a href="#demo">在线演示</a> · <a href="#screens">界面截图</a> · <a href="#workflow">测试工作流</a> · <a href="#skills">Skill 生态</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a> · <a href="./README.en.md">English</a>
-</p>
+<a id="data-flow"></a>
 
-<p align="center">
-  <img src="docs/readme/ath-hero.svg" alt="AITestHub：从设计评审、测试执行到证据和复测" width="960">
-</p>
+## 测试数据怎样在本地和平台之间流转
 
-AITestHub 把**需求、测试用例、UI/API 执行、证据、缺陷和复测**串进同一个项目。AI 可以基于需求和项目知识起草用例，在本地执行浏览器测试，或把接口文档整理为平台原生的 API 回归资产；平台保留权限、人工评审、版本和运行历史，让团队能回查每条结论从哪来。
+本地 AI 可以按任务选用平台的配套 Skill。项目知识库 Skill 整理规则和来源，用例设计 Skill 起草测试场景和用例，本地 UI 执行 Skill 配合 Ego 验证页面，API 测试 Skill 维护接口目录、请求链和断言。它们通过官方 MCP 与 AITestHub 交换数据。平台按当前账号权限管理团队共用的记录，并执行接口调试和回归。
 
-<a id="demo"></a>
+[![项目知识库、用例设计、本地 UI 执行和 API 测试等配套 Skill 通过 MCP 读写平台记录。API 用例在平台执行，UI 结果从本地回传，报告和缺陷可按需读回。附件原件走平台文件通道。](docs/readme/ath-hero.svg)](docs/readme/ath-hero.svg)
 
-## 在线演示
+1. **本地分析。** 项目成员选定需求和允许读取的资料。本地 AI 阅读需求文档、原型，按需通过 MCP 取回项目规则、接口定义或已有用例，整理出测试点、业务预期和资料缺口。工作稿保存在本地。
+2. **本地提交到平台。** 本地 AI 通过 MCP 在目标项目保存需求版本、知识变更或用例草稿，并取得对象编号、修订和操作回执。执行 UI 测试时，它按本轮运行编号回传进度，并分批提交实际动作、断言结果和证据引用。需求附件、截图和日志先通过 MCP 登记，原件经同一实例的文件通道传输，平台按文件编号记录校验状态。
+3. **平台内部关联。** 用例记录设计依据，评审意见关联到具体修订，测试计划把可执行的用例组织起来。每轮运行固定实际采用的范围，分别接收本地回传的 UI 结果或平台执行器产生的 API 结果。报告把本轮预期、观察和证据按用例汇总。缺陷可以关联原结果，后续复测再关联到同一缺陷。
+4. **平台返回本地。** 本地 AI 主动通过 MCP 查询或领取数据。设计阶段可取回评审意见和当前用例修订，执行前可领取已批准的 UI 范围，执行后可按报告修订读取逐项结果和证据索引，再用关联的缺陷编号查询当前状态和复测记录。需要原件时，宿主按授权下载证据文件或导出的报告。下一轮工作沿用相应对象编号，仍可追溯先前版本。
 
-[打开 AITestHub 在线演示](https://43.140.215.129/)
+<a id="design-rationale"></a>
 
-<a id="screens"></a>
+## 为什么采用平台、Skill 和 MCP
 
-## 界面截图
+平台负责测试数据的流转和管理。Skill 把测试方法交给团队选用的 Agent，MCP 让它能读取项目资料，并把生成的用例和执行结果写回团队正在使用的项目。
 
-截图来自当前源码在本地运行的真实 Web 界面，使用合成项目和模拟接口响应，不代表公网服务已开放。
-
-**项目概览**：在一处查看进行中的需求、待评审的用例、缺陷和执行记录。
-
-![AITestHub 项目概览，显示合成项目的需求和待办](docs/readme/project-overview.png)
-
-<details>
-<summary>展开：AI 工作台</summary>
-
-在对话中按项目和需求限定范围，从测试场景、Skill 或知识条目开始。
-
-![AITestHub AI 工作台，显示测试场景、Skill 和知识三个入口](docs/readme/ai-workspace.png)
-
-</details>
+- **本地和平台使用相同的数据格式。** 配套 Skill 按平台为知识条目、用例和运行结果定义的字段、编号及修订读写数据。本地生成的 UI 草稿可直接在平台评审，API 用例可在平台调试。回传的观察和证据带有原用例和运行编号，团队省去了重新录入和手工匹配记录的工作。
+- **复用成熟 Agent 的能力。** 团队可以在支持 Skill 和 MCP 的宿主中使用 GPT 等模型，沿用已有的推理、上下文管理和工具调用能力来分析需求、编写用例或通过 Ego 操作浏览器。项目维护者可以把精力集中在测试方法和协作规则上。接口测试也有明确分工，Skill 编写和维护请求与断言，平台 Worker 在指定环境中执行调试和回归。
+- **技术方案可以按环节替换。** 调整用例生成策略时，主要改用例设计 Skill。更换浏览器执行方案时，改动和验证集中在 UI 执行 Skill 及其宿主适配。保留用例、结果和证据的交换契约，其他 Skill 和平台就能继续使用已有资产。交换字段发生变化时，再同步更新相关契约。
+- **换人接手时，仍有同一份依据。** 本地向 AITestHub 提交本轮要共享的资料和产物。产品和测试查看同一版需求与用例，开发从关联缺陷打开产生问题的那次运行。团队按项目权限查阅记录，能看到当时的预期、观察和后续的人工判断。
+- **中断后能查清进度。** 本地 UI 执行保留运行编号、已做的动作和已采集的证据。连接恢复后，本地 AI 可以查询原提交的回执，核对平台已经收到哪些结果、哪些文件仍待交付，再处理缺口。
 
 <a id="workflow"></a>
 
-## 从需求到复测
+## 团队怎样使用 AITestHub
 
-**AI 负责起草、执行与整理证据；人负责批准测试范围和最终结论。** 同一个项目里，需求版本、已批准的用例修订、运行原始记录与人工结论各自保留。用例后续换版，不会把旧运行改成新结果。
+[产品和测试的使用流程](#product-testing) · [开发人员的使用流程](#developer-workflow) · [角色分工简图](docs/readme/team-workflow.svg)
 
-```mermaid
-flowchart LR
-    A["需求与项目知识"] --> B["测试点与用例草稿"]
-    B --> C["人工评审 · 固定执行范围"]
-    C --> D["UI：本地 AI + Ego"]
-    C --> E["API：平台 Worker"]
-    D --> F["运行结果 · 证据 · 报告"]
-    E --> F
-    F --> G["缺陷跟踪 · 关联复测"]
-```
+<a id="ai-stages"></a>
 
-| 阶段                    | AITestHub 能做什么                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| AI 工作台               | 在对话中引用需求版本、项目知识和附件，查看模型执行与工具回执。接入模型后可在平台使用；外部 AI 可走官方 MCP。                   |
-| 需求与用例              | 用需求版本、素材和项目规则起草 UI/API 用例，在对应的 UI 或 API 用例入口评审。UI 用例可写业务目标与预期，无需预先写死每次点击。 |
-| 项目接口目录与 API 回归 | 管理项目级接口定义，也可关联需求版本。回归工作台支持请求链、变量提取和断言，由平台 Worker 执行。                               |
-| 测试计划与本地 UI 执行  | 计划固定已批准用例的修订。授权的本地 AI 领取 UI 范围，用 Ego 执行并回传；平台不远程启动浏览器。                                |
-| 报告、缺陷与复测        | 回看原始运行、证据和人工结论；复测通过不会自动关缺陷，修复关闭需要符合当前提修要求的有效复测通过。                             |
-| 项目知识                | 维护可复用的项目地图和规则；需要合并两份知识资料时，先比较差异，再选择要提交的处理结果。                                       |
+[![从需求与用例设计到本地 UI 测试或平台 API 回归，再到报告、缺陷修复与复测。箭头旁标出 AI 能做的事，包括生成用例和测试数据、修订断言、办理审批、查询证据、登记结论和关闭已修复缺陷。](docs/readme/ai-test-workflow.svg)](docs/readme/ai-test-workflow.svg)
 
-查看实现：[AI 工作台](apps/web/src/workspace.tsx) · [计划与用例修订](packages/application/src/plans/service.ts) · [接口执行 Worker](apps/api-worker/src/runner.ts) · [缺陷生命周期](packages/application/src/issues/lifecycle.ts) · [官方 MCP](apps/api/src/mcp.ts)。
+<a id="product-testing"></a>
+
+### 产品和测试共同核对需求、用例与结果
+
+产品和测试围绕同一需求版本协作。产品人员重点核对业务预期、查看用例覆盖和测试结果，也能手工登记缺陷。测试人员把这些预期写成可执行的用例，组织评审、执行和复测。需要 AI 协助时，可以使用平台 AI 工作台，也可以用本地 AI 通过官方 MCP 连接项目。
+
+| 阶段              | 产品和测试怎么协作                                                                                                                                                                                      | 数据在哪里管理                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1. 明确需求       | 产品和测试核对需求、原型与验收条件。有写入权限的成员在项目中建立需求版本，关联本轮资料。用 `ath-project-knowledge` 可整理跨需求复用的规则。                                                             | “需求管理”保留需求版本与附件。“项目知识”保留通用规则、来源和修订历史。                          |
+| 2. 设计用例       | 测试人员用 `ath-case-design` 梳理测试点、UI 用例和 API 业务预期。产品人员对照用例核对关键场景、澄清预期。测试人员再用 `ath-api-regression` 把接口预期写成请求和断言。                                   | “UI 用例管理”按需求和场景组织用例。“接口管理”保存接口定义，“自动化测试”保存接口用例和请求流程。 |
+| 3. 评审并制定计划 | 测试人员保存 UI 评审意见，AI 可按意见修订，再由具有项目测试角色的成员批准。API 用例在项目认可的环境完整调试，断言通过且所需清理成功后，测试人员确认保存可回归修订。                                     | “测试计划”记录用例和环境。UI 计划固定已批准的修订，API 计划在启动时冻结当前有回归资格的修订。   |
+| 4. 执行并查看报告 | 测试人员在本地用 `ath-web-execute` 通过 MCP 领取 UI 范围，由本地 AI 和 Ego 操作浏览器并回传证据。API 计划可手动或定时启动，由平台 Worker 执行。产品和测试都可以按需求查看这一轮的预期、实际结果和证据。 | “执行与报告”保留每轮范围、逐项结果和证据。API 调试记录可以回看请求、响应和断言轨迹。            |
+| 5. 跟踪缺陷与复测 | 产品人员可在“缺陷管理”手工提报，并补充自己所提缺陷的说明。测试人员可以在报告中记录人工结论，从结果新建或关联缺陷，修复后再组织复测。产品人员可沿同一缺陷回看验证结果。                                  | 报告分别保留执行原判和人工结论。缺陷记录负责人、处理状态、关联结果和后续复测。                  |
+
+<a id="developer-workflow"></a>
+
+### 开发人员从报告定位问题，在缺陷中跟进修复
+
+开发人员日常主要使用“缺陷管理”和“执行与报告”。可以直接在 Web 页面处理，也可以让已连接官方 MCP 的本地 AI 按当前账号权限查询缺陷与报告。[执行报告截图](#report-screen) · [开发人员的缺陷详情截图](#issue-screen)
+
+1. **接手缺陷。** 在“缺陷管理”的“我负责的”查看分配给自己的缺陷，或在“项目全部”的“待认领”中主动认领。打开详情，核对所属需求、严重程度、问题描述和附件。
+2. **找到失败依据。** 有关联运行时，从缺陷详情打开关联结果，核对当时的用例修订、预期、实际操作和证据。也可以先从“执行与报告”打开相关运行，查看失败用例及其人工结论，再进入已关联的缺陷。
+3. **修复并提交复测。** 负责人可在开始处理或转交缺陷时附上说明。修复完成，选择“提交处理，等待复测”，写明改动范围和需要验证的内容。平台保留负责人变更和处理历史。
+4. **回看修复验证。** 在缺陷详情的“复测记录”查看结论、说明和附件。有关联运行时可打开原轮次，和首次失败对照。复测仍有问题时，开发根据新证据继续处理。本次提修后的最新有效复测通过后，由项目测试角色明确执行“修复关闭”。
+
+<a id="comparison"></a>
+
+## 比起用例库、脚本和表格分别维护，少了哪些手工交接
+
+传统工具也能批量导入用例、定时执行脚本、统计通过率。下面比较的是团队已具备这些自动化时，需求、脚本和管理记录之间还有哪些工作要做。
+
+| 工作               | 用例库和执行工具分别维护时                                     | AITestHub 如何处理                                                                                                        |
+| ------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 整理项目资料       | 从文档摘录规则，逐条对照台账，手工登记接口。                   | AI 按索引读取相关知识，整理带来源的条目。平台能比较本地与已有条目，由人逐项选取。OpenAPI 接口定义可先预览再导入项目目录。 |
+| 维护日常台账       | 在需求表里查状态，归档后再到另一份表统计待办。                 | AI 可以按项目、状态或参与范围查需求，按当前账号权限归档或恢复指定需求。项目概览直接统计待评审用例和未关闭缺陷。           |
+| 需求和评审变更     | 测试人员找出受影响的用例，再把意见转给改稿的人。               | 指定需求和用例后，AI 可读取已保存的意见、修改断言并逐条回复。旧运行仍引用执行时的版本。                                   |
+| 准备和执行回归     | 脚本可以自动跑，团队还需把用例、脚本版本、环境和输出对应起来。 | 本地 AI 按业务目标验证 UI。平台按已配置的环境运行 API 请求链，支持多组数据和定时计划，并记录每轮采用的修订。              |
+| 汇总结果与跟踪缺陷 | 从运行日志找异常，把预期和截图抄到报告或缺陷单。               | 报告按用例汇集预期、实际观察和证据。可以从结果建缺陷或关联已有缺陷，保留执行原判、人工结论和复测记录。                    |
+
+<a id="screens"></a>
+
+## 看一轮测试在界面上留下什么
+
+以下截图来自本地构建的 Web 界面，使用合成的项目资料、对话和运行数据。截图中的界面标签按本页语言整理。
+
+**用例评审。** 左侧按场景定位用例，中间看当前修订的业务断言和取证要点，右侧保留评审建议和处理说明。
+
+![用例评审工作台同时展示场景目录、用例断言、取证要点和 AI 对评审意见的回复](docs/readme/ui-case-review.png)
+
+**接口回归。** 在执行流程中查看请求顺序、前后步骤传递的变量，以及每个请求要验证的断言。
+
+![接口自动化页面显示两步请求链和选中请求的状态码、响应字段断言](docs/readme/api-regression.png)
+
+<a id="report-screen"></a>
+
+**执行报告。** 从失败用例展开实际操作和步骤证据，核对执行原判、人工结论和关联缺陷。
+
+![执行报告并排展示预期结果、实际观察和人工复核记录，下方可查看步骤证据](docs/readme/execution-report.png)
+
+<a id="issue-screen"></a>
+
+**开发人员的缺陷详情。** 从“打开关联结果”回看失败依据，在同一条缺陷里查看复测结论、处理说明和负责人变更。
+
+![开发角色的缺陷详情局部，包含关联结果入口、处理操作、人工复测记录和提交处理的历史](docs/readme/issue-detail.png)
+
+<details>
+<summary>查看 AI 工作台、项目知识和项目概览</summary>
+
+**AI 工作台**按项目和需求组织对话。团队可以在这里查看 AI 提出的业务检查、预期、取证位置和待确认的问题。
+
+![AI 工作台中的需求对话和测试检查表](docs/readme/ai-workspace.png)
+
+**项目知识**把功能地图、状态规则和接口资料编入可检索的条目，供下一轮测试引用。
+
+![项目知识页中的功能地图、业务规则和接口资料索引](docs/readme/project-knowledge.png)
+
+**项目概览**按当前项目汇总待评审用例、开放缺陷和执行记录，个人待办可直接进入相应业务页。
+
+![项目概览显示需求、待评审用例、待处理缺陷和最近执行](docs/readme/project-overview.png)
+
+</details>
 
 <a id="skills"></a>
 
-## 配套 Skill 生态
+## 按任务选择 Skill
 
-**官方 MCP 提供平台操作入口，Skill 提供任务方法，平台仍负责权限和评审。** 按任务选用，不必一次装齐。
+项目知识、用例设计和 API 回归的指引可供平台 AI 与本地 AI 使用。Web UI 执行 Skill 在用户本机配合 Ego 工作。页面、平台 AI 和官方 MCP 按当前账号权限访问同一套业务服务。
 
-| 任务              | 仓库与 Skill                                                                                                                                                                                                      | 准备什么                                                             |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 设计测试点和用例  | [Case Design](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill) · [`ath-case-design`](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/blob/main/skills/ath-case-design/SKILL.md)                 | 目标项目、需求版本、UI/API 范围。先出草稿，再评审。                  |
-| 让 AI 理解项目    | [Project Knowledge](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill) · [`ath-project-knowledge`](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/blob/main/skills/ath-project-knowledge/SKILL.md) | 项目地图、术语、通用规则和待整理资料。                               |
-| 在本地执行 Web UI | [Ego UI Test](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill) · [`ath-web-execute`](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/blob/main/skills/ath-web-execute/SKILL.md)                       | 已批准的执行范围、本地 AI、Ego 和受信宿主端口。                      |
-| 建立 API 回归资产 | [API Test](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill) · [`ath-api-regression`](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/blob/main/skills/ath-api-regression/SKILL.md)                    | 接口 Markdown 和目标场景，生成请求链、变量及断言，在平台调试与执行。 |
+| 我手里有什么             | 选用的 Skill                                                                                | 交付后到哪里看                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 项目文档和分散的规则     | [项目知识 · ath-project-knowledge](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill) | 项目知识中的条目、差异和修订历史                                |
+| 需求、原型或一批已有用例 | [用例设计 · ath-case-design](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill)      | UI 用例工作台中的草稿、断言和评审意见，或交给接口测试的业务提案 |
+| 已批准的界面测试范围     | [本地 UI 执行 · ath-web-execute](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill)     | 执行与报告中的逐项观察、结果和证据                              |
+| 接口定义或业务请求流程   | [API 回归 · ath-api-regression](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill)      | 自动化测试中的请求链、调试轨迹和可回归修订                      |
 
-`SKILL.md` 是使用入口。实际安装、构建、打包和宿主接入方式以各仓库 README 为准。
-
+<a id="demo"></a>
 <a id="get-started"></a>
 
 ## 快速开始
 
-1. **准备一个项目。** 使用已有实例或[自己部署](#development)，确认需求版本、测试环境和操作权限。
-2. **先评审一条用例。** 用平台 AI，或在支持 MCP 的本地 AI 宿主中用该实例签发的授权密钥接入官方 MCP（`/mcp`），再按任务选 Skill。先生成草稿，然后到平台核对并评审。
-3. **执行并回查结果。** 发起已批准的本地 UI 执行，或在平台运行配置好的 API 用例；从报告检查预期、实际结果和证据。
+打开[在线演示](https://43.140.215.129/)，或使用团队自己的实例，选择有权访问的项目。
 
-可以先对 AI 说：
-
-> 用 `ath-case-design`，根据这个项目的需求 V1，设计登录流程的 UI 测试点和用例草稿。先给我评审，不执行。
+- **使用平台 AI。** 在已配置模型的 AI 工作台选中项目和需求，引用本轮资料，开始设计用例。
+- **使用本地 AI。** 在支持 MCP 的宿主中配置实例的 `/mcp` 地址和个人 MCP 密钥，按任务选择 Skill。先查询目标项目和需求版本，再提交草稿。[官方 MCP 客户端说明](tooling/local-client/README.md)
 
 <a id="development"></a>
 
-## 自部署与开发
+## 自部署与源码开发
 
-- **本地实例：** [Docker 配置与启动](deploy/local/README.md)。
-- **源码开发：** [开发规范](docs/development/README.md)、[独立 MCP 客户端](tooling/local-client/README.md)。
-- **发布运维：** [CI/CD](docs/development/ci-cd.md)、[云端配置边界](deploy/personal-cloud/CONFIGURATION.md)、[运行工具](scripts/README.md)。源码更新不等于已部署实例更新。
-
-从源码构建时，按 [package.json](package.json) 安装锁定的 Node.js 与 pnpm：
+运行自己的实例可参考 [Docker 本地部署](deploy/local/README.md)。从源码构建时，使用项目锁定的 Node.js 与 pnpm 版本。[工具版本](package.json)
 
 ```sh
 pnpm install --frozen-lockfile
@@ -112,12 +156,12 @@ pnpm typecheck
 pnpm build
 ```
 
-独立 MCP 客户端使用自己的锁文件，按[客户端打包说明](tooling/local-client/README.md)构建。
+独立 MCP 客户端使用自己的锁文件。开发和运维入口见[客户端构建](tooling/local-client/README.md)、[开发规范](docs/development/README.md)、[持续集成与发布](docs/development/ci-cd.md)、[云端配置](deploy/personal-cloud/CONFIGURATION.md)和[运行工具](scripts/README.md)。
+
+要追踪一次操作，可以从工作台或 MCP 入口读起，再看文件怎样传输、计划何时固定范围，以及结果怎样进入报告和缺陷记录。[AI 工作台](apps/web/src/workspace.tsx) · [官方 MCP](apps/api/src/mcp.ts) · [本地文件通道](tooling/local-client/src/files.ts) · [测试计划](packages/application/src/plans/service.ts) · [接口执行器](apps/api-worker/src/runner.ts) · [报告读取](packages/application/src/tool-registry/report-reading.ts) · [缺陷生命周期](packages/application/src/issues/lifecycle.ts)
 
 <a id="contributing"></a>
 
 ## 贡献与许可
 
-请先看[贡献指南](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md)和[审查清单](docs/development/review-checklist.md)。提交前运行 `pnpm quality:check`。真实实例配置、凭据和私有证据不随源码分发，详见[源码发布范围](SOURCE_PUBLICATION.md)和[安全说明](SECURITY.md)。本项目采用 [MIT License](LICENSE)。
-
-**相关方向：** AI 测试（AI testing）、测试管理、测试自动化、UI 自动化、API 测试、回归测试、浏览器自动化、MCP、Agent Skills。
+提交前运行 `pnpm quality:check`。项目采用 MIT 许可，实例配置、密钥和私有证据保存在仓库外。[贡献指南](CONTRIBUTING.md) · [协作约定](AGENTS.md) · [审查清单](docs/development/review-checklist.md) · [源码发布范围](SOURCE_PUBLICATION.md) · [安全说明](SECURITY.md) · [MIT 许可](LICENSE)

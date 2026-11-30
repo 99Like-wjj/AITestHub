@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" lang="zh-CN" viewBox="0 0 1184 320" width="1184" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">产品、测试和开发怎样协作完成一轮测试</title>
+  <desc id="desc">产品与测试核对需求，设计和评审用例，执行后查看报告。发现需修复的问题时，开发可以从待办或关联报告接手，核对证据，修复后提交新的复测，由测试人员验证。</desc>
+  <defs>
+    <marker id="green-arrow" viewBox="0 0 11 12" refX="9" refY="6" markerWidth="11" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1.5 1.5 9 6l-7.5 4.5" fill="none" stroke="#377258" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="blue-arrow" viewBox="0 0 11 12" refX="9" refY="6" markerWidth="11" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1.5 1.5 9 6l-7.5 4.5" fill="none" stroke="#39668d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .lane-title { fill: #173e30; font-size: 20px; font-weight: 650; }
+    .dev-title { fill: #294d6b; }
+    .stage-title { fill: #16392c; font-size: 20px; font-weight: 650; }
+    .stage-detail { fill: #365045; font-size: 15.5px; }
+    .test-stage rect { fill: white; stroke: #accbbb; stroke-width: 1.4; }
+    .dev-stage rect { fill: white; stroke: #adc3d6; stroke-width: 1.4; }
+    .dev-stage .stage-title { fill: #234b6b; }
+    .dev-stage .stage-detail { fill: #364e61; }
+    .connection { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+    .test-link { stroke: #377258; marker-end: url(#green-arrow); }
+    .dev-link { stroke: #39668d; marker-end: url(#blue-arrow); }
+    .handoff { fill: #385567; font-size: 16px; font-weight: 600; }
+  </style>
+  <rect x="1" y="1" width="1182" height="318" rx="15" fill="#ffffff" stroke="#c3d4ca"/>
+  <rect x="12" y="12" width="1160" height="122" rx="12" fill="#eef6f1"/>
+  <rect x="12" y="186" width="1160" height="122" rx="12" fill="#eef3f8"/>
+  <text x="29" y="83" class="lane-title">产品与测试</text>
+  <text x="29" y="254" class="lane-title dev-title">开发人员</text>
+  <g class="stage test-stage">
+    <rect x="151" y="28" width="221" height="89" rx="10"/>
+    <text x="165" y="55" class="stage-title">明确需求</text>
+    <text x="165" y="82" class="stage-detail">核对验收条件</text>
+    <text x="165" y="103" class="stage-detail">记录资料版本与来源</text>
+  </g>
+  <g class="stage test-stage">
+    <rect x="401" y="28" width="221" height="89" rx="10"/>
+    <text x="415" y="55" class="stage-title">设计用例与评审</text>
+    <text x="415" y="82" class="stage-detail">测试人员批准 UI 用例</text>
+    <text x="415" y="103" class="stage-detail">确认 API 回归资格</text>
+  </g>
+  <g class="stage test-stage">
+    <rect x="651" y="28" width="221" height="89" rx="10"/>
+    <text x="665" y="55" class="stage-title">执行并查看报告</text>
+    <text x="665" y="82" class="stage-detail">本地验证 UI，平台运行 API</text>
+    <text x="665" y="103" class="stage-detail">对照实际结果与预期</text>
+  </g>
+  <g class="stage test-stage">
+    <rect x="915" y="28" width="238" height="89" rx="10"/>
+    <text x="929" y="55" class="stage-title">验证修复</text>
+    <text x="929" y="82" class="stage-detail">测试人员记录复测结论</text>
+    <text x="929" y="103" class="stage-detail">符合条件后关闭缺陷</text>
+  </g>
+  <g class="stage dev-stage">
+    <rect x="151" y="202" width="270" height="89" rx="10"/>
+    <text x="165" y="229" class="stage-title">接手缺陷</text>
+    <text x="165" y="256" class="stage-detail">查看“我负责的”缺陷</text>
+    <text x="165" y="277" class="stage-detail">或认领尚未分配的缺陷</text>
+  </g>
+  <g class="stage dev-stage">
+    <rect x="505" y="202" width="367" height="89" rx="10"/>
+    <text x="519" y="229" class="stage-title">根据证据定位</text>
+    <text x="519" y="256" class="stage-detail">从缺陷或报告打开关联结果</text>
+    <text x="519" y="277" class="stage-detail">核对用例修订、实际操作和证据</text>
+  </g>
+  <g class="stage dev-stage">
+    <rect x="915" y="202" width="238" height="89" rx="10"/>
+    <text x="929" y="229" class="stage-title">修复并提交复测</text>
+    <text x="929" y="256" class="stage-detail">在原缺陷写明改动</text>
+    <text x="929" y="277" class="stage-detail">提交给测试复核</text>
+  </g>
+  <g class="connection test-link">
+    <path d="M375 73H397"/><path d="M625 73H647"/>
+  </g>
+  <g class="connection dev-link">
+    <path d="M424 247H501"/><path d="M875 247H911"/>
+  </g>
+  <path class="connection dev-link" d="M762 120V197"/>
+  <text x="744" y="165" text-anchor="end" class="handoff">新建或关联缺陷</text>
+  <path class="connection test-link" d="M1034 199V121"/>
+  <text x="1016" y="165" text-anchor="end" class="handoff">测试人员发起复测</text>
+</svg>
