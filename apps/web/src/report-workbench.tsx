@@ -319,6 +319,9 @@ export function ReportWorkbench({
   const [locateRequest, setLocateRequest] = useState(0);
   const listRef = useRef<HTMLElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
+  const railToggleRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const railActivation = useRef<'keyboard' | 'pointer' | null>(null);
+  const railReturnY = useRef<number | null>(null);
   useEffect(() => {
     storeExplorerSetting(
       readingKey,
@@ -353,6 +356,22 @@ export function ReportWorkbench({
     activeRowRef.current?.focus({ preventScroll: true });
     activeRowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [locateRequest]);
+  useLayoutEffect(() => {
+    const activation = railActivation.current;
+    const button = railToggleRef.current;
+    if (!activation || !button) return;
+    railActivation.current = null;
+    button.focus({ preventScroll: true });
+    if (window.matchMedia('(max-width: 1040px)').matches) {
+      if (!railClosed)
+        button.closest('aside')?.scrollIntoView({ block: 'start' });
+      else if (railReturnY.current !== null)
+        window.scrollTo({ top: railReturnY.current, behavior: 'instant' });
+      else button.scrollIntoView({ block: 'center' });
+    }
+    if (activation === 'keyboard') button.scrollIntoView({ block: 'nearest' });
+    if (railClosed) railReturnY.current = null;
+  }, [railClosed]);
   const [draftChanged, setDraftChanged] = useState(0);
   const excludeDraftResultIds = useMemo(
     () =>
@@ -461,7 +480,9 @@ export function ReportWorkbench({
       return next;
     });
   }
-  function toggleRail() {
+  function toggleRail(keyboard: boolean) {
+    railActivation.current = keyboard ? 'keyboard' : 'pointer';
+    if (railClosed) railReturnY.current = window.scrollY;
     const next = !railClosed;
     storeExplorerSetting(preference + ':rail', next ? 'closed' : 'open');
     setRailClosed(next);
@@ -767,6 +788,22 @@ export function ReportWorkbench({
     group.rows.some(observed),
   ).length;
   const evidenceCoverage = reportEvidenceCoverage(facts);
+  const railLabel = railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷';
+  const railToggle = (
+    <Button
+      ref={railToggleRef}
+      className="report-rail-toggle"
+      aria-label={railLabel}
+      aria-expanded={!railClosed}
+      aria-controls="report-review-content"
+      title={railLabel}
+      size="small"
+      icon={railClosed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+      onClick={(event) => toggleRail(event.detail === 0)}
+    >
+      {railClosed ? '人工复核与缺陷' : undefined}
+    </Button>
+  );
   const usesBlockagePolicy =
     'resultPolicy' in facts.scope &&
     facts.scope.resultPolicy === UI_BLOCKAGE_POLICY;
@@ -853,36 +890,39 @@ export function ReportWorkbench({
           </button>
         ))}
       </div>
-      <div className="report-evidence-coverage" aria-label="观察与证据覆盖">
-        <div>
-          <span>关键观察</span>
-          <strong>
-            {evidenceCoverage.assertions
-              ? `${evidenceCoverage.observedAssertions}/${evidenceCoverage.assertions} 个业务断言`
-              : `${evidenceCoverage.observedSteps}/${evidenceCoverage.steps} 个冻结步骤`}
-          </strong>
+      <div className="report-coverage-toolbar">
+        <div className="report-evidence-coverage" aria-label="观察与证据覆盖">
+          <div>
+            <span>关键观察</span>
+            <strong>
+              {evidenceCoverage.assertions
+                ? `${evidenceCoverage.observedAssertions}/${evidenceCoverage.assertions} 个业务断言`
+                : `${evidenceCoverage.observedSteps}/${evidenceCoverage.steps} 个冻结步骤`}
+            </strong>
+          </div>
+          <div>
+            <span>已核验证据</span>
+            <strong>
+              {evidenceCoverage.assertions
+                ? `${evidenceCoverage.evidencedAssertions}/${evidenceCoverage.assertions} 个业务断言`
+                : `${evidenceCoverage.evidencedSteps}/${evidenceCoverage.steps} 个冻结步骤`}
+            </strong>
+          </div>
+          <div>
+            <span>原件与引用</span>
+            <strong>
+              {evidenceCoverage.distinct} 件 · {evidenceCoverage.refs} 次引用
+            </strong>
+          </div>
+          <div>
+            <span>文件交付与采集</span>
+            <strong>
+              待核验 {facts.missingFileIds.length} 件 · 缺口{' '}
+              {evidenceCoverage.gaps} 项
+            </strong>
+          </div>
         </div>
-        <div>
-          <span>已核验证据</span>
-          <strong>
-            {evidenceCoverage.assertions
-              ? `${evidenceCoverage.evidencedAssertions}/${evidenceCoverage.assertions} 个业务断言`
-              : `${evidenceCoverage.evidencedSteps}/${evidenceCoverage.steps} 个冻结步骤`}
-          </strong>
-        </div>
-        <div>
-          <span>原件与引用</span>
-          <strong>
-            {evidenceCoverage.distinct} 件 · {evidenceCoverage.refs} 次引用
-          </strong>
-        </div>
-        <div>
-          <span>文件交付与采集</span>
-          <strong>
-            待核验 {facts.missingFileIds.length} 件 · 缺口{' '}
-            {evidenceCoverage.gaps} 项
-          </strong>
-        </div>
+        {railClosed && railToggle}
       </div>
       <div
         className={
@@ -1014,28 +1054,16 @@ export function ReportWorkbench({
         <section className="report-result-pane" aria-label="执行结果">
           {detail(focused)}
         </section>
-        <aside className="report-review-rail" aria-label="人工复核与缺陷">
+        <aside
+          className="report-review-rail"
+          aria-label="人工复核与缺陷"
+          hidden={railClosed}
+        >
           <div className="report-pane-heading">
-            {!railClosed && <h2>人工复核与缺陷</h2>}
-            <Button
-              aria-label={
-                railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷'
-              }
-              aria-expanded={!railClosed}
-              aria-controls="report-review-content"
-              title={railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷'}
-              size="small"
-              icon={railClosed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={toggleRail}
-            >
-              {railClosed && (
-                <span className="report-rail-caption">人工复核与缺陷</span>
-              )}
-            </Button>
+            <h2>人工复核与缺陷</h2>
+            {!railClosed && railToggle}
           </div>
-          <div id="report-review-content" hidden={railClosed}>
-            {review(focused)}
-          </div>
+          <div id="report-review-content">{review(focused)}</div>
         </aside>
       </div>
       {matched.length > pageSize && (

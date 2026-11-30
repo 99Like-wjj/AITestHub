@@ -109,14 +109,7 @@
     );
 }
 .report-desk-grid.report-desk-rail-closed {
-  grid-template-columns: clamp(190px, 17vw, 236px) minmax(0, 1fr) 44px;
-}
-.report-desk-rail-closed .report-review-rail {
-  padding: 9px;
-  overflow: visible;
-}
-.report-rail-caption {
-  display: none;
+  grid-template-columns: calc(clamp(190px, 17vw, 236px) + 16px) minmax(0, 1fr);
 }
 .report-pane-heading {
   display: flex;
@@ -129,8 +122,20 @@
   margin-block-end: 0;
 }
 
+.report-coverage-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.report-rail-toggle {
+  flex: none;
+  scroll-margin-block-start: 68px;
+}
 .report-evidence-coverage {
   display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 1px;
   overflow: hidden;
@@ -154,7 +159,16 @@
 }
 
 .report-evidence-coverage strong {
+  max-width: 100%;
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1041px) {
+  .report-coverage-toolbar:has(> .report-rail-toggle)
+    .report-evidence-coverage {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.24fr);
+  }
 }
 
 .report-case-list,
@@ -488,19 +502,33 @@
     grid-template-columns: minmax(162px, 0.8fr) minmax(0, 3fr);
   }
 
-  .report-rail-caption {
-    display: inline;
-  }
-
   .report-review-rail {
     grid-column: 2;
     position: static;
     max-height: none;
     overflow: visible;
+    scroll-margin-block-start: 68px;
+  }
+}
+
+@media (max-width: 800px) {
+  .report-coverage-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .report-evidence-coverage {
+    flex-basis: 100%;
+  }
+  .report-coverage-toolbar > .report-rail-toggle {
+    margin-inline-start: auto;
   }
 }
 
 @media (max-width: 650px) {
+  .report-rail-toggle.ant-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
   .report-workbench-controls {
     justify-content: flex-start;
   }
