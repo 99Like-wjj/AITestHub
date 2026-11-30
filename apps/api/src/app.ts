@@ -613,6 +613,12 @@ export async function createApp(db: Database) {
       'http://localhost:5173',
     ]);
     const crossSite = req.header('sec-fetch-site') === 'cross-site';
+    // External links may open the public landing page as a top-level document.
+    const publicHomeNavigation =
+      req.method === 'GET' &&
+      req.path === '/' &&
+      req.header('sec-fetch-mode') === 'navigate' &&
+      req.header('sec-fetch-dest') === 'document';
     // The Markdown preview runs in an opaque sandbox. Its two public,
     // immutable script assets load as cross-site classic scripts.
     const markdownDiagramScript =
@@ -626,7 +632,7 @@ export async function createApp(db: Database) {
       );
     if (
       !markdownDiagramScript &&
-      ((origin && !allowed.has(origin)) || crossSite)
+      ((origin && !allowed.has(origin)) || (crossSite && !publicHomeNavigation))
     ) {
       res.status(403).json({
         error: { code: 'FORBIDDEN', message: '请求来源不受允许。' },
