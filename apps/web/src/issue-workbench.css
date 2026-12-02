@@ -1,0 +1,201 @@
+.issue-standalone {
+  background: var(--bg);
+  min-height: 100dvh;
+}
+.issue-workbench {
+  max-width: 1680px;
+  margin: auto;
+  padding: 18px clamp(12px, 2vw, 32px) 38px;
+  color: var(--text);
+}
+.issue-hero,
+.issue-pane-heading,
+.issue-round-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.issue-hero,
+.issue-pane-heading {
+  justify-content: space-between;
+}
+.issue-hero {
+  gap: 10px 20px;
+  margin-bottom: 14px;
+}
+.issue-hero > div:first-child {
+  min-width: 0;
+  flex: 1 1 420px;
+}
+.issue-hero h1 {
+  margin: 5px 0;
+  font-size: clamp(22px, 2.1vw, 30px);
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+}
+.issue-hero p,
+.issue-pane h2,
+.issue-pane h3,
+.issue-timeline p,
+.issue-properties dd {
+  margin: 0;
+}
+.issue-workbench-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(205px, 236px) minmax(0, 1fr);
+  gap: 12px;
+}
+.issue-workbench-side,
+.issue-workbench-reading {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.issue-pane,
+.issue-workbench .issue-human-review-evidence {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.issue-pane-heading,
+.issue-workbench .issue-human-review-evidence > h2 {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  min-height: 44px;
+}
+.issue-pane h2,
+.issue-workbench .issue-human-review-evidence > h2 {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.issue-pane h3 {
+  font-size: 13px;
+}
+.issue-pane-body {
+  padding: 12px 15px;
+}
+.issue-pane-body .result-reading-summary {
+  margin-top: 12px;
+}
+.issue-pane-body .result-reading-summary h3 {
+  margin: 8px 0 3px;
+}
+.issue-workbench .issue-execution-evidence,
+.issue-workbench .issue-human-review-evidence,
+.issue-workbench .issue-human-review-evidence > h2 {
+  margin: 0;
+}
+.issue-workbench .issue-human-review-evidence > .ant-card {
+  margin: 0 12px 12px;
+}
+.issue-properties {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 11px;
+  margin: 0;
+  padding: 13px 14px;
+  font-size: 13px;
+}
+.issue-properties dt,
+.issue-pane small,
+.issue-earlier-round small,
+.issue-workbench .caption {
+  color: var(--muted);
+}
+.issue-timeline {
+  list-style: none;
+  padding: 14px 16px;
+  margin: 0;
+}
+.issue-timeline li {
+  position: relative;
+  border-inline-start: 1px solid var(--line);
+  padding: 0 0 12px 14px;
+}
+.issue-timeline li:before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -4px;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.issue-timeline li:first-child:before {
+  background: var(--accent);
+}
+.issue-timeline li:last-child {
+  border-color: transparent;
+  padding-bottom: 0;
+}
+.issue-timeline strong,
+.issue-timeline small {
+  display: block;
+}
+.issue-timeline p,
+.issue-timeline summary {
+  font-size: 12px;
+}
+.issue-timeline summary,
+.issue-related summary,
+.issue-earlier-round summary {
+  cursor: pointer;
+}
+.issue-timeline pre,
+.issue-round-content pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.issue-round-content {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-block: 7px 0;
+}
+.issue-round-content p {
+  margin: 0;
+}
+.issue-round-title small {
+  margin-inline-start: auto;
+}
+.issue-earlier-round {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.issue-workbench [id^='issue-round-'] {
+  scroll-margin-top: 72px;
+}
+.issue-closure-basis {
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+.issue-earlier-round summary > * {
+  margin-inline: 3px;
+}
+.issue-related > summary {
+  padding: 12px 15px;
+  font-weight: 600;
+}
+.issue-related .issue-pane-body {
+  display: grid;
+  gap: 10px;
+}
+@media (max-width: 750px) {
+  .issue-workbench-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .issue-workbench-reading {
+    grid-row: 1;
+  }
+  .issue-hero > div {
+    flex-basis: 100%;
+  }
+}

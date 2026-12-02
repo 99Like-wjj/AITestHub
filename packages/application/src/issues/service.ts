@@ -1,3 +1,9 @@
+import { formalPageQuerySchema } from '../../../contracts/src/issue-query.js';
+import {
+  readDirectoryPage,
+  readRecordPage,
+  readRecordList,
+} from './query-pages.js';
 import { randomUUID } from 'node:crypto';
 import {
   createIssueInputSchema,
@@ -12,7 +18,10 @@ import {
   fileReportIssueReceiptSchema,
   type Issue,
 } from '../../../contracts/src/issues.js';
-import { evidenceDocumentReferences } from '../../../contracts/src/evidence-document.js';
+import {
+  evidenceDocumentReferences,
+  evidenceDocumentSchema,
+} from '../../../contracts/src/evidence-document.js';
 import { reportScopeItemSchema } from '../../../contracts/src/ui-archives.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import type {
@@ -23,6 +32,7 @@ import { requireProject } from '../access/policy.js';
 import { audit } from '../events.js';
 import { issueListFilter } from './list-filter.js';
 import { readIssueCounts } from './counts.js';
+import { lifecycleBasis } from './lifecycle.js';
 import { OperationService } from '../operations/service.js';
 import { forbidden, DomainError, stale } from '../errors.js';
 import { assertSafeResultContent } from '../results/safety.js';
@@ -31,6 +41,7 @@ import {
   issueConfirmationEvidence,
   linkEvidenceDocument,
   projectEvidenceDocumentFiles,
+  projectEvidenceFilesByReference,
   lockReportResult,
   readResultRetestFact,
 } from './review-evidence.js';
@@ -105,6 +116,16 @@ export async function createIssueInTransaction(
   });
   await recordRequirementActivity(tx, projectId, input.requirementId);
   return issueDto(created);
+}
+
+async function readIssueRows(
+  tx: SqlExecutor,
+  clause: string,
+  values: (string | boolean | number | null)[],
+) {
+  return (await tx.query<IssueRow>(`${issueSelect}${clause}`, values)).rows.map(
+    issueDto,
+  );
 }
 
 export class IssueService {
@@ -253,7 +274,12 @@ export class IssueService {
             resultIds: [],
           });
         } else {
-          const existing = await issueRow(tx, projectId, input.issueId, true);
+          const existing = await issueRow(
+            tx,
+            projectId,
+            input.issueId,
+            'update',
+          );
           if (existing.row_version !== input.issueRowVersion) stale();
           if (existing.merged_into_id)
             throw new DomainError(
@@ -382,17 +408,50 @@ export class IssueService {
       };
     });
   }
+  async page(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+    directory = false,
+  ) {
+    const input = formalPageQuerySchema.parse(raw);
+    const filter = issueListFilter(
+      projectId,
+      actor.userId,
+      directory ? { ...input, search: '' } : input,
+    );
+    if (directory)
+      return readDirectoryPage(
+        this.db,
+        actor,
+        projectId,
+        'issues',
+        filter,
+        input,
+        input.search,
+      );
+    const { rows, ...meta } = await readRecordPage(
+      this.db,
+      actor,
+      projectId,
+      'issues',
+      filter,
+      input,
+      readIssueRows,
+    );
+    return { issues: rows, ...meta };
+  }
   async list(actor: ActorContext, projectId: string, raw: unknown = {}) {
     const input = issueListQuerySchema.parse(raw);
-    return this.db.transaction(async (tx) => {
-      await requireProject(tx, actor, projectId, 'project.read');
-      const filter = issueListFilter(projectId, actor.userId, input);
-      const rows = await tx.query<IssueRow>(
-        `${issueSelect} WHERE ${filter.where} ORDER BY i.updated_at DESC,i.id LIMIT 200`,
-        filter.values,
-      );
-      return { issues: rows.rows.map(issueDto) };
-    });
+    const rows = await readRecordList(
+      this.db,
+      actor,
+      projectId,
+      'issues',
+      issueListFilter(projectId, actor.userId, input),
+      readIssueRows,
+    );
+    return { issues: rows };
   }
   counts(actor: ActorContext, projectId: string, raw: unknown = {}) {
     return readIssueCounts(this.db, actor, projectId, raw);
@@ -400,7 +459,7 @@ export class IssueService {
   async detail(actor: ActorContext, projectId: string, id: string) {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
-      const row = await issueRow(tx, projectId, id);
+      const row = await issueRow(tx, projectId, id, 'share');
       const events = await tx.query<{
         id: string;
         action: string;
@@ -430,8 +489,12 @@ export class IssueService {
       const sources = await tx.query<{
         result_id: string;
         source_revision_id: string;
+        execution_provenance: string;
       }>(
-        'SELECT result_id,source_revision_id FROM app.issue_result_links WHERE issue_id=$1',
+        `SELECT l.result_id,l.source_revision_id,run.execution_provenance FROM app.issue_result_links l
+         JOIN app.results r ON r.project_id=l.project_id AND r.id=l.result_id
+         JOIN app.runs run ON run.project_id=r.project_id AND run.id=r.run_id
+         WHERE l.issue_id=$1 ORDER BY l.result_id`,
         [id],
       );
       const children = await tx.query<IssueRow>(
@@ -467,8 +530,49 @@ export class IssueService {
             ({ fileId }) => descriptionRefs.has(fileId),
           )
         : [];
+      const manualRecords = new Map<
+        string,
+        {
+          scopeSnapshot: ReturnType<
+            typeof manualVerificationScopeSchema.parse
+          > | null;
+          record?: ReturnType<typeof evidenceDocumentSchema.parse>;
+        }
+      >();
+      for (const event of events.rows) {
+        const payload = event.payload;
+        if (
+          event.action !== 'manual-verification' ||
+          !payload ||
+          typeof payload !== 'object' ||
+          !('verificationId' in payload) ||
+          typeof payload.verificationId !== 'string'
+        )
+          continue;
+        manualRecords.set(payload.verificationId, {
+          scopeSnapshot:
+            'scopeSnapshot' in payload
+              ? manualVerificationScopeSchema.parse(payload.scopeSnapshot)
+              : null,
+          ...('record' in payload && {
+            record: evidenceDocumentSchema.parse(payload.record),
+          }),
+        });
+      }
+      const manualFiles = await projectEvidenceFilesByReference(
+        tx,
+        projectId,
+        [...manualRecords]
+          .filter(
+            ([, value]) =>
+              value.record &&
+              evidenceDocumentReferences(value.record.body).length > 0,
+          )
+          .map(([id]) => id),
+      );
       return issueDetailSchema.parse({
         issue: issueDto(row),
+        repairClosure: await lifecycleBasis(tx, row, 'close'),
         ...(descriptionFiles.length ? { descriptionFiles } : {}),
         events: events.rows.map((event) => ({
           id: event.id,
@@ -479,42 +583,31 @@ export class IssueService {
           payload: event.payload,
           createdAt: event.created_at.toISOString(),
         })),
-        verifications: verifications.rows.map((verification) => ({
-          id: verification.id,
-          method: verification.method,
-          outcome: verification.outcome,
-          runId: verification.run_id,
-          note: verification.note,
-          attachmentFileIds: verification.attachment_file_ids,
-          actorId: verification.actor_id,
-          createdAt: verification.created_at.toISOString(),
-          executionProvenance: verification.execution_provenance,
-          scopeSnapshot:
-            verification.method === 'manual'
-              ? (() => {
-                  const recorded = events.rows.find(
-                    (event) =>
-                      event.action === 'manual-verification' &&
-                      typeof event.payload === 'object' &&
-                      event.payload !== null &&
-                      'verificationId' in event.payload &&
-                      event.payload.verificationId === verification.id,
-                  );
-                  const payload = recorded?.payload;
-                  const parsed = manualVerificationScopeSchema.safeParse(
-                    payload &&
-                      typeof payload === 'object' &&
-                      'scopeSnapshot' in payload
-                      ? payload.scopeSnapshot
-                      : null,
-                  );
-                  return parsed.success ? parsed.data : null;
-                })()
-              : null,
-        })),
+        verifications: verifications.rows.map((verification) => {
+          const manual = manualRecords.get(verification.id);
+          return {
+            id: verification.id,
+            method: verification.method,
+            outcome: verification.outcome,
+            runId: verification.run_id,
+            note: verification.note,
+            attachmentFileIds: verification.attachment_file_ids,
+            actorId: verification.actor_id,
+            createdAt: verification.created_at.toISOString(),
+            executionProvenance: verification.execution_provenance,
+            scopeSnapshot: manual?.scopeSnapshot ?? null,
+            ...(manual?.record && {
+              record: {
+                ...manual.record,
+                files: manualFiles.get(verification.id) ?? [],
+              },
+            }),
+          };
+        }),
         resultLinks: sources.rows.map((source) => ({
           resultId: source.result_id,
           revisionId: source.source_revision_id,
+          executionProvenance: source.execution_provenance,
         })),
         problemLinks: problems.rows.map((problem) => ({
           problemId: problem.problem_id,
@@ -570,7 +663,7 @@ export class IssueService {
           projectId,
           'issues.handle',
         );
-        const row = await issueRow(tx, projectId, id, true);
+        const row = await issueRow(tx, projectId, id, 'update');
         if (row.row_version !== input.rowVersion) stale();
         if (row.state === 'closed')
           throw new DomainError(
@@ -676,7 +769,7 @@ export class IssueService {
           projectId,
           'issues.create',
         );
-        const row = await issueRow(tx, projectId, id, true);
+        const row = await issueRow(tx, projectId, id, 'update');
         if (row.row_version !== input.rowVersion) stale();
         if (
           !member.roles.includes('tester') &&
@@ -758,7 +851,7 @@ export class IssueService {
           projectId,
           'issues.handle',
         );
-        const row = await issueRow(tx, projectId, id, true);
+        const row = await issueRow(tx, projectId, id, 'update');
         if (row.row_version !== input.rowVersion) stale();
         if (
           !member.roles.includes('tester') &&
@@ -802,7 +895,7 @@ export class IssueService {
         await lockIssueProject(tx, projectId);
       },
       async (tx) => {
-        const row = await issueRow(tx, projectId, id, true);
+        const row = await issueRow(tx, projectId, id, 'update');
         if (row.row_version !== input.rowVersion) stale();
         if (row.state === 'closed' && input.returnToInProgress)
           throw new DomainError(
@@ -825,41 +918,19 @@ export class IssueService {
           requirementId: row.requirement_id,
           requirementVersionId: row.requirement_version_id,
           requirementVersionNo: version?.version_no ?? null,
-          scopeDescription:
-            input.scopeDescription ||
-            '沿用记录时缺陷的关联需求版本；未额外声明用例范围。',
+          scopeDescription: input.scopeDescription ?? '',
         });
-        for (const fileId of input.attachmentFileIds) {
-          if (
-            !(
-              await tx.query(
-                "SELECT 1 FROM app.file_resources WHERE project_id=$1 AND id=$2 AND owner_scope='project' AND status='verified' AND deleted_at IS NULL FOR SHARE",
-                [projectId, fileId],
-              )
-            ).rowCount
-          ) {
-            throw new DomainError(
-              'FILE_NOT_READY',
-              '人工复测附件须是本项目已验证文件。',
-              422,
-            );
-          }
-          await tx.query(
-            "INSERT INTO app.resource_references(resource_id,project_id,reference_type,reference_id,created_by) VALUES($1,$2,'evidence',$3,$4) ON CONFLICT DO NOTHING",
-            [fileId, projectId, verificationId, actor.userId],
-          );
-        }
-        await tx.query(
-          "INSERT INTO app.issue_verifications(id,project_id,issue_id,method,outcome,note,attachment_file_ids,actor_id) VALUES($1,$2,$3,'manual',$4,$5,$6,$7)",
-          [
-            verificationId,
+        if (input.record)
+          await linkEvidenceDocument(
+            tx,
+            actor,
             projectId,
-            id,
-            input.outcome,
-            input.note,
-            input.attachmentFileIds,
-            actor.userId,
-          ],
+            verificationId,
+            input.record,
+          );
+        await tx.query(
+          "INSERT INTO app.issue_verifications(id,project_id,issue_id,method,outcome,note,actor_id) VALUES($1,$2,$3,'manual',$4,'',$5)",
+          [verificationId, projectId, id, input.outcome, actor.userId],
         );
         const state =
           input.outcome === 'failed' &&
@@ -880,7 +951,13 @@ export class IssueService {
           'manual-verification',
           row.assignee_id,
           row.assignee_id,
-          { verificationId, outcome: input.outcome, state, scopeSnapshot },
+          {
+            verificationId,
+            outcome: input.outcome,
+            state,
+            scopeSnapshot,
+            ...(input.record && { record: input.record }),
+          },
         );
         await recordRequirementActivity(tx, projectId, row.requirement_id);
         return {

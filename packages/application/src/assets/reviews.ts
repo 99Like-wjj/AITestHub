@@ -47,7 +47,6 @@ import {
 import {
   caseApprovalReasons,
   caseReviewRows,
-  caseReviewStage,
   caseSuggestions,
   lockCaseReviewRequirements,
 } from './case-review.js';
@@ -144,7 +143,7 @@ export class ReviewService {
           caseId: row.id,
           revisionId: row.revision_id,
           rowVersion: row.row_version,
-          stage: caseReviewStage(row),
+          stage: row.stage,
           reasons: caseApprovalReasons(row),
         })),
       });

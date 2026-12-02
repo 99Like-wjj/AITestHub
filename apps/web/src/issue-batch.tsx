@@ -120,19 +120,19 @@ export function IssueLifecycleBatch({
   return (
     <CommandDialog
       open={target !== null}
-      title={`批量${target?.action === 'reopen' ? '重新打开' : '关闭'} · 精确范围`}
+      title={`批量${target?.action === 'reopen' ? '重新打开' : '关闭'}`}
       command={command}
       dirty={false}
       onClose={onClose}
       onSave={() => void (preview ? submit() : readPreview())}
       saveLabel={
         receipt
-          ? '已取得逐项回执'
+          ? '已处理'
           : preview
-            ? '明确执行此预览范围'
+            ? `确认${target?.action === 'reopen' ? '重开' : '关闭'} ${preview.items.filter((row) => row.eligible).length} 条`
             : previewCommand.error
-              ? '重新读取预览'
-              : '正在读取预览'
+              ? '重新核对'
+              : '正在核对'
       }
       allowSave={
         !receipt &&
@@ -145,25 +145,21 @@ export function IssueLifecycleBatch({
       {preview ? (
         <>
           <Typography.Paragraph>
-            本次可处理 {preview.items.filter((row) => row.eligible).length} 条
+            已选 {preview.items.length} 条，可处理{' '}
+            {preview.items.filter((row) => row.eligible).length} 条。
           </Typography.Paragraph>
           <Table
             rowKey="id"
-            dataSource={
-              receipt
-                ? preview.items
-                : preview.items.filter((row) => row.eligible)
-            }
+            dataSource={preview.items}
             pagination={false}
             scroll={{ x: 850 }}
             columns={[
               {
                 title: '对象',
-                render: (_, row) => `${row.number} ${row.title} / ${row.id}`,
+                render: (_, row) => `${row.number} ${row.title}`,
               },
-              { title: '固定基准', dataIndex: 'rowVersion' },
               {
-                title: '资格',
+                title: '处理条件',
                 render: (_, row) => (row.eligible ? '可处理' : row.reason),
               },
               {
@@ -173,26 +169,16 @@ export function IssueLifecycleBatch({
                     (item) => item.objectId === row.id,
                   );
                   return actual
-                    ? `${actual.status}${'code' in actual ? ` / ${actual.code}` : ''}`
+                    ? {
+                        accepted: '已处理',
+                        skipped: '已跳过：不符合处理条件',
+                        conflict: '未处理：记录或复测结论已变化',
+                      }[actual.status]
                     : '尚未提交';
                 },
               },
             ]}
           />
-          {!receipt && preview.items.some((row) => !row.eligible) && (
-            <details>
-              <summary>查看未纳入的缺陷</summary>
-              <ul>
-                {preview.items
-                  .filter((row) => !row.eligible)
-                  .map((row) => (
-                    <li key={row.id}>
-                      {row.title} · {row.reason}
-                    </li>
-                  ))}
-              </ul>
-            </details>
-          )}
         </>
       ) : (
         <p role="status">
@@ -273,18 +259,12 @@ export function IssueMergeDialog({
   return (
     <CommandDialog
       open={target !== null}
-      title={
-        target?.kind === 'unmerge'
-          ? '明确撤销此合并关系'
-          : '人工合并 · 明确主从范围'
-      }
+      title={target?.kind === 'unmerge' ? '解除合并关系' : '合并重复缺陷'}
       command={command}
       dirty={Boolean(master)}
       onClose={onClose}
       onSave={() => void submit()}
-      saveLabel={
-        target?.kind === 'unmerge' ? '明确解除此关系' : '明确合并选定主从项'
-      }
+      saveLabel={target?.kind === 'unmerge' ? '解除关联' : '确认合并'}
       allowSave={target?.kind === 'unmerge' || Boolean(master)}
       width={900}
     >
@@ -294,10 +274,11 @@ export function IssueMergeDialog({
       {target?.kind === 'merge' ? (
         <>
           <Typography.Paragraph>
-            已选 {target.issues.length} 条缺陷，请选择主项。
+            已选 {target.issues.length}{' '}
+            条缺陷，请选择团队后续跟进的主缺陷。其他缺陷保留原编号、证据和历史，之后可以解除关联。
           </Typography.Paragraph>
           <Select
-            aria-label="明确主缺陷"
+            aria-label="选择主缺陷"
             value={master}
             style={{ width: '100%' }}
             onChange={setMaster}
@@ -305,7 +286,7 @@ export function IssueMergeDialog({
               .filter((row) => !row.mergedIntoId)
               .map((row) => ({
                 value: row.id,
-                label: `主项候选 ${row.number} · ${row.title}`,
+                label: `${row.number} · ${row.title}`,
               }))}
           />
           <Table
@@ -314,8 +295,13 @@ export function IssueMergeDialog({
             dataSource={target.issues}
             columns={[
               {
-                title: '主从',
-                render: (_, row) => (row.id === master ? '主项' : '从项'),
+                title: '合并关系',
+                render: (_, row) =>
+                  !master
+                    ? '待选择'
+                    : row.id === master
+                      ? '主缺陷'
+                      : '并入主缺陷',
               },
               {
                 title: '正式缺陷',
@@ -556,7 +542,7 @@ export function ProblemConfirmationBatch({
   return (
     <CommandDialog
       open={target !== null}
-      title="问题批量确认 · 精确新建/关联"
+      title="批量确认问题"
       command={command}
       dirty={
         !preview && JSON.stringify(drafts) !== JSON.stringify(initialDrafts)
@@ -570,8 +556,8 @@ export function ProblemConfirmationBatch({
         receipt
           ? '已取得逐项回执'
           : preview
-            ? '明确确认预览全部问题'
-            : '生成服务端精确预览'
+            ? '确认处理所选问题'
+            : '核对确认范围'
       }
       width={1100}
     >

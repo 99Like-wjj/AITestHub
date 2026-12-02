@@ -227,6 +227,7 @@ export function EvidenceCanvasEditor({
   bodyLimit = 20_000,
   placeholder,
   attachmentsLabel = '添加其他证据',
+  pasteOnly = false,
   disabled = false,
 }: {
   projectId: string;
@@ -239,6 +240,7 @@ export function EvidenceCanvasEditor({
   bodyLimit?: number;
   placeholder?: string;
   attachmentsLabel?: string;
+  pasteOnly?: boolean;
   disabled?: boolean;
 }) {
   const editable = useRef<HTMLDivElement>(null);
@@ -400,40 +402,42 @@ export function EvidenceCanvasEditor({
   return (
     <div className={'evidence-canvas-editor' + (large ? ' large' : '')}>
       <div className="evidence-canvas-border">
-        <Space wrap size={6} className="evidence-canvas-tools">
-          <Button
-            size="small"
-            type="text"
-            icon={<PictureOutlined />}
-            loading={busy}
-            disabled={disabled}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => choose(true)}
-          >
-            插入截图
-          </Button>
-          <Button
-            size="small"
-            type="text"
-            icon={<PaperClipOutlined />}
-            disabled={disabled || busy}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => choose(false)}
-          >
-            {attachmentsLabel}
-          </Button>
-          <span className="caption">可直接粘贴截图</span>
-          <input
-            type="file"
-            ref={picker}
-            multiple
-            className="evidence-canvas-picker"
-            aria-label={label + '附件'}
-            onChange={(e) =>
-              void add(Array.from(e.target.files ?? []), pickerRange.current)
-            }
-          />
-        </Space>
+        {!pasteOnly && (
+          <Space wrap size={6} className="evidence-canvas-tools">
+            <Button
+              size="small"
+              type="text"
+              icon={<PictureOutlined />}
+              loading={busy}
+              disabled={disabled}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(true)}
+            >
+              插入截图
+            </Button>
+            <Button
+              size="small"
+              type="text"
+              icon={<PaperClipOutlined />}
+              disabled={disabled || busy}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(false)}
+            >
+              {attachmentsLabel}
+            </Button>
+            <span className="caption">可直接粘贴截图</span>
+            <input
+              type="file"
+              ref={picker}
+              multiple
+              className="evidence-canvas-picker"
+              aria-label={label + '附件'}
+              onChange={(e) =>
+                void add(Array.from(e.target.files ?? []), pickerRange.current)
+              }
+            />
+          </Space>
+        )}
         <div
           id={id}
           ref={editable}

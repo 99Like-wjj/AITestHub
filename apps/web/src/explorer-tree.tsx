@@ -38,7 +38,12 @@ export type ExplorerNode = {
   archived?: boolean;
   searchText?: string;
   children?: ExplorerNode[];
+  hasUnloadedChildren?: boolean;
 };
+
+function hasBranch(node: ExplorerNode) {
+  return Boolean(node.children?.length || node.hasUnloadedChildren);
+}
 
 export function storedExplorerSetting(key: string): string | null {
   try {
@@ -114,6 +119,7 @@ export function ExplorerTree({
   search = '',
   label,
   renderAction,
+  onExpandedIdsChange,
   storageKey,
   emptyText = '没有匹配的结果',
 }: {
@@ -123,6 +129,7 @@ export function ExplorerTree({
   search?: string;
   label: string;
   renderAction?: (node: ExplorerNode) => ReactNode;
+  onExpandedIdsChange?: (ids: string[]) => void;
   storageKey?: string;
   emptyText?: string;
 }) {
@@ -157,8 +164,8 @@ export function ExplorerTree({
       : new Set<string>();
   const selectedPath = findExplorerPath(roots, selected);
   const isExpanded = (node: ExplorerNode) =>
-    Boolean(node.children?.length) &&
-    (Boolean(keyword) ||
+    hasBranch(node) &&
+    ((Boolean(keyword) && Boolean(node.children?.length)) ||
       (selectedPath.some((item) => item.id === node.id) &&
         !closedIds.has(node.id)) ||
       openIds.includes(node.id));
@@ -173,6 +180,18 @@ export function ExplorerTree({
     }
   }
   appendRows(roots, null);
+  const expandedIds = onExpandedIdsChange
+    ? visible.filter(({ node }) => isExpanded(node)).map(({ node }) => node.id)
+    : [];
+  const published = useRef<string | null>(null);
+  useEffect(() => {
+    if (!onExpandedIdsChange) return;
+    const stamp = JSON.stringify([storageKey, expandedIds]);
+    if (published.current !== stamp) {
+      published.current = stamp;
+      onExpandedIdsChange(expandedIds);
+    }
+  }, [storageKey, expandedIds, onExpandedIdsChange]);
   const focusable =
     (visible.some((item) => item.node.id === focused) && focused) ||
     (visible.some((item) => item.node.id === selected) && selected) ||
@@ -202,7 +221,7 @@ export function ExplorerTree({
   }
 
   function select(node: ExplorerNode) {
-    if (node.children?.length) setOpen(node, true);
+    if (hasBranch(node)) setOpen(node, true);
     onSelect(node.id);
     closeDirectory?.();
   }
@@ -226,7 +245,7 @@ export function ExplorerTree({
         break;
       case 'ArrowRight':
         if (isExpanded(node)) target = node.children?.[0];
-        else if (node.children?.length) setOpen(node, true);
+        else if (hasBranch(node)) setOpen(node, true);
         break;
       case 'ArrowLeft':
         if (isExpanded(node) && !keyword) setOpen(node, false);
@@ -248,21 +267,22 @@ export function ExplorerTree({
     return branch.map((node) => {
       const expanded = isExpanded(node);
       const label = [...path, node.title];
-      const hasChildren = Boolean(node.children?.length);
+      const hasChildren = hasBranch(node);
       const action = renderAction?.(node);
-      const Icon = node.children
-        ? expanded
-          ? FolderOpenOutlined
-          : FolderOutlined
-        : node.kind === 'endpoint'
-          ? ApiOutlined
-          : node.kind === 'issue'
-            ? BugOutlined
-            : node.kind === 'all'
-              ? ProfileOutlined
-              : node.kind === 'requirement'
-                ? RequirementDocumentIcon
-                : FileTextOutlined;
+      const Icon =
+        node.children || node.hasUnloadedChildren
+          ? expanded
+            ? FolderOpenOutlined
+            : FolderOutlined
+          : node.kind === 'endpoint'
+            ? ApiOutlined
+            : node.kind === 'issue'
+              ? BugOutlined
+              : node.kind === 'all'
+                ? ProfileOutlined
+                : node.kind === 'requirement'
+                  ? RequirementDocumentIcon
+                  : FileTextOutlined;
       return (
         <li
           aria-expanded={hasChildren ? expanded : undefined}
@@ -303,7 +323,7 @@ export function ExplorerTree({
             )}
             <Icon
               aria-hidden
-              className={`explorer-icon${node.children ? ' explorer-folder' : ''}`}
+              className={`explorer-icon${node.children || node.hasUnloadedChildren ? ' explorer-folder' : ''}`}
             />
             <span className="explorer-title">{node.title}</span>
             {(node.count !== undefined || node.detail || node.archived) && (

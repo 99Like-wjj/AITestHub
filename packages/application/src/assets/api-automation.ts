@@ -1,4 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  automationPageQuerySchema,
+  automationDirectoryQuerySchema,
+  automationContextQuerySchema,
+  automationPageSchema,
+  automationDirectorySchema,
+} from '../../../contracts/src/api-library-query.js';
 import type { QueryResultRow } from 'pg';
 import {
   apiAutomationArchiveInputSchema,
@@ -12,6 +20,7 @@ import {
   apiAutomationRevisionsInputSchema,
   apiAutomationRevisionsSchema,
   apiProjectAssetSchema,
+  apiProjectCaseSchema,
   apiProjectScenarioContentSchema,
   type ApiProjectAsset,
   type ApiProjectScenarioContent,
@@ -441,6 +450,55 @@ async function storeRevision(
   return getApiProjectAsset(tx, current.projectId, current.id);
 }
 
+const caseRelations = ` FROM app.test_assets a JOIN app.asset_revisions r
+  ON r.asset_id=a.id AND r.project_id=a.project_id AND r.id=a.current_revision_id
+  LEFT JOIN app.test_assets parent ON parent.id=a.parent_id AND parent.project_id=a.project_id
+  LEFT JOIN app.asset_revisions sr ON sr.id=parent.current_revision_id AND sr.asset_id=parent.id
+  LEFT JOIN app.requirement_versions rv ON rv.project_id=a.project_id AND rv.id=parent.requirement_version_id
+  LEFT JOIN app.requirements req ON req.project_id=a.project_id AND req.id=rv.requirement_id`;
+const caseFilter = ` WHERE a.project_id=$1 AND a.kind='API' AND a.set_id IS NULL AND a.target_type='case'
+  AND ($2::boolean OR a.removed_at IS NULL)
+  AND ($3::text IS NULL OR (r.content->'tags') ? $3)
+  AND ($4::text='' OR strpos(lower(concat_ws(' ',r.content->>'title',a.id::text,sr.content->>'title',req.title,
+    array_to_string(ARRAY(SELECT jsonb_array_elements_text(r.content->'tags')),' '))),lower($4))>0)`;
+const scopedCases = ` AND ($5::uuid IS NULL OR a.parent_id=$5)
+  AND ($6::uuid IS NULL OR rv.requirement_id=$6)
+  AND ($7::uuid IS NULL OR rv.id=$7)
+  AND ($8='all' OR ($8='single' AND a.parent_id IS NULL) OR ($8='scenes' AND a.parent_id IS NOT NULL)
+    OR ($8='project-scenes' AND a.parent_id IS NOT NULL AND parent.requirement_version_id IS NULL))`;
+function scopeValues(
+  projectId: string,
+  input: z.output<typeof automationContextQuerySchema>,
+) {
+  return [
+    projectId,
+    input.includeArchived,
+    input.tag ?? null,
+    input.search.trim(),
+    input.sceneId ?? null,
+    input.requirementId ?? null,
+    input.versionId ?? null,
+    input.folder,
+  ];
+}
+async function currentCases(tx: SqlExecutor, projectId: string, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = (
+    await tx.query<ApiProjectAssetRow>(
+      selectAsset +
+        ` AND a.target_type='case' AND r.id=a.current_revision_id
+    AND a.id=ANY($2::uuid[])`,
+      [projectId, ids],
+    )
+  ).rows;
+  const byId = new Map(
+    rows.map((row) => [
+      row.id,
+      apiProjectCaseSchema.parse(apiProjectAssetDto(row)),
+    ]),
+  );
+  return ids.map((id) => byId.get(id)!);
+}
 export class ApiAutomationService {
   readonly operations: OperationService;
 
@@ -448,6 +506,179 @@ export class ApiAutomationService {
     this.operations = new OperationService(db);
   }
 
+  async page(actor: ActorContext, projectId: string, raw: unknown) {
+    const query = automationPageQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await requireProject(tx, actor, projectId, 'project.read');
+      const values = scopeValues(projectId, query);
+      const from = caseRelations + caseFilter + scopedCases;
+      const total = (
+        await tx.query<{ total: number }>(
+          'SELECT count(*)::integer total' + from,
+          values,
+        )
+      ).rows[0]!.total;
+      const page = Math.min(
+        query.page,
+        Math.max(1, Math.ceil(total / query.pageSize)),
+      );
+      const group = Boolean(
+        !query.sceneId &&
+        (query.requirementId ||
+          query.versionId ||
+          query.folder === 'scenes' ||
+          query.folder === 'project-scenes'),
+      );
+      const slice = (
+        await tx.query<{
+          id: string;
+          parent_id: string | null;
+          group_count: number;
+        }>(
+          `SELECT a.id,a.parent_id,count(*) OVER(PARTITION BY a.parent_id)::integer group_count ${from}
+        ORDER BY ${group ? 'parent.created_at,parent.id,' : ''}a.created_at,a.id LIMIT $9 OFFSET $10`,
+          [...values, query.pageSize, (page - 1) * query.pageSize],
+        )
+      ).rows;
+      return automationPageSchema.parse({
+        total,
+        page,
+        rows: await currentCases(
+          tx,
+          projectId,
+          slice.map((r) => r.id),
+        ),
+        groupCounts: Object.fromEntries(
+          slice.flatMap((r) =>
+            r.parent_id ? [[r.parent_id, r.group_count]] : [],
+          ),
+        ),
+      });
+    });
+  }
+  async directory(actor: ActorContext, projectId: string, raw: unknown) {
+    const query = automationDirectoryQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await requireProject(tx, actor, projectId, 'project.read');
+      const values = [
+        projectId,
+        query.includeArchived,
+        query.tag ?? null,
+        query.search.trim(),
+      ];
+      const groups = (
+        await tx.query<{ parent_id: string | null; total: number }>(
+          `SELECT a.parent_id,count(*)::integer total
+        ${caseRelations}${caseFilter} GROUP BY a.parent_id`,
+          values,
+        )
+      ).rows;
+      const counts: Record<string, number> = { all: 0, single: 0 };
+      for (const row of groups) {
+        counts.all = (counts.all ?? 0) + row.total;
+        counts[row.parent_id ?? 'single'] = row.total;
+      }
+      const scenes = (
+        await tx.query<ApiProjectAssetRow>(
+          selectAsset +
+            " AND a.target_type='scenario' AND r.id=a.current_revision_id AND ($2 OR a.removed_at IS NULL) ORDER BY a.created_at,a.id",
+          [projectId, query.includeArchived],
+        )
+      ).rows;
+      const leaves = (
+        await tx.query<{
+          id: string;
+          title: string;
+          parentId: string | null;
+          revisionNo: number;
+          removedAt: Date | null;
+          tags: string[];
+        }>(
+          `SELECT a.id,r.content->>'title' title,a.parent_id "parentId",r.revision_no "revisionNo",a.removed_at "removedAt",
+        COALESCE(r.content->'tags','[]') tags ${caseRelations}${caseFilter}
+        AND ($4<>'' OR a.parent_id=ANY($5::uuid[]) OR ($6 AND a.parent_id IS NULL) OR a.id=$7)
+        ORDER BY a.created_at,a.id`,
+          [
+            ...values,
+            query.expanded,
+            query.singleExpanded,
+            query.selectedId ?? null,
+          ],
+        )
+      ).rows;
+      const tags = (
+        await tx.query<{ tag: string }>(
+          `SELECT DISTINCT jsonb_array_elements_text(r.content->'tags') tag ${caseRelations}
+        WHERE a.project_id=$1 AND a.kind='API' AND a.set_id IS NULL AND a.target_type='case' AND ($2 OR a.removed_at IS NULL) ORDER BY tag`,
+          [projectId, query.includeArchived],
+        )
+      ).rows;
+      const occupied = (
+        await tx.query<{ id: string }>(
+          `SELECT DISTINCT parent_id id FROM app.test_assets WHERE project_id=$1 AND kind='API'
+        AND target_type='case' AND set_id IS NULL AND removed_at IS NULL AND parent_id IS NOT NULL`,
+          [projectId],
+        )
+      ).rows;
+      const requirements = await tx.query<{
+        id: string;
+        title: string;
+        archived: boolean;
+        versions: string[];
+      }>(
+        `SELECT q.id,q.title,q.archived_at IS NOT NULL archived,array_agg(v.id ORDER BY v.version_no DESC) versions
+         FROM app.requirements q JOIN app.requirement_versions v ON v.requirement_id=q.id AND v.project_id=q.project_id
+         WHERE q.project_id=$1 AND ($2 OR q.archived_at IS NULL)
+         GROUP BY q.id ORDER BY q.created_at,q.id`,
+        [projectId, query.includeArchived],
+      );
+      return automationDirectorySchema.parse({
+        requirements: requirements.rows.map(
+          ({ id, title, archived, versions }) => ({
+            id,
+            title,
+            archived,
+            currentVersionId: versions[0],
+            versionIds: versions,
+          }),
+        ),
+        scenarios: scenes.map(apiProjectAssetDto),
+        cases: leaves.map((row) => ({
+          ...row,
+          removedAt: row.removedAt?.toISOString() ?? null,
+        })),
+        counts,
+        tags: tags.map((r) => r.tag),
+        occupiedScenarioIds: occupied.map((r) => r.id),
+      });
+    });
+  }
+  async caseContext(actor: ActorContext, projectId: string, raw: unknown) {
+    const query = automationContextQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await requireProject(tx, actor, projectId, 'project.read');
+      const rows = (
+        await tx.query<{ id: string }>(
+          'SELECT a.id' +
+            caseRelations +
+            caseFilter +
+            scopedCases +
+            ' ORDER BY a.created_at,a.id',
+          scopeValues(projectId, query),
+        )
+      ).rows;
+      return {
+        cases: await currentCases(
+          tx,
+          projectId,
+          rows.map((row) => row.id),
+        ),
+      };
+    });
+  }
   async list(actor: ActorContext, projectId: string, raw: unknown) {
     const input = apiAutomationListInputSchema.parse(raw);
     return this.db.transaction(async (tx) => {

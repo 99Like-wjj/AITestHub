@@ -1,5 +1,5 @@
-import { Fragment, useState } from 'react';
-import { groupDirectory } from './asset-directory';
+import { useState } from 'react';
+import type { UiLibraryPage } from '../../../packages/contracts/src/ui-library';
 import { Button, Dropdown, Select, Skeleton } from 'antd';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { z } from 'zod';
@@ -8,9 +8,10 @@ import {
   type Asset,
 } from '../../../packages/contracts/src/assets';
 import type { CaseScope } from './requirements';
-import { UiCaseStageBadge, uiStageForReviewState } from './ui-case-workbench';
+import { UiCaseStageBadge } from './ui-case-workbench';
 import { UiRequirementBasis } from './ui-requirement-basis';
 import {
+  QueryPagination,
   ResultFilters,
   ResultListState,
   noMatchingResultsHint,
@@ -27,15 +28,18 @@ export function UiCaseLibraryPane({
   available,
   loading,
   scenarios,
-  cases,
+  pageData,
+  pageSize,
+  onPage,
   sceneId,
   moduleTitle,
   sceneCount,
   search,
   review,
   canWrite,
-  oldBasisCases,
-  stageOf,
+  groupStorageKey,
+  basisVersions,
+  onReset,
   onSearch,
   onReview,
   onCurrent,
@@ -44,7 +48,6 @@ export function UiCaseLibraryPane({
   onAdd,
   onImport,
   onOpenCase,
-  onAddToScene,
   canEdit,
   canRemove,
   onEdit,
@@ -56,15 +59,18 @@ export function UiCaseLibraryPane({
   available: boolean;
   loading: boolean;
   scenarios: Asset[];
-  cases: Asset[];
+  pageData: UiLibraryPage | undefined;
+  pageSize: number;
+  onPage: (page: number, size: number) => void;
   sceneId: string | undefined;
   moduleTitle: string | undefined;
   sceneCount: number | undefined;
   search: string;
   review: string;
   canWrite: boolean;
-  oldBasisCases: Asset[];
-  stageOf: (asset: Asset) => ReturnType<typeof uiStageForReviewState>;
+  groupStorageKey: string;
+  basisVersions: { id: string; versionNo: number }[];
+  onReset: () => void;
   onSearch: (value: string) => void;
   onReview: (value: string) => void;
   onCurrent: () => void;
@@ -73,35 +79,39 @@ export function UiCaseLibraryPane({
   onAdd: () => void;
   onImport: () => void;
   onOpenCase: (asset: Asset) => void;
-  onAddToScene: (asset: Asset) => void;
   canEdit: (asset: Asset) => boolean;
   canRemove: (asset: Asset) => boolean;
   onEdit: (asset: Asset) => void;
   onRemove: (asset: Asset) => void;
 }) {
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const groupPage = JSON.stringify([pageData?.page, pageSize, search, review]);
+  const [folding, setFolding] = useState(() => {
+    try {
+      return z
+        .object({ page: z.string(), ids: z.array(z.uuid()) })
+        .safeParse(
+          JSON.parse(sessionStorage.getItem(groupStorageKey) ?? 'null'),
+        ).data;
+    } catch {
+      return undefined;
+    }
+  });
+  const closed = new Set(folding?.page === groupPage ? folding.ids : []);
   const canUseScope = Boolean(scope) && available && !loading;
   const currentVersion = requirement?.versions.find(
     (version) => version.id === scope?.requirementVersionId,
   );
   const currentScene = scenarios.find((scene) => scene.id === sceneId);
-  const rows = new Map<string | null, Asset[]>();
-  for (const asset of cases) {
-    const group = rows.get(asset.parentId) ?? [];
-    group.push(asset);
-    rows.set(asset.parentId, group);
+  const items = pageData?.items ?? [];
+  const groups = new Map<string, UiLibraryPage['items']>();
+  for (const item of items) {
+    const id = item.asset.parentId ?? item.asset.id;
+    const group = groups.get(id);
+    if (group) group.push(item);
+    else groups.set(id, [item]);
   }
-  const keyword = search.trim().toLocaleLowerCase();
-  const filtered = Boolean(keyword || review !== 'all');
-  const noReviewMatches = review !== 'all' && cases.length === 0;
-
-  const visibleScenarios = scenarios.filter(
-    (scene) =>
-      !keyword ||
-      (rows.get(scene.id)?.length ?? 0) > 0 ||
-      scene.title.toLocaleLowerCase().includes(keyword) ||
-      Boolean(scene.module?.title.toLocaleLowerCase().includes(keyword)),
-  );
+  const grouped = Boolean(scope && !sceneId);
+  const filtered = Boolean(search.trim() || review !== 'all');
   const scopeMeta = scope
     ? [
         scope.historical ? `资料快照 v${scope.versionNo} · 只读` : '',
@@ -111,21 +121,76 @@ export function UiCaseLibraryPane({
           (scope.historical
             ? currentVersion?.caseCount
             : requirement?.caseCount) ??
-          cases.length) + ' 条用例',
+          pageData?.total ??
+          0) + ' 条用例',
       ]
         .filter(Boolean)
         .join(' · ')
-    : '选择左侧需求，浏览该需求的场景及用例。';
+    : '当前项目全部 UI 用例';
 
   function toggle(id: string) {
-    setClosed((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    if (closed.has(id)) closed.delete(id);
+    else closed.add(id);
+    const next = { page: groupPage, ids: [...closed] };
+    setFolding(next);
+    try {
+      sessionStorage.setItem(groupStorageKey, JSON.stringify(next));
+    } catch {
+      /* Storage is optional. */
+    }
   }
 
+  function renderCase(item: UiLibraryPage['items'][number]) {
+    const asset = item.asset;
+    return (
+      <div className="ui-case-library-row" key={asset.id}>
+        <div className="ui-case-library-row-detail">
+          <strong>{asset.title}</strong>
+          <span className="ui-case-asset-code" title={asset.id}>
+            {!scope
+              ? item.requirementTitle + ' · ' + item.sceneTitle + ' · '
+              : ''}
+            {asset.id} · r{asset.revisionNo}
+            {asset.removedAt ? ' · 已移除，历史保留' : ''}
+          </span>
+        </div>
+        <UiCaseStageBadge stage={item.stage} />
+        <div className="row">
+          <Button size="small" onClick={() => onOpenCase(asset)}>
+            {asset.removedAt ? '查看历史' : '打开用例'}{' '}
+            <span aria-hidden="true">›</span>
+          </Button>
+          {canEdit(asset) && (
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'edit', label: '编辑用例' },
+                  ...(canRemove(asset)
+                    ? [
+                        {
+                          key: 'remove',
+                          label: '删除用例',
+                          danger: true,
+                        },
+                      ]
+                    : []),
+                ],
+                onClick: ({ key }) =>
+                  key === 'edit' ? onEdit(asset) : onRemove(asset),
+              }}
+            >
+              <Button
+                size="small"
+                icon={<EllipsisOutlined />}
+                aria-label={`用例操作 · ${asset.title}`}
+              />
+            </Dropdown>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <section className="ui-case-library-pane" aria-label="用例列表">
       <div className="ui-case-library-scope">
@@ -133,7 +198,7 @@ export function UiCaseLibraryPane({
           <div className="row wrap">
             <h2>{requirement?.title ?? scope?.title ?? '全部需求'}</h2>
             {scope && (
-              <UiRequirementBasis scope={scope} cases={oldBasisCases} />
+              <UiRequirementBasis scope={scope} versions={basisVersions} />
             )}
           </div>
           <p className="caption">{scopeMeta}</p>
@@ -167,16 +232,12 @@ export function UiCaseLibraryPane({
       <div className="ui-case-library-list">
         {canUseScope && canWrite && (
           <div className="ui-case-library-actions">
-            {canWrite && (
-              <Button size="small" onClick={onAdd}>
-                新增用例
-              </Button>
-            )}
-            {canWrite && (
-              <Button size="small" onClick={onImport}>
-                导入用例
-              </Button>
-            )}
+            <Button size="small" onClick={onAdd}>
+              新增用例
+            </Button>
+            <Button size="small" onClick={onImport}>
+              导入用例
+            </Button>
           </div>
         )}
         <ResultFilters
@@ -186,11 +247,8 @@ export function UiCaseLibraryPane({
             value: search,
             onChange: onSearch,
           }}
-          onReset={() => {
-            onSearch('');
-            onReview('all');
-          }}
-          summary={loading ? '正在读取' : `共 ${cases.length} 条用例`}
+          onReset={onReset}
+          summary={loading ? '正在读取' : `共 ${pageData?.total ?? 0} 条用例`}
         >
           <Select
             aria-label="评审状态筛选"
@@ -215,114 +273,28 @@ export function UiCaseLibraryPane({
               title="当前需求不在所选范围"
               description="可在需求目录显示已归档需求，或重新选择需求。"
             />
-          ) : visibleScenarios.length && !noReviewMatches ? (
-            groupDirectory(visibleScenarios, (scene) => scene.module).map(
-              (module) => (
-                <Fragment key={module.key}>
-                  {module.title && (
-                    <h3 className="ui-case-directory-module">{module.title}</h3>
-                  )}
-                  {module.rows.map((scene) => {
-                    const group = rows.get(scene.id) ?? [];
-                    const open = !closed.has(scene.id);
-                    const owner = !scope
-                      ? requirements.find((item) =>
-                          item.versions.some(
-                            (version) =>
-                              version.id === scene.requirementVersionId,
-                          ),
-                        )
-                      : undefined;
-                    return (
-                      <section className="ui-case-library-scene" key={scene.id}>
-                        <header>
-                          <button
-                            type="button"
-                            className="ui-case-scene-toggle"
-                            aria-expanded={open}
-                            onClick={() => toggle(scene.id)}
-                          >
-                            {scene.title}
-                          </button>
-                          <span>
-                            {group.length} 条{owner ? ` · ${owner.title}` : ''}
-                          </span>
-                        </header>
-                        {open &&
-                          group.map((asset) => (
-                            <div className="ui-case-library-row" key={asset.id}>
-                              <div className="ui-case-library-row-detail">
-                                <strong>{asset.title}</strong>
-                                <span
-                                  className="ui-case-asset-code"
-                                  title={asset.id}
-                                >
-                                  {asset.id} · r{asset.revisionNo}
-                                  {asset.removedAt ? ' · 已移除，历史保留' : ''}
-                                </span>
-                              </div>
-                              <UiCaseStageBadge stage={stageOf(asset)} />
-                              <div className="row">
-                                <Button
-                                  size="small"
-                                  onClick={() => onOpenCase(asset)}
-                                >
-                                  {asset.removedAt ? '查看历史' : '打开用例'}{' '}
-                                  <span aria-hidden="true">›</span>
-                                </Button>
-                                {canEdit(asset) && (
-                                  <Dropdown
-                                    trigger={['click']}
-                                    menu={{
-                                      items: [
-                                        { key: 'edit', label: '编辑用例' },
-                                        ...(canRemove(asset)
-                                          ? [
-                                              {
-                                                key: 'remove',
-                                                label: '删除用例',
-                                                danger: true,
-                                              },
-                                            ]
-                                          : []),
-                                      ],
-                                      onClick: ({ key }) =>
-                                        key === 'edit'
-                                          ? onEdit(asset)
-                                          : onRemove(asset),
-                                    }}
-                                  >
-                                    <Button
-                                      size="small"
-                                      icon={<EllipsisOutlined />}
-                                      aria-label={`用例操作 · ${asset.title}`}
-                                    />
-                                  </Dropdown>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        {open && group.length === 0 && (
-                          <p className="caption ui-case-library-no-rows">
-                            {search.trim() || review !== 'all'
-                              ? '此场景暂无匹配用例。'
-                              : '该场景暂无用例。'}
-                            {canUseScope && canWrite && !scene.removedAt && (
-                              <Button
-                                size="small"
-                                type="link"
-                                onClick={() => onAddToScene(scene)}
-                              >
-                                新增用例
-                              </Button>
-                            )}
-                          </p>
-                        )}
-                      </section>
-                    );
-                  })}
-                </Fragment>
-              ),
+          ) : items.length ? (
+            grouped ? (
+              [...groups].map(([id, group]) => (
+                <section className="ui-case-library-scene" key={id}>
+                  <header>
+                    <button
+                      type="button"
+                      className="ui-case-scene-toggle"
+                      aria-expanded={!closed.has(id)}
+                      onClick={() => toggle(id)}
+                    >
+                      {group[0]!.sceneTitle}
+                    </button>
+                    <span>
+                      本页 {group.length} 条 · 匹配 {group[0]!.sceneMatches} 条
+                    </span>
+                  </header>
+                  {!closed.has(id) && group.map(renderCase)}
+                </section>
+              ))
+            ) : (
+              items.map(renderCase)
             )
           ) : (
             <ResultListState
@@ -345,6 +317,15 @@ export function UiCaseLibraryPane({
             />
           )}
         </div>
+        {pageData && (
+          <QueryPagination
+            page={pageData.page}
+            pageSize={pageSize}
+            total={pageData.total}
+            unit="条用例"
+            onChange={onPage}
+          />
+        )}
       </div>
     </section>
   );

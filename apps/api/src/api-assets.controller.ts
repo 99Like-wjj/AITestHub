@@ -5,6 +5,9 @@ import { idSchema } from '../../../packages/contracts/src/base.js';
 import { IdentityService } from '../../../packages/application/src/identity/service.js';
 import { DomainError } from '../../../packages/application/src/errors.js';
 import { BusinessToolRegistry } from '../../../packages/application/src/tool-registry/registry.js';
+import { Database } from '../../../packages/persistence/src/database.js';
+import { ApiAutomationService } from '../../../packages/application/src/assets/api-automation.js';
+import { ApiCatalogService } from '../../../packages/application/src/api-catalog/service.js';
 
 const commandEnvelope = z.looseObject({ op: z.string() });
 
@@ -13,6 +16,7 @@ export class ApiAssetsController {
   constructor(
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(BusinessToolRegistry) private readonly tools: BusinessToolRegistry,
+    @Inject(Database) private readonly db: Database,
   ) {}
 
   @Get('api-catalog/nodes')
@@ -61,12 +65,54 @@ export class ApiAssetsController {
     );
   }
 
-  private async dispatch(
-    req: Request,
-    res: Response,
-    tool: 'ath_api_catalog' | 'ath_api_automation',
-    body: Record<string, unknown>,
-  ) {
+  @Post('api-catalog/query')
+  async catalogQuery(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    res.json(
+      await new ApiCatalogService(this.db).page(actor, projectId, req.body),
+    );
+  }
+  @Post('api-catalog/directory')
+  async catalogDirectory(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    res.json(
+      await new ApiCatalogService(this.db).directory(
+        actor,
+        projectId,
+        req.body,
+      ),
+    );
+  }
+  @Post('api-automation/query')
+  async automationQuery(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    res.json(
+      await new ApiAutomationService(this.db).page(actor, projectId, req.body),
+    );
+  }
+  @Post('api-automation/directory')
+  async automationDirectory(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    res.json(
+      await new ApiAutomationService(this.db).directory(
+        actor,
+        projectId,
+        req.body,
+      ),
+    );
+  }
+  @Post('api-automation/case-context')
+  async automationContext(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    res.json(
+      await new ApiAutomationService(this.db).caseContext(
+        actor,
+        projectId,
+        req.body,
+      ),
+    );
+  }
+  private async web(req: Request, res: Response) {
     if (req.header('authorization'))
       throw new DomainError('FORBIDDEN', '个人Key请使用官方MCP。', 403);
     const session = req.headers.cookie
@@ -80,10 +126,18 @@ export class ApiAssetsController {
       String(res.locals.requestId),
     );
     const projectId = idSchema.parse(req.params.projectId);
-    if (
-      actor.entrypoint !== 'web' ||
-      (body.projectId !== undefined && body.projectId !== projectId)
-    )
+    if (actor.entrypoint !== 'web')
+      throw new DomainError('FORBIDDEN', '请使用当前项目的网页会话。', 403);
+    return { actor, projectId };
+  }
+  private async dispatch(
+    req: Request,
+    res: Response,
+    tool: 'ath_api_catalog' | 'ath_api_automation',
+    body: Record<string, unknown>,
+  ) {
+    const { actor, projectId } = await this.web(req, res);
+    if (body.projectId !== undefined && body.projectId !== projectId)
       throw new DomainError('FORBIDDEN', '请使用当前项目的网页会话。', 403);
     const call = await this.tools.prepare(actor, tool, { ...body, projectId });
     if (call.confirmation)

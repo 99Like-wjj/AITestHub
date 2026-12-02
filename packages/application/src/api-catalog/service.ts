@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  catalogDirectoryQuerySchema,
+  catalogDirectorySchema,
+  catalogPageQuerySchema,
+  catalogPageSchema,
+} from '../../../contracts/src/api-library-query.js';
+import {
   apiCatalogCreateInputSchema,
   apiCatalogCloneDraftInputSchema,
   apiCatalogDiagnosticDraftInputSchema,
@@ -707,6 +713,100 @@ export class ApiCatalogService {
     );
   }
 
+  async page(actor: ActorContext, projectId: string, raw: unknown) {
+    const query = catalogPageQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await requireProject(tx, actor, projectId, 'project.read');
+      const values = [
+        ...catalogFilterValues(projectId, query),
+        query.directoryId ?? null,
+      ];
+      const where =
+        catalogFilter +
+        ' AND ($7::uuid IS NULL OR n.parent_id=$7 OR f.parent_id=$7)';
+      const total = (
+        await tx.query<{ total: number }>(
+          'SELECT count(*)::integer total' + catalogRelations + where,
+          values,
+        )
+      ).rows[0]!.total;
+      const page = Math.min(
+        query.page,
+        Math.max(1, Math.ceil(total / query.pageSize)),
+      );
+      const rows = (
+        await tx.query<NodeRow & { group_count: number }>(
+          `SELECT indexed.*, count(*) OVER(PARTITION BY indexed.parent_id)::integer group_count
+        FROM (${selectedIndexNode} ${catalogParents} ${where}) indexed
+        LEFT JOIN app.api_catalog_nodes folder ON folder.project_id=indexed.project_id AND folder.id=indexed.parent_id
+        LEFT JOIN app.api_catalog_nodes module ON module.project_id=folder.project_id AND module.id=folder.parent_id
+        ORDER BY module.position,module.title,module.id,folder.position,folder.title,folder.id,indexed.position,indexed.title,indexed.id
+        LIMIT $8 OFFSET $9`,
+          [...values, query.pageSize, (page - 1) * query.pageSize],
+        )
+      ).rows;
+      return catalogPageSchema.parse({
+        total,
+        page,
+        rows: rows.map(nodeDto),
+        groupCounts: Object.fromEntries(
+          rows.map((row) => [row.parent_id, row.group_count]),
+        ),
+      });
+    });
+  }
+  async directory(actor: ActorContext, projectId: string, raw: unknown) {
+    const query = catalogDirectoryQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await requireProject(tx, actor, projectId, 'project.read');
+      const values = catalogFilterValues(projectId, query);
+      const groups = (
+        await tx.query<{ folder: string; module: string; total: number }>(
+          `SELECT n.parent_id folder,f.parent_id module,count(*)::integer total
+        ${catalogRelations}${catalogFilter} GROUP BY n.parent_id,f.parent_id`,
+          values,
+        )
+      ).rows;
+      const counts: Record<string, number> = { all: 0 };
+      for (const group of groups) {
+        for (const key of ['all', group.module, group.folder])
+          counts[key] = (counts[key] ?? 0) + group.total;
+      }
+      const branches = (
+        await tx.query<NodeRow>(
+          selectedIndexNode +
+            ` WHERE n.project_id=$1 AND n.kind<>'interface' AND
+        ($2 OR n.archived_at IS NULL OR n.id IN (SELECT parent_id FROM app.api_catalog_nodes WHERE project_id=$1 AND id=$3)
+         OR n.id=(SELECT f.parent_id FROM app.api_catalog_nodes leaf JOIN app.api_catalog_nodes f ON f.id=leaf.parent_id AND f.project_id=leaf.project_id WHERE leaf.project_id=$1 AND leaf.id=$3))
+        ORDER BY n.position,n.title,n.id`,
+          [projectId, query.includeArchived, query.selectedId ?? null],
+        )
+      ).rows;
+      const leaves = (
+        await tx.query<NodeRow>(
+          selectedIndexNode +
+            catalogParents +
+            catalogFilter +
+            " AND ($6<>'' OR n.parent_id=ANY($7::uuid[]) OR n.id=$8) ORDER BY n.position,n.title,n.id",
+          [...values, query.expanded, query.selectedId ?? null],
+        )
+      ).rows;
+      const tags = (
+        await tx.query<{ tag: string }>(
+          `SELECT DISTINCT jsonb_array_elements_text(r.definition->'tags') tag ${catalogRelations}
+        WHERE n.project_id=$1 AND n.kind='interface' AND ($2 OR n.archived_at IS NULL) ORDER BY tag`,
+          [projectId, query.includeArchived],
+        )
+      ).rows;
+      return catalogDirectorySchema.parse({
+        nodes: [...branches, ...leaves].map(nodeDto),
+        counts,
+        tags: tags.map((r) => r.tag),
+      });
+    });
+  }
   async list(actor: ActorContext, projectId: string, raw: unknown = {}) {
     const input = apiCatalogListInputSchema.parse(raw);
     return this.db.transaction(async (tx) => {
@@ -1114,4 +1214,30 @@ export class ApiCatalogService {
       return simulateApiInterface(revision, input);
     });
   }
+}
+const catalogParents = ` LEFT JOIN app.api_catalog_nodes f ON f.project_id=n.project_id AND f.id=n.parent_id
+  LEFT JOIN app.api_catalog_nodes m ON m.project_id=f.project_id AND m.id=f.parent_id`;
+const catalogFilter = ` WHERE n.project_id=$1 AND n.kind='interface' AND ($2::boolean OR n.archived_at IS NULL)
+  AND ($3::text IS NULL OR n.method=$3) AND ($4::text IS NULL OR r.definition->>'status'=$4)
+  AND ($5::text IS NULL OR (r.definition->'tags') ? $5)
+  AND ($6::text='' OR strpos(lower(concat_ws(' ',m.title,f.title,n.title,r.definition->>'path',n.service_key,n.method,
+    n.id::text,array_to_string(ARRAY(SELECT jsonb_array_elements_text(r.definition->'tags')),' '))), lower($6))>0)`;
+const catalogRelations =
+  ` FROM app.api_catalog_nodes n JOIN app.api_interface_revisions r
+  ON r.project_id=n.project_id AND r.node_id=n.id AND r.id=n.current_revision_id` +
+  catalogParents;
+function catalogFilterValues(
+  projectId: string,
+  input:
+    | z.output<typeof catalogDirectoryQuerySchema>
+    | z.output<typeof catalogPageQuerySchema>,
+) {
+  return [
+    projectId,
+    input.includeArchived,
+    input.method ?? null,
+    input.status ?? null,
+    input.tag ?? null,
+    input.search.trim(),
+  ];
 }

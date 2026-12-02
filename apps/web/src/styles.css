@@ -1090,48 +1090,6 @@ body {
   font-size: 12px;
 }
 /* The asset hierarchy keeps Ant Design keyboard navigation inside V3's tree shell. */
-.live-asset-workspace .asset-tree .ant-tree {
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-}
-.live-asset-workspace .ant-tree .ant-tree-treenode {
-  align-items: flex-start;
-  padding-bottom: 2px;
-}
-.live-asset-workspace .ant-tree .ant-tree-node-content-wrapper {
-  padding: 8px 7px;
-  line-height: 1.5;
-  min-height: 37px;
-  border-radius: 7px;
-}
-.live-asset-workspace .ant-tree .ant-tree-title span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.live-asset-workspace .ant-tree .ant-tree-indent-unit {
-  width: 13px;
-}
-.live-asset-workspace .ant-tree .ant-tree-switcher {
-  width: 17px;
-  line-height: 37px;
-}
-.live-asset-workspace .ant-tree .ant-typography {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-}
-.live-asset-workspace .ant-tree .ant-tree-node-selected {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.live-asset-workspace .context-controls > .ant-select {
-  min-height: 31px;
-  font-size: 11px;
-}
-.asset-toolbar > .searchbox {
-  max-width: 245px;
-}
 .named-values-editor .kv {
   margin-bottom: 8px;
 }
@@ -1153,13 +1111,6 @@ body {
 .results-page .card p {
   overflow-wrap: anywhere;
 }
-.live-issue-layout .asset-tree .tree-node > .grow {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.live-issue-layout .tree-node .caption {
-  font-size: 10px;
-}
 .filter-toggle {
   display: inline-flex;
   align-items: center;
@@ -1174,49 +1125,6 @@ body {
 }
 .filter-toggle:has(button:disabled) {
   cursor: default;
-}
-.live-issue-layout .issue-records {
-  display: flex;
-  gap: 0 !important;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-.live-issue-layout .issue-records > .ant-space-item {
-  flex: 0 0 auto;
-}
-.live-issue-layout .issue-records > .ant-space-item:has(> .ant-table-wrapper) {
-  flex: 0 0 auto;
-  min-height: 260px;
-  overflow: auto;
-}
-.live-issue-layout .issue-records > .ant-space-item:has(> .ant-tabs) {
-  padding: 20px 20px 18px;
-}
-.live-issue-layout .issue-summary {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-.live-issue-layout .table-title .ant-btn-link {
-  font-size: 12px;
-  font-weight: 650;
-}
-.live-issue-layout .ant-table-container {
-  border-radius: 0;
-}
-.live-issue-layout .ant-tabs-nav {
-  margin: 0;
-}
-.live-asset-workspace .case-row > .grow,
-.live-asset-workspace .scene-summary > .grow {
-  min-width: 0;
-}
-.live-asset-workspace .case-row h3,
-.live-asset-workspace .scene-summary h3 {
-  overflow-wrap: anywhere;
-}
-.live-asset-workspace .case-row p {
-  overflow-wrap: anywhere;
 }
 .profile-caption b {
   display: block;
@@ -1661,21 +1569,6 @@ body {
 .ant-modal-body h3:first-child,
 .ant-drawer-body h3:first-child {
   margin-top: 0;
-}
-.issue-detail-content .listrow > .grow {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.issue-detail-content .listrow p {
-  overflow-wrap: anywhere;
-}
-.issue-detail-content .listrow .badge {
-  margin-left: 8px;
-}
-.issue-detail-content .assign-event .ant-collapse-header {
-  padding: 4px 0;
-  font-size: 11px;
-  color: var(--muted);
 }
 .ant-drawer .ant-drawer-title {
   font-size: 16px;

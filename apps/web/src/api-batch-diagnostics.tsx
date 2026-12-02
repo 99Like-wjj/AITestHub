@@ -42,12 +42,18 @@ const labels: Record<BatchRow['state'], string> = {
 
 export function ApiBatchDiagnostics({
   projectId,
-  cases,
+  available,
+  loadCases,
 }: {
   projectId: string;
-  cases: readonly ApiProjectCase[];
+  available: boolean;
+  loadCases: (signal: AbortSignal) => Promise<ApiProjectCase[]>;
 }) {
   const [open, setOpen] = useState(false);
+  const [cases, setCases] = useState<ApiProjectCase[]>([]);
+  const [readingCases, setReadingCases] = useState(false);
+  const caseRead = useRef<AbortController | null>(null);
+  useEffect(() => () => caseRead.current?.abort(), [projectId]);
   const [selected, setSelected] = useState<string[]>([]);
   const [environmentId, setEnvironmentId] = useState<string>();
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
@@ -214,10 +220,29 @@ export function ApiBatchDiagnostics({
   return (
     <>
       <Button
-        disabled={!candidates.length}
+        disabled={!available}
         onClick={() => {
           setOpen(true);
           setError(undefined);
+          setCases([]);
+          setSelected([]);
+          setReadingCases(true);
+          caseRead.current?.abort();
+          const controller = new AbortController();
+          caseRead.current = controller;
+          void loadCases(controller.signal)
+            .then(
+              (rows) => {
+                if (!controller.signal.aborted) setCases(rows);
+              },
+              (failure) => {
+                if (!controller.signal.aborted)
+                  setError(describeError(failure));
+              },
+            )
+            .finally(() => {
+              if (!controller.signal.aborted) setReadingCases(false);
+            });
         }}
       >
         批量诊断
@@ -231,11 +256,20 @@ export function ApiBatchDiagnostics({
         keyboard={!running}
         maskClosable={!running}
         onCancel={() => {
-          if (!running) setOpen(false);
+          if (!running) {
+            caseRead.current?.abort();
+            setOpen(false);
+          }
         }}
       >
         <Space orientation="vertical" style={{ width: '100%' }} size="middle">
           {error && <Alert type="error" showIcon title={error} />}
+          {readingCases && (
+            <span role="status">正在读取当前范围的诊断候选…</span>
+          )}
+          {!readingCases && !error && !candidates.length && (
+            <span>当前范围没有可执行完整诊断的用例。</span>
+          )}
           <Select
             aria-label="批量诊断环境"
             placeholder="选择本次共同测试环境"

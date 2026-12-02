@@ -1,0 +1,38 @@
+.api-library-results {
+  min-width: 0;
+}
+.api-library-results .ant-btn-link {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.api-library-group {
+  margin-block: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: clip;
+}
+.api-library-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  color: var(--text);
+  background: var(--subtle);
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.api-library-group-head small,
+.api-library-origin {
+  color: var(--muted);
+  font-size: 12px;
+}
+.api-library-origin {
+  display: block;
+  margin: 0 0 4px 12px;
+  overflow-wrap: anywhere;
+}

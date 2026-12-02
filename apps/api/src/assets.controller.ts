@@ -1,3 +1,4 @@
+import { UiLibraryService } from '../../../packages/application/src/assets/ui-library.js';
 import {
   assetListQuerySchema,
   assetNavigationQuerySchema,
@@ -51,6 +52,32 @@ export class AssetsController {
     );
     if (actor.entrypoint !== 'web')
       throw new DomainError('FORBIDDEN', '个人Key请使用官方MCP。', 403);
+    if (path === 'ui-library/directory' && req.method === 'POST') {
+      return res.json(
+        await new UiLibraryService(this.assets.db).directory(
+          actor,
+          projectId,
+          req.body,
+        ),
+      );
+    }
+    if (
+      (path === 'ui-library/page' || path === 'ui-library/context') &&
+      req.method === 'GET'
+    ) {
+      const library = new UiLibraryService(this.assets.db);
+      const query = {
+        ...req.query,
+        includeArchivedRequirements: booleanQueryValue(false).parse(
+          req.query.includeArchivedRequirements,
+        ),
+      };
+      return res.json(
+        await (path === 'ui-library/page'
+          ? library.page(actor, projectId, query)
+          : library.context(actor, projectId, query)),
+      );
+    }
     const directory = new AssetDirectoryService(this.assets.db);
     if (path === 'directory' && req.method === 'GET')
       return res.json(await directory.read(actor, projectId, req.query));
@@ -85,7 +112,7 @@ export class AssetsController {
           commandIdSchema.parse(decodeURIComponent(coverageReceipt[1])),
         ),
       );
-    if (path === '' && req.method === 'GET')
+    if ((path === '' || path === 'workbench') && req.method === 'GET')
       return res.json(
         await this.assets.list(
           actor,
@@ -99,13 +126,13 @@ export class AssetsController {
               req.query.includeArchivedRequirements,
             ),
           }),
+          path === 'workbench',
         ),
       );
     if (path === 'navigation' && req.method === 'GET') {
       const query = assetNavigationQuerySchema
         .extend({
           includeArchivedRequirements: booleanQueryValue(true),
-          includeDirectory: booleanQueryValue(false),
         })
         .parse(req.query);
       return res.json(
@@ -114,7 +141,6 @@ export class AssetsController {
           projectId,
           query.kind,
           query.includeArchivedRequirements,
-          query.includeDirectory,
         ),
       );
     }

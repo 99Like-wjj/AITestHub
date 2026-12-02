@@ -4,7 +4,6 @@ import {
   App,
   Button,
   Modal,
-  Pagination,
   Select,
   Skeleton,
   Space,
@@ -62,7 +61,7 @@ import {
   ResultFilters,
   ResultListState,
   noMatchingResultsHint,
-  ResultPagination,
+  QueryPagination,
 } from './result-list';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { downloadPrivateFile } from './file-channel';
@@ -886,22 +885,20 @@ export function RequirementsPage({
               </table>
             </div>
             {!error && total > 0 && (
-              <ResultPagination
-                summary={`第 ${page}／${Math.ceil(total / pageSize)} 页 · 共 ${total} 个需求`}
-              >
-                <Pagination
-                  current={page}
-                  pageSize={pageSize}
-                  total={total}
-                  showSizeChanger
-                  pageSizeOptions={[10, 20, 50, 100]}
-                  onChange={(next, size) => {
-                    setLoading(true);
-                    setPage(next);
-                    setPageSize(size);
-                  }}
-                />
-              </ResultPagination>
+              <QueryPagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                unit="个需求"
+                onChange={(next, size) => {
+                  setLoading(true);
+                  setPage(next);
+                  setPageSize(size);
+                  document
+                    .querySelector('.requirement-list-card')
+                    ?.scrollIntoView({ block: 'start' });
+                }}
+              />
             )}
           </div>
         </div>

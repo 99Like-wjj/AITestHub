@@ -68,7 +68,6 @@ import { importItemKey, inspectUiCaseImport } from './ui-case-import.js';
 import { verifyCaseBasis } from './case-basis.js';
 import type { PersonalFileReader } from '../conversations/references.js';
 import {
-  assetModuleProjection,
   attachScenarioModule,
   detachScenarioModule,
   lockDirectory,
@@ -143,16 +142,27 @@ export class AssetService {
       response: command.response,
     });
   }
-  async list(actor: ActorContext, projectId: string, raw: unknown) {
+  async list(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+    scopedWorkbench = false,
+  ) {
     const input = assetListQuerySchema.parse(raw);
     requireUiAsset(input.kind);
+    if (scopedWorkbench && !input.requirementId && !input.requirementVersionId)
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        '工作台需要指定需求或资料版本。',
+        400,
+      );
     return this.db.transaction(async (transaction) => {
       await requireProject(transaction, actor, projectId, 'project.read');
       const rows = await transaction.query<AssetRow>(
         `${assetSelect} WHERE a.project_id=$1 AND a.kind=$2
         AND ($3::uuid IS NULL OR a.requirement_version_id=$3) AND ($4::uuid IS NULL OR a.set_id=$4)
         AND ($7::uuid IS NULL OR EXISTS(SELECT 1 FROM app.requirement_versions scope WHERE scope.project_id=a.project_id AND scope.id=a.requirement_version_id AND scope.requirement_id=$7))
-        AND ($5 OR a.removed_at IS NULL) AND ($6 OR NOT EXISTS(SELECT 1 FROM app.requirement_versions av JOIN app.requirements ar ON ar.id=av.requirement_id AND ar.project_id=av.project_id WHERE av.id=a.requirement_version_id AND av.project_id=a.project_id AND ar.archived_at IS NOT NULL)) ORDER BY a.created_at,a.id LIMIT 10000`,
+        AND ($5 OR a.removed_at IS NULL) AND ($6 OR NOT EXISTS(SELECT 1 FROM app.requirement_versions av JOIN app.requirements ar ON ar.id=av.requirement_id AND ar.project_id=av.project_id WHERE av.id=a.requirement_version_id AND av.project_id=a.project_id AND ar.archived_at IS NOT NULL)) ORDER BY a.created_at,a.id ${scopedWorkbench ? '' : 'LIMIT 10000'}`,
         [
           projectId,
           input.kind,
@@ -206,7 +216,6 @@ export class AssetService {
     projectId: string,
     kind: 'UI' | 'API',
     includeArchivedRequirements = true,
-    includeDirectory = false,
   ) {
     return this.db.transaction(async (transaction) => {
       await requireProject(transaction, actor, projectId, 'project.read');
@@ -297,43 +306,7 @@ export class AssetService {
         requirement.scenarioCount += row.scenario_count;
         requirement.caseCount += row.case_count;
       }
-      if (!includeDirectory)
-        return { requirements: [...requirements.values()] };
-      requireUiAsset(kind);
-      const directory = await transaction.query<{
-        id: string;
-        requirement_id: string;
-        requirement_version_id: string;
-        parent_id: string | null;
-        target_type: 'scenario' | 'case';
-        title: string;
-        module: unknown;
-      }>(
-        `SELECT a.id,v.requirement_id,a.requirement_version_id,a.parent_id,a.target_type,revision.content->>'title' title,
-          CASE WHEN a.target_type='scenario' THEN ${assetModuleProjection} END AS module
-        FROM app.test_assets a
-        JOIN app.asset_revisions revision ON revision.id=a.current_revision_id
-        JOIN app.requirement_versions v ON v.project_id=a.project_id AND v.id=a.requirement_version_id
-        JOIN app.requirements r ON r.project_id=v.project_id AND r.id=v.requirement_id
-        LEFT JOIN app.asset_directories directory ON directory.project_id=a.project_id AND directory.kind=a.kind
-          AND directory.requirement_version_id=a.requirement_version_id
-        WHERE a.project_id=$1 AND a.kind='UI' AND a.target_type IN ('scenario','case')
-          AND a.removed_at IS NULL AND ($2 OR r.archived_at IS NULL)
-        ORDER BY a.created_at,a.id`,
-        [projectId, includeArchivedRequirements],
-      );
-      return {
-        requirements: [...requirements.values()],
-        directory: directory.rows.map((row) => ({
-          id: row.id,
-          requirementId: row.requirement_id,
-          requirementVersionId: row.requirement_version_id,
-          parentId: row.parent_id,
-          targetType: row.target_type,
-          title: row.title,
-          ...(row.module ? { module: row.module } : {}),
-        })),
-      };
+      return { requirements: [...requirements.values()] };
     });
   }
   async createSet(actor: ActorContext, projectId: string, raw: unknown) {

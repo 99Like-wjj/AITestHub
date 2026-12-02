@@ -1,33 +1,11 @@
-.live-issue-layout .issue-handling-summary {
+.issue-query-table .issue-handling-summary {
   margin-top: 5px;
   font-size: 12px;
 }
 
-.live-issue-layout .issue-handling-summary > summary {
+.issue-query-table .issue-handling-summary > summary {
   color: var(--text);
   cursor: pointer;
-}
-
-.live-issue-layout .ant-table .text-link-button {
-  height: auto;
-  padding-inline: 0;
-  white-space: normal;
-  text-align: left;
-}
-
-.issues-page .issue-requirement-group {
-  padding: 6px 8px;
-  margin: 0 0 8px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 650;
-}
-.issues-page .issue-requirement-group span {
-  margin-inline-start: 8px;
-  font-size: 11px;
-  font-weight: 400;
 }
 
 .issue-execution-evidence {
@@ -81,29 +59,22 @@
   margin: 0;
 }
 
-.live-issue-layout.requirement-directory-layout .issue-summary {
+.issue-list-summary {
   padding: 12px 14px 0;
 }
-
-.live-issue-layout.requirement-directory-layout .issue-summary .stats {
+.issue-list-summary .stats {
   margin-top: 9px;
+  gap: 9px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-
-.live-issue-layout.requirement-directory-layout .mini-stat {
+.issue-list-summary .mini-stat {
   padding: 7px 11px;
 }
-
-.live-issue-layout.requirement-directory-layout
-  .issue-records
-  > .ant-space-item:has(> .ant-tabs) {
+.issue-query-tabs {
   padding: 3px 14px 0;
 }
-
-.issue-merge-filter.ant-checkbox-wrapper {
-  align-items: center;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
+.issue-query-tabs .ant-tabs-nav {
+  margin: 0;
 }
 
 .manual-issue-create-form {
@@ -131,5 +102,125 @@
 @media (max-width: 620px) {
   .manual-issue-create-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+.issue-query-pane {
+  min-width: 0;
+}
+.issue-query-toolbar,
+.issue-extra-filters,
+.issue-query-utilities,
+.issue-selected-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.issue-query-toolbar {
+  padding: 10px 13px 5px;
+}
+.issue-query-toolbar .result-filter-search {
+  flex: 1 1 140px;
+  min-width: 95px;
+  max-width: 280px;
+}
+.issue-query-toolbar .ant-select {
+  min-width: 106px;
+}
+.issue-selected-actions {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+}
+.issue-query-utilities,
+.issue-extra-filters {
+  padding: 5px 13px 10px;
+}
+.issue-extra-filters .ant-select {
+  min-width: 115px;
+}
+.issue-query-utilities {
+  border-bottom: 1px solid var(--line);
+}
+.issue-query-utilities .caption {
+  margin-left: auto;
+}
+.issue-query-results {
+  padding: 12px;
+  scroll-margin-block-start: 12px;
+  min-width: 0;
+}
+.issue-table-scroll {
+  overflow-x: auto;
+}
+.issue-query-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 540px;
+  font-size: 13px;
+  color: var(--text);
+}
+.issue-query-table td,
+.issue-query-table th {
+  text-align: left;
+  padding: 9px 7px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.issue-query-table thead th {
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.issue-query-table .issue-select {
+  width: 30px;
+}
+.issue-query-table .text-link-button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  padding: 0;
+  justify-content: start;
+  font-weight: 650;
+  color: var(--text);
+}
+.issue-query-table .caption {
+  font-size: 12px;
+  color: var(--muted);
+}
+.issue-query-table th.issue-module-header {
+  padding: 0;
+}
+.issue-module-header button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 5px 9px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.issue-module-header small {
+  font-weight: 400;
+  color: var(--muted);
+}
+@media (max-width: 700px) {
+  .issue-selected-actions {
+    margin-left: 0;
+  }
+  .issue-query-results {
+    padding: 6px;
+  }
+  .issue-query-table td,
+  .issue-query-table th {
+    padding: 6px;
   }
 }

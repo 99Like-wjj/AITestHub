@@ -1,3 +1,7 @@
+import {
+  formalPageQuerySchema,
+  problemPageQuerySchema,
+} from '../../../packages/contracts/src/issue-query.js';
 import { booleanQueryValue } from './query-values.js';
 import { All, Controller, Inject, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -57,6 +61,33 @@ export class IssuesController {
       .slice(`${prefix}${family}`.length)
       .replace(/^\//, '')
       .replace(/\/$/, '');
+    if ((path === 'pages' || path === 'directory') && req.method === 'GET') {
+      const shared = {
+        participationOnly: booleanQueryValue(true),
+        includeArchivedRequirements: booleanQueryValue(true),
+      };
+      if (family === 'issues')
+        return res.json(
+          await this.issues.page(
+            actor,
+            projectId,
+            formalPageQuerySchema
+              .extend({ ...shared, includeMerged: booleanQueryValue(true) })
+              .parse(req.query),
+            path === 'directory',
+          ),
+        );
+      return res.json(
+        await this.problems.page(
+          actor,
+          projectId,
+          problemPageQuerySchema
+            .extend({ ...shared, decidedOnly: booleanQueryValue(false) })
+            .parse(req.query),
+          path === 'directory',
+        ),
+      );
+    }
     if (family === 'problems') {
       if (path === 'operation-status' && req.method === 'GET')
         return res.json(

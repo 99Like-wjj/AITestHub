@@ -1,5 +1,14 @@
+import {
+  useLibraryRead,
+  useLibraryPaging,
+  ApiLibraryResults,
+} from './api-library-results';
+import {
+  catalogDirectorySchema,
+  catalogPageSchema,
+} from '../../../packages/contracts/src/api-library-query';
 import { InlineNotice } from './inline-notice';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   App,
@@ -27,7 +36,6 @@ import {
   apiCatalogDiagnosticDraftInputSchema,
   apiCatalogSourceDraftSchema,
   apiCatalogGetResultSchema,
-  apiCatalogListResultSchema,
   apiCatalogMockResultSchema,
   apiCatalogMockInputSchema,
   apiCatalogNodeSchema,
@@ -51,7 +59,7 @@ import {
   statusLabels,
 } from './api-catalog-definition';
 import { ApiCatalogImportDialog } from './api-catalog-import';
-import { ApiDiagnosticPage } from './api-draft-debugger';
+import { CatalogDiagnosticLookup } from './api-draft-debugger';
 import { ApiStageFields } from './api-stage-fields';
 import {
   apiNoStages,
@@ -70,11 +78,7 @@ import {
   requestNavigation,
 } from './navigation-guard';
 import { PageHeading } from './page-heading';
-import {
-  ResultFilters,
-  ResultListState,
-  noMatchingResultsHint,
-} from './result-list';
+import { ResultFilters, noMatchingResultsHint } from './result-list';
 import { RequirementDirectory } from './requirement-directory';
 import { BeijingTime } from './beijing-time';
 import type { Project } from './types';
@@ -143,7 +147,7 @@ function nodeTitle(kind: EditKind) {
 }
 function treeNodes(
   nodes: readonly ApiCatalogNode[],
-  interfaces: ReadonlySet<string>,
+  counts: Record<string, number>,
 ) {
   const byParent = new Map<string | null, ApiCatalogNode[]>();
   for (const node of nodes) {
@@ -159,37 +163,24 @@ function treeNodes(
         archived: node.archivedAt !== null,
       };
       if (node.kind === 'interface')
-        return interfaces.has(node.id)
-          ? [
-              {
-                ...core,
-                kind: 'endpoint',
-                detail: node.method ?? '接口',
-                searchText: [node.path, node.serviceKey, ...node.tags].join(
-                  ' ',
-                ),
-              },
-            ]
-          : [];
+        return [
+          {
+            ...core,
+            kind: 'endpoint',
+            detail: node.method ?? '接口',
+            searchText: [node.path, node.serviceKey, ...node.tags].join(' '),
+          },
+        ];
       const children = branch(node.id);
-      const count = children.reduce(
-        (sum, item) =>
-          sum +
-          (item.kind === 'endpoint'
-            ? 1
-            : typeof item.count === 'number'
-              ? item.count
-              : 0),
-        0,
-      );
-      return [{ ...core, count, children }];
+      const count = counts[node.id] ?? 0;
+      return [{ ...core, count, children, hasUnloadedChildren: count > 0 }];
     });
   }
   return [
     {
       id: 'all',
       title: '全部接口',
-      count: interfaces.size,
+      count: counts.all ?? 0,
       kind: 'all' as const,
     },
     ...branch(null),
@@ -224,11 +215,12 @@ export function ApiCatalogPage({
   const filtered = Boolean(method || status || tag || search.trim());
   const [checked, setChecked] = useState<string[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [nodes, setNodes] = useState<ApiCatalogNode[]>([]);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const lastDirectory = useRef<string | null>(null);
   const [details, setDetails] = useState<ApiCatalogGetResult>();
-  const [loading, setLoading] = useState(true);
+
   const [detailError, setDetailError] = useState<string>();
-  const [error, setError] = useState<string>();
+
   const [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog>();
   const [history, setHistory] = useState(false);
@@ -241,7 +233,25 @@ export function ApiCatalogPage({
     JSON.stringify(draft) !== JSON.stringify(savedDraft);
   const [cloning, setCloning] = useState(false);
   const revision = details?.revision;
-  const selected = nodes.find((node) => node.id === route.id) ?? details?.node;
+  const base = `/projects/${project.id}/api-catalog`;
+  const filters = { includeArchived, search, method, status, tag };
+  const directory = useLibraryRead(
+    base + '/directory',
+    {
+      ...filters,
+      expanded: expanded.filter((id) => idSchema.safeParse(id).success),
+      selectedId: route.id ?? undefined,
+    },
+    catalogDirectorySchema,
+    reload,
+  );
+  const index = directory.data ?? directory.previous;
+  const nodes = index?.nodes ?? [];
+  const loading = directory.pending && !index;
+  const error = directory.error;
+  const selected =
+    nodes.find((node) => node.id === route.id) ??
+    (details?.node.id === route.id ? details.node : undefined);
   const folder =
     selected?.kind === 'folder'
       ? selected.id
@@ -253,28 +263,30 @@ export function ApiCatalogPage({
   );
   const tester = project.roles.includes('tester');
   const allowed = canEditProjectAssets(project);
-  const base = `/projects/${project.id}/api-catalog`;
+
   const save = useBusinessCommand(
     revision
       ? `${project.id}:${revision.id}:${details?.node.rowVersion}`
       : null,
   );
-  const matching = useMemo(
-    () =>
-      new Set(
-        nodes
-          .filter(
-            (node) =>
-              node.kind === 'interface' &&
-              (!method || node.method === method) &&
-              (!status || node.status === status) &&
-              (!tag || node.tags.includes(tag)),
-          )
-          .map((node) => node.id),
-      ),
-    [nodes, method, status, tag],
+  const tree = useMemo(
+    () => treeNodes(index?.nodes ?? [], index?.counts ?? {}),
+    [index],
   );
-  const tree = useMemo(() => treeNodes(nodes, matching), [nodes, matching]);
+  const browsing =
+    !route.id || Boolean(selected && selected.kind !== 'interface');
+  const queryInput = { ...filters, directoryId: route.id ?? undefined };
+  const paging = useLibraryPaging(queryInput, browsing);
+  const result = useLibraryRead(
+    base + '/query',
+    { ...queryInput, page: paging.page, pageSize: paging.size },
+    catalogPageSchema,
+    reload,
+    browsing,
+  );
+  useEffect(() => {
+    if (browsing) setChecked([]);
+  }, [paging.signature, paging.page, paging.size]);
   const crumbs = findExplorerPath(tree, route.id);
 
   useEffect(() => {
@@ -282,28 +294,6 @@ export function ApiCatalogPage({
     window.addEventListener('hashchange', listener);
     return () => window.removeEventListener('hashchange', listener);
   }, [project.id]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(undefined);
-    void api(
-      `${base}/nodes?includeArchived=${includeArchived}`,
-      { signal: controller.signal },
-      apiCatalogListResultSchema,
-    )
-      .then(
-        ({ nodes }) => {
-          if (!controller.signal.aborted) setNodes(nodes);
-        },
-        (failure: unknown) => {
-          if (!controller.signal.aborted) setError(describeError(failure));
-        },
-      )
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [base, includeArchived, reload]);
   useEffect(() => {
     setDetails(undefined);
     setDetailError(undefined);
@@ -359,6 +349,15 @@ export function ApiCatalogPage({
     if (next !== window.location.hash) onNavigate(next);
   }
   function select(id: string | null, revisionId?: string) {
+    if (
+      id &&
+      browsing &&
+      (nodes.some((n) => n.id === id && n.kind === 'interface') ||
+        result.data?.rows.some((n) => n.id === id))
+    ) {
+      lastDirectory.current = route.id;
+      paging.remember(id);
+    }
     if (id !== route.id || revisionId !== route.revisionId)
       requestNavigation(() => navigate(id, 'document', revisionId));
   }
@@ -442,38 +441,6 @@ export function ApiCatalogPage({
     const module = nodes.find((item) => item.id === parent?.parentId);
     return [module?.title, parent?.title].filter(Boolean).join(' / ');
   };
-  function visibleInterfaces() {
-    return nodes.filter((node) => {
-      if (!matching.has(node.id)) return false;
-      if (route.id && selected?.kind === 'folder' && node.parentId !== route.id)
-        return false;
-      if (
-        route.id &&
-        selected?.kind === 'module' &&
-        !nodes.some(
-          (parent) =>
-            parent.id === node.parentId && parent.parentId === route.id,
-        )
-      )
-        return false;
-      const searchValue = search.trim().toLocaleLowerCase();
-      return (
-        !searchValue ||
-        [
-          selectedPath(node),
-          node.title,
-          node.path,
-          node.serviceKey,
-          node.method,
-          ...node.tags,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLocaleLowerCase()
-          .includes(searchValue)
-      );
-    });
-  }
   const isInterface = selected?.kind === 'interface';
   const isCurrent = Boolean(
     revision && revision.id === details?.node.currentRevisionId,
@@ -583,6 +550,7 @@ export function ApiCatalogPage({
             <Skeleton active />
           ) : (
             <ExplorerTree
+              onExpandedIdsChange={setExpanded}
               label="接口资产"
               nodes={tree}
               selected={route.id ?? 'all'}
@@ -593,6 +561,16 @@ export function ApiCatalogPage({
           )}
         </RequirementDirectory>
         <div className="explorer-workspace-main api-catalog-stack">
+          {isInterface && (
+            <div>
+              <Button
+                size="small"
+                onClick={() => select(lastDirectory.current)}
+              >
+                ← 返回查询结果
+              </Button>
+            </div>
+          )}
           {crumbs.length > 0 && (
             <nav aria-label="当前接口路径" className="api-catalog-breadcrumb">
               <Button type="link" size="small" onClick={() => select(null)}>
@@ -926,7 +904,9 @@ export function ApiCatalogPage({
                     setStatus(undefined);
                     setTag(undefined);
                   }}
-                  summary={`共 ${visibleInterfaces().length} 个接口`}
+                  summary={
+                    result.data ? `共 ${result.data.total} 个接口` : undefined
+                  }
                 >
                   <Select
                     allowClear
@@ -955,9 +935,10 @@ export function ApiCatalogPage({
                     placeholder="标签"
                     value={tag}
                     onChange={setTag}
-                    options={[
-                      ...new Set(nodes.flatMap((item) => item.tags)),
-                    ].map((value) => ({ value, label: value }))}
+                    options={[...(index?.tags ?? [])].map((value) => ({
+                      value,
+                      label: value,
+                    }))}
                   />
                   {checked.length > 0 && (
                     <Button type="link" onClick={() => setChecked([])}>
@@ -965,34 +946,22 @@ export function ApiCatalogPage({
                     </Button>
                   )}
                 </ResultFilters>
-                <Table
-                  rowKey="id"
-                  size="small"
-                  loading={loading}
-                  rowSelection={{
-                    selectedRowKeys: checked,
-                    onChange: (keys) => setChecked(keys.map(String)),
-                  }}
-                  dataSource={visibleInterfaces()}
-                  locale={{
-                    emptyText:
-                      loading || error ? (
-                        false
-                      ) : (
-                        <ResultListState
-                          state={filtered ? 'no-match' : 'empty'}
-                          title={filtered ? '没有匹配的接口' : '暂无接口'}
-                          description={
-                            filtered
-                              ? search.trim()
-                                ? '调整目录搜索词，或清空结果筛选。'
-                                : noMatchingResultsHint
-                              : undefined
-                          }
-                          size="compact"
-                        />
-                      ),
-                  }}
+                <ApiLibraryResults<ApiCatalogNode>
+                  reply={result}
+                  paging={paging}
+                  unit="个接口"
+                  groupOf={
+                    selected?.kind === 'module'
+                      ? (row) => row.parentId
+                      : undefined
+                  }
+                  groupTitle={(id) => nodes.find((n) => n.id === id)?.title}
+                  checked={checked}
+                  onChecked={setChecked}
+                  emptyTitle={filtered ? '没有匹配的接口' : '暂无接口'}
+                  emptyDescription={
+                    filtered ? noMatchingResultsHint : undefined
+                  }
                   columns={[
                     {
                       title: '接口',
@@ -1014,10 +983,15 @@ export function ApiCatalogPage({
                         </code>
                       ),
                     },
-                    {
-                      title: '所在目录',
-                      render: (_value, row) => selectedPath(row),
-                    },
+                    ...(!selected
+                      ? [
+                          {
+                            title: '所在目录',
+                            render: (_value: unknown, row: ApiCatalogNode) =>
+                              selectedPath(row),
+                          },
+                        ]
+                      : []),
                     {
                       title: '修订',
                       render: (_value, row) => 'r' + row.revisionNumber,
@@ -1090,7 +1064,19 @@ export function ApiCatalogPage({
               ))}
             </div>
           ) : null}
-          <ApiDiagnosticPage project={project} />
+          <CatalogDiagnosticLookup
+            onLookup={(kind, id) =>
+              requestNavigation(() =>
+                onNavigate(
+                  '#api-regression?' +
+                    new URLSearchParams({
+                      projectId: project.id,
+                      [kind === 'run' ? 'debugRunId' : 'debugCommandId']: id,
+                    }),
+                ),
+              )
+            }
+          />
         </Modal>
       )}
     </>

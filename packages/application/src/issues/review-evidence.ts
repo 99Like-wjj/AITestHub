@@ -4,6 +4,7 @@ import {
   evidenceDocumentSchema,
   evidenceDocumentReferences,
   type EvidenceDocument,
+  type EvidenceDocumentFile,
 } from '../../../contracts/src/evidence-document.js';
 import { idSchema } from '../../../contracts/src/base.js';
 import { resultItemSchema } from '../../../contracts/src/domain.js';
@@ -115,26 +116,46 @@ export async function projectEvidenceDocumentFiles(
   projectId: string,
   referenceId: string,
 ) {
+  return (
+    (await projectEvidenceFilesByReference(tx, projectId, [referenceId])).get(
+      referenceId,
+    ) ?? []
+  );
+}
+
+export async function projectEvidenceFilesByReference(
+  tx: SqlExecutor,
+  projectId: string,
+  referenceIds: readonly string[],
+) {
+  const files = new Map<string, EvidenceDocumentFile[]>();
+  if (!referenceIds.length) return files;
   const rows = await tx.query<{
+    reference_id: string;
     id: string;
     original_name: string;
     media_type: string;
     available: boolean;
   }>(
-    `SELECT f.id,f.original_name,f.media_type,f.status='verified' AND f.deleted_at IS NULL available
+    `SELECT e.reference_id,f.id,f.original_name,f.media_type,f.status='verified' AND f.deleted_at IS NULL available
     FROM app.resource_references e JOIN app.file_resources f ON f.id=e.resource_id AND f.project_id=e.project_id
-    WHERE e.project_id=$1 AND e.reference_type='evidence' AND e.reference_id=$2`,
-    [projectId, referenceId],
+    WHERE e.project_id=$1 AND e.reference_type='evidence' AND e.reference_id=ANY($2::uuid[])`,
+    [projectId, referenceIds],
   );
-  return rows.rows.map((row) =>
-    evidenceDocumentFileSchema.parse({
-      fileId: row.id,
-      originalName: row.original_name,
-      mediaType: row.media_type,
-      fileAvailable: row.available,
-      downloadPath: `/api/v1/files/${row.id}/content`,
-    }),
-  );
+  for (const row of rows.rows) {
+    const entries = files.get(row.reference_id) ?? [];
+    entries.push(
+      evidenceDocumentFileSchema.parse({
+        fileId: row.id,
+        originalName: row.original_name,
+        mediaType: row.media_type,
+        fileAvailable: row.available,
+        downloadPath: `/api/v1/files/${row.id}/content`,
+      }),
+    );
+    files.set(row.reference_id, entries);
+  }
+  return files;
 }
 
 export async function linkEvidenceDocument(

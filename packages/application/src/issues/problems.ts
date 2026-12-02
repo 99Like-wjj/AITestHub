@@ -1,3 +1,10 @@
+import { problemPageQuerySchema } from '../../../contracts/src/issue-query.js';
+import {
+  readDirectoryPage,
+  readRecordPage,
+  readRecordList,
+} from './query-pages.js';
+import { problemListFilter } from './list-filter.js';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
@@ -346,6 +353,16 @@ export async function ensureFailedProblemInTransaction(
   return id;
 }
 
+async function readProblemRows(
+  tx: SqlExecutor,
+  clause: string,
+  values: (string | boolean | number | null)[],
+) {
+  return (
+    await tx.query<ProblemRow>(`${problemSelect}${clause}`, values)
+  ).rows.map(dto);
+}
+
 export class ProblemService {
   readonly operations: OperationService;
   constructor(readonly db: Database) {
@@ -358,29 +375,50 @@ export class ProblemService {
       throw new DomainError('NOT_FOUND', '本项目没有该原操作回执。', 404);
     return result;
   }
+  async page(
+    actor: ActorContext,
+    projectId: string,
+    raw: unknown,
+    directory = false,
+  ) {
+    const input = problemPageQuerySchema.parse(raw);
+    const filter = problemListFilter(
+      projectId,
+      actor.userId,
+      directory ? { ...input, search: '' } : input,
+    );
+    if (directory)
+      return readDirectoryPage(
+        this.db,
+        actor,
+        projectId,
+        'problems',
+        filter,
+        input,
+        input.search,
+      );
+    const { rows, ...meta } = await readRecordPage(
+      this.db,
+      actor,
+      projectId,
+      'problems',
+      filter,
+      input,
+      readProblemRows,
+    );
+    return { problems: rows, ...meta };
+  }
   async list(actor: ActorContext, projectId: string, raw: unknown = {}) {
     const input = problemListQuerySchema.parse(raw);
-    return this.db.transaction(async (tx) => {
-      await requireProject(tx, actor, projectId, 'project.read');
-      const rows = await tx.query<ProblemRow>(
-        `${problemSelect} WHERE p.project_id=$1 AND ($2::text IS NULL OR p.state=$2) AND ($3::uuid IS NULL OR p.requirement_id=$3) AND ($4::uuid IS NULL OR p.run_id=$4)
-      AND (NOT $5 OR EXISTS(SELECT 1 FROM app.requirement_participants rp WHERE rp.requirement_id=p.requirement_id AND rp.user_id=$6 AND rp.active)) AND ($7='' OR position(lower($7) in lower(p.title||' '||p.description))>0) AND ($8 OR NOT EXISTS(SELECT 1 FROM app.requirements ar WHERE ar.id=p.requirement_id AND ar.project_id=p.project_id AND ar.archived_at IS NOT NULL)) AND ($9::text IS NULL OR ($9='unspecified' AND p.requirement_version_id IS NULL) OR p.requirement_version_id::text = $9) AND (NOT $10::boolean OR p.state<>'pendingConfirmation') AND ($11::uuid IS NULL OR p.module_id=$11) ORDER BY p.created_at DESC,p.id LIMIT 200`,
-        [
-          projectId,
-          input.state ?? null,
-          input.requirementId ?? null,
-          input.runId ?? null,
-          input.participationOnly,
-          actor.userId,
-          input.search,
-          input.includeArchivedRequirements,
-          input.requirementVersion ?? null,
-          input.decidedOnly ?? false,
-          input.moduleId ?? null,
-        ],
-      );
-      return problemListResponseSchema.parse({ problems: rows.rows.map(dto) });
-    });
+    const rows = await readRecordList(
+      this.db,
+      actor,
+      projectId,
+      'problems',
+      problemListFilter(projectId, actor.userId, input),
+      readProblemRows,
+    );
+    return problemListResponseSchema.parse({ problems: rows });
   }
   async detail(actor: ActorContext, projectId: string, id: string) {
     return this.db.transaction(async (tx) => {
@@ -759,7 +797,7 @@ export class ProblemService {
         resultIds: [],
       });
     else {
-      const target = await issueRow(tx, projectId, input.issueId, true);
+      const target = await issueRow(tx, projectId, input.issueId, 'update');
       if (target.row_version !== input.issueRowVersion) stale();
       issue = issueDto(target);
     }

@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { queryPageSizeSchema } from '../../../packages/contracts/src/query-pagination';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Dropdown, Empty, Skeleton, Tooltip } from 'antd';
 import { ExplorerTree, type ExplorerNode } from './explorer-tree';
+import { uiLibraryContextSchema } from '../../../packages/contracts/src/ui-library';
+import {
+  useUiLibraryPage,
+  useUiLibraryDirectory,
+  type UiDirectoryEntry,
+} from './use-ui-library';
 import { groupDirectory } from './asset-directory';
 import { EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { z } from 'zod';
@@ -18,7 +25,7 @@ import type { CaseScope } from './requirements';
 import type { Project } from './types';
 import { RequirementDirectory } from './requirement-directory';
 import { PageHeading } from './page-heading';
-import { UiCaseWorkbench, useUiCaseStages } from './ui-case-workbench';
+import { UiCaseWorkbench } from './ui-case-workbench';
 import { StandaloneWorkbenchHeader } from './standalone-workbench-header';
 import { openUiScenarioDraft } from './ui-scenario-draft';
 import { UiCaseImportDialog } from './ui-case-import-dialog';
@@ -29,7 +36,32 @@ import { canEditProjectAssets } from './project-access';
 import type { CoverageCheckpoint } from '../../../packages/contracts/src/coverage-checkpoints';
 
 type Navigation = z.infer<typeof assetNavigationSchema>;
-type DirectoryEntry = NonNullable<Navigation['directory']>[number];
+type DirectoryEntry = UiDirectoryEntry;
+const libraryOriginSchema = z.object({
+  token: z.uuid(),
+  hash: z.string().regex(/^#cases(?:\?|$)/),
+  y: z.number().finite().nonnegative(),
+  directorySearch: z.string(),
+});
+function libraryOrigin(key: string) {
+  try {
+    return libraryOriginSchema.safeParse(
+      JSON.parse(sessionStorage.getItem(key) ?? 'null'),
+    ).data;
+  } catch {
+    return undefined;
+  }
+}
+function readListQuery() {
+  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const page = Number(query.get('page') ?? 1),
+    size = Number(query.get('pageSize'));
+  return {
+    page: Number.isSafeInteger(page) && page >= 1 && page <= 1000000 ? page : 1,
+    size: queryPageSizeSchema.safeParse(size).data ?? 20,
+    search: (query.get('search') ?? '').slice(0, 200),
+  };
+}
 function caseWorkbenchRoute() {
   const query = new URLSearchParams(window.location.hash.split('?')[1]);
   const view = query.get('view');
@@ -79,18 +111,9 @@ export function AssetsPage({
   const { message } = App.useApp();
   const [coverage, setCoverage] = useState(false);
   const [caseRoute, setCaseRoute] = useState(caseWorkbenchRoute);
-  const librarySelection = useRef<
-    | {
-        requirementId: string;
-        sceneId: string | undefined;
-        moduleId: string | undefined;
-      }
-    | undefined
-  >(undefined);
   const [importScope, setImportScope] = useState<CaseScope | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Asset | null>(null);
   const recentCase = useRef(new Map<string, string>());
-  const libraryScroll = useRef(0);
   const readerWorkspace = caseRoute.mode === 'workbench';
   const kind = 'UI';
   const [navigation, setNavigation] = useState<Navigation>({
@@ -99,7 +122,15 @@ export function AssetsPage({
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => readListQuery().search);
+  const [listPage, setListPage] = useState(() => readListQuery().page);
+  const [pageSize, setPageSize] = useState<number>(() => readListQuery().size);
+  const [revision, refreshQueries] = useState(0);
+  const [basisVersions, setBasisVersions] = useState<
+    { id: string; versionNo: number }[]
+  >([]);
+  const returnKey = 'ui-library-return:' + userId + ':' + project.id;
+  const restoreY = useRef<number | null>(null);
   const [directorySearch, setDirectorySearch] = useState('');
   const [reviewFilter, setReviewFilter] = useState<string>(reviewFromUrl);
   const [includeArchivedRequirements, setIncludeArchivedRequirements] =
@@ -136,8 +167,18 @@ export function AssetsPage({
   const immersive = Boolean(requirementId) && readerWorkspace;
   const sceneId = readerWorkspace ? undefined : caseRoute.sceneId;
   const moduleId = readerWorkspace ? undefined : caseRoute.moduleId;
+  const directoryQuery = useUiLibraryDirectory(
+    project.id,
+    requirementId,
+    sceneId,
+    pinnedVersion?.requirementVersionId,
+    includeArchivedRequirements,
+    directorySearch,
+    revision,
+    !readerWorkspace,
+  );
   const directory = useMemo(() => {
-    const rows = navigation.directory ?? [];
+    const rows = directoryQuery.entries;
     const byId = new Map(rows.map((row) => [row.id, row]));
     const scenes = new Map<string, DirectoryEntry[]>();
     const cases = new Map<string, DirectoryEntry[]>();
@@ -157,7 +198,7 @@ export function AssetsPage({
     }
     return { byId, scenes, cases };
   }, [
-    navigation.directory,
+    directoryQuery.entries,
     pinnedVersion?.requirementId,
     pinnedVersion?.requirementVersionId,
   ]);
@@ -180,34 +221,61 @@ export function AssetsPage({
   const scopeScenarios = assets.filter(
     (asset) => asset.targetType === 'scenario' && !asset.removedAt,
   );
-  const oldBasisCases = assets.filter(
-    (asset) =>
-      asset.targetType === 'case' &&
-      !asset.removedAt &&
-      asset.requirementBasis?.warning,
+  const pageQuery = new URLSearchParams({
+    page: String(listPage),
+    pageSize: String(pageSize),
+    search,
+    review: reviewFilter,
+    includeArchivedRequirements: String(includeArchivedRequirements),
+  });
+  if (requirementId) pageQuery.set('requirementId', requirementId);
+  if (pinnedVersion)
+    pageQuery.set('requirementVersionId', pinnedVersion.requirementVersionId);
+  if (sceneId) pageQuery.set('sceneId', sceneId);
+  if (moduleId) pageQuery.set('moduleId', moduleId);
+  const pageResult = useUiLibraryPage(
+    project.id,
+    pageQuery,
+    !readerWorkspace && !loading,
+    revision,
   );
-  const keyword = search.trim().toLocaleLowerCase();
-  const { stageOf: libraryStage } = useUiCaseStages(
-    scope,
-    assets,
-    !immersive && scopeExists,
-  );
-  const cases = assets.filter(
-    (asset) =>
-      asset.targetType === 'case' &&
-      (!sceneId || asset.parentId === sceneId) &&
-      (!moduleId || asset.module?.id === moduleId) &&
-      (reviewFilter === 'all' ||
-        (reviewFilter === 'unapproved'
-          ? libraryStage(asset) !== 'approved'
-          : libraryStage(asset) ===
-            (reviewFilter === 'aiOptimized'
-              ? 'waitingHuman'
-              : reviewFilter))) &&
-      `${asset.id} ${asset.title} ${'testPoint' in asset.content ? asset.content.testPoint : ''} ${assets.find((parent) => parent.id === asset.parentId)?.title ?? ''}`
-        .toLocaleLowerCase()
-        .includes(keyword),
-  );
+  function updateList(
+    page: number,
+    size: number,
+    text = search,
+    stage = reviewFilter,
+  ) {
+    setListPage(page);
+    setPageSize(size);
+    setSearch(text);
+    setReviewFilter(stage);
+    const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    for (const [key, val] of Object.entries({
+      page: page === 1 ? '' : String(page),
+      pageSize: size === 20 ? '' : String(size),
+      search: text,
+      review: stage === 'all' ? '' : stage,
+    }))
+      if (val) query.set(key, val);
+      else query.delete(key);
+    window.history.replaceState(
+      history.state,
+      '',
+      '#cases' + (query.size ? '?' + query : ''),
+    );
+  }
+  useLayoutEffect(() => {
+    if (loading || !pageResult?.data || readerWorkspace) return;
+    if (pageResult.data.page !== listPage) {
+      updateList(pageResult.data.page, pageSize);
+      return;
+    }
+    if (restoreY.current !== null) {
+      const y = restoreY.current;
+      restoreY.current = null;
+      window.scrollTo(0, y);
+    }
+  }, [loading, pageResult, listPage, pageSize, readerWorkspace]);
   async function load(signal?: AbortSignal) {
     const epoch = ++loadEpoch.current;
     setLoading(true);
@@ -219,21 +287,33 @@ export function AssetsPage({
       if (pinnedVersion)
         query.set('requirementVersionId', pinnedVersion.requirementVersionId);
       else if (requirementId) query.set('requirementId', requirementId);
-      const [map, data] = await Promise.all([
+      const full = readerWorkspace || coverage;
+      const [map, data, context] = await Promise.all([
         api(
-          `/projects/${project.id}/assets/navigation?kind=${kind}&includeArchivedRequirements=${includeArchivedRequirements}&includeDirectory=true`,
+          `/projects/${project.id}/assets/navigation?kind=${kind}&includeArchivedRequirements=${includeArchivedRequirements}`,
           signal ? { signal } : {},
           assetNavigationSchema,
         ),
-        api(
-          `/projects/${project.id}/assets?${query}`,
-          signal ? { signal } : {},
-          assetListSchema,
-        ),
+        full && requirementId
+          ? api(
+              `/projects/${project.id}/assets/workbench?${query}`,
+              signal ? { signal } : {},
+              assetListSchema,
+            )
+          : undefined,
+        !full && requirementId
+          ? api(
+              `/projects/${project.id}/assets/ui-library/context?${new URLSearchParams({ requirementId, includeArchivedRequirements: String(includeArchivedRequirements), ...(pinnedVersion ? { requirementVersionId: pinnedVersion.requirementVersionId } : {}) })}`,
+              signal ? { signal } : {},
+              uiLibraryContextSchema,
+            )
+          : undefined,
       ]);
       if (!signal?.aborted && epoch === loadEpoch.current) {
         setNavigation(map);
-        setAssets(data.assets);
+        setAssets(data?.assets ?? context?.scenarios ?? []);
+        setBasisVersions(context?.basisVersions ?? []);
+        refreshQueries((n) => n + 1);
         setError(undefined);
       }
     } catch (err) {
@@ -254,7 +334,10 @@ export function AssetsPage({
     setAssets([]);
     if (changedContext) {
       setEditor(null);
-      setSearch('');
+      const list = readListQuery();
+      setSearch(list.search);
+      setPageSize(list.size);
+      setListPage(list.page);
       setReviewFilter(reviewFromUrl());
     }
     void load(controller.signal);
@@ -265,12 +348,20 @@ export function AssetsPage({
     requirementId,
     pinnedVersion?.requirementVersionId,
     includeArchivedRequirements,
+    readerWorkspace,
+    coverage,
   ]);
   useEffect(() => {
     const update = () => {
       setReviewFilter(reviewFromUrl());
       const route = caseWorkbenchRoute();
       setCaseRoute(route);
+      const list = readListQuery();
+      setListPage(list.page);
+      setPageSize(list.size);
+      setSearch(list.search);
+      if (!route.mode) readReturnPosition();
+
       if (route.archived) setIncludeArchivedRequirements(true);
     };
     window.addEventListener('hashchange', update);
@@ -309,17 +400,20 @@ export function AssetsPage({
     return () => controller.abort();
   }, [project.id, loading, readerWorkspace, navigation]);
 
-  function libraryReview(value: string) {
-    setReviewFilter(value);
-    const query = new URLSearchParams(window.location.hash.split('?')[1]);
-    if (value === 'all') query.delete('review');
-    else query.set('review', value);
-    window.history.replaceState(
-      null,
-      '',
-      '#cases' + (query.size ? '?' + query.toString() : ''),
-    );
+  function readReturnPosition() {
+    const origin = libraryOrigin(returnKey);
+    if (
+      origin &&
+      origin.token === window.history.state?.uiLibraryReturn &&
+      origin.hash === location.hash
+    ) {
+      restoreY.current = origin.y;
+      setDirectorySearch(origin.directorySearch);
+    }
   }
+  useEffect(() => {
+    if (!readerWorkspace) readReturnPosition();
+  }, []);
   function openScopedWorkbench() {
     if (!scope) return;
     if (sceneId) {
@@ -327,21 +421,29 @@ export function AssetsPage({
       return;
     }
     const previous = recentCase.current.get(scope.requirementVersionId);
-    const availablePrevious = assets.some(
+    const availablePrevious = [...directory.byId.values()].some(
       (row) =>
         row.id === previous &&
-        !row.removedAt &&
-        (!moduleId || row.module?.id === moduleId),
+        (!moduleId ||
+          (row.parentId &&
+            directory.byId.get(row.parentId)?.module?.id === moduleId)),
     );
     const firstInModule = moduleId
-      ? assets.find(
-          (row) =>
-            row.targetType === 'case' &&
-            !row.removedAt &&
-            row.module?.id === moduleId,
-        )
+      ? pageResult?.data?.items
+          .map((item) => item.asset)
+          .find(
+            (row) =>
+              row.targetType === 'case' &&
+              !row.removedAt &&
+              row.module?.id === moduleId,
+          )
       : undefined;
-    openWorkspace(scope, availablePrevious ? previous : firstInModule?.id);
+    const initialCase = availablePrevious ? previous : firstInModule?.id;
+    const initialScene =
+      moduleId && !initialCase
+        ? scopeScenarios.find((scene) => scene.module?.id === moduleId)?.id
+        : undefined;
+    openWorkspace(scope, initialCase, initialScene);
   }
   function selectRequirement(id: string) {
     if (id === 'all' || navigation.requirements.some((item) => item.id === id))
@@ -352,7 +454,10 @@ export function AssetsPage({
     selection?: { sceneId?: string; moduleId?: string },
   ) {
     setCoverage(false);
+    setListPage(1);
+    setSearch('');
     const query = new URLSearchParams({ projectId: project.id });
+    if (pageSize !== 20) query.set('pageSize', String(pageSize));
     if (nextRequirementId) query.set('requirementId', nextRequirementId);
     if (selection?.sceneId) query.set('sceneId', selection.sceneId);
     if (selection?.moduleId) query.set('moduleId', selection.moduleId);
@@ -373,11 +478,26 @@ export function AssetsPage({
     setCaseRoute(caseWorkbenchRoute());
   }
   function openWorkspace(next: CaseScope, caseId?: string, sceneId?: string) {
+    const origin = !immersive ? crypto.randomUUID() : undefined;
     if (!immersive) {
-      libraryScroll.current = window.scrollY;
-      librarySelection.current = requirementId
-        ? { requirementId, sceneId: caseRoute.sceneId, moduleId }
-        : undefined;
+      window.history.replaceState(
+        { ...window.history.state, uiLibraryReturn: origin },
+        '',
+        window.location.href,
+      );
+      try {
+        sessionStorage.setItem(
+          returnKey,
+          JSON.stringify({
+            token: origin,
+            hash: window.location.hash,
+            y: window.scrollY,
+            directorySearch,
+          }),
+        );
+      } catch {
+        /* Browser storage is optional. */
+      }
     }
     updateCaseLink((query) => {
       query.delete('assetId');
@@ -386,6 +506,7 @@ export function AssetsPage({
       query.delete('sceneId');
       query.delete('moduleId');
       query.set('view', 'workbench');
+      if (origin) query.set('libraryReturn', origin);
       query.set('projectId', next.projectId);
       query.set('requirementId', next.requirementId);
       if (next.historical) {
@@ -405,20 +526,36 @@ export function AssetsPage({
     requestAnimationFrame(() => window.scrollTo(0, 0));
   }
   function returnToLibrary() {
+    const token = new URLSearchParams(window.location.hash.split('?')[1]).get(
+      'libraryReturn',
+    );
+    const origin = libraryOrigin(returnKey);
+    if (origin && origin.token === token) {
+      window.location.hash = origin.hash;
+      window.history.replaceState(
+        { ...history.state, uiLibraryReturn: token },
+        '',
+        location.href,
+      );
+      setCaseRoute(caseWorkbenchRoute());
+      readReturnPosition();
+      return;
+    }
     updateCaseLink((query) => {
-      for (const name of ['view', 'caseId', 'sceneId', 'assetRevisionId'])
+      for (const name of [
+        'view',
+        'caseId',
+        'sceneId',
+        'assetRevisionId',
+        'libraryReturn',
+      ])
         query.delete(name);
-      const prior = librarySelection.current;
-      if (prior && prior.requirementId === requirementId) {
-        if (prior.sceneId) query.set('sceneId', prior.sceneId);
-        if (prior.moduleId) query.set('moduleId', prior.moduleId);
-      }
       if (!caseRoute.snapshot) {
         for (const name of ['kind', 'title', 'versionId', 'versionNo', 'basis'])
           query.delete(name);
       }
     });
-    requestAnimationFrame(() => window.scrollTo(0, libraryScroll.current));
+    requestAnimationFrame(() => window.scrollTo(0, 0));
   }
   function browseCase(id: string) {
     if (scope) recentCase.current.set(scope.requirementVersionId, id);
@@ -618,6 +755,7 @@ export function AssetsPage({
           (group): ExplorerNode[] => {
             const scenes = group.rows.map((row): ExplorerNode => ({
               id: 'scenario:' + row.id,
+              hasUnloadedChildren: row.hasCases,
               title: row.title,
               children: (directory.cases.get(row.id) ?? []).map((asset) => ({
                 id: 'case:' + asset.id,
@@ -638,6 +776,7 @@ export function AssetsPage({
         );
         return {
           id: 'requirement:' + requirement.id,
+          hasUnloadedChildren: requirement.scenarioCount > 0,
           title: requirement.title,
           count: requirement.caseCount + ' 条用例',
           archived: requirement.archived,
@@ -708,7 +847,7 @@ export function AssetsPage({
                 ? sceneId
                 : undefined
             }
-            open={coverage}
+            open={coverage && !loading}
             tester={canReview}
             onClose={() => setCoverage(false)}
             onCase={(asset) => {
@@ -729,16 +868,16 @@ export function AssetsPage({
       )}
       <div hidden={immersive} className="ui-case-library">
         <PageHeading primaryLayout title="UI 用例管理" />
-        {error && (
+        {(error || pageResult?.error || directoryQuery.error) && (
           <Alert
             type="error"
             showIcon
-            title={error}
+            title={error ?? pageResult?.error ?? directoryQuery.error}
             className="section-alert"
             action={<Button onClick={() => void load()}>刷新范围</Button>}
           />
         )}
-        <div className="asset-workspace live-asset-workspace requirement-directory-layout">
+        <div className="requirement-directory-layout">
           <RequirementDirectory
             includeArchived={includeArchivedRequirements}
             archiveDisabled={editor !== null}
@@ -751,7 +890,9 @@ export function AssetsPage({
               setNavigation({ requirements: [] });
               setLoading(true);
               setIncludeArchivedRequirements(value);
+              setListPage(1);
               updateCaseLink((query) => {
+                query.delete('page');
                 if (value) query.set('archived', '1');
                 else query.delete('archived');
               }, true);
@@ -760,7 +901,7 @@ export function AssetsPage({
             onSearchChange={setDirectorySearch}
             searchPlaceholder="搜索需求、场景或用例"
           >
-            {loading && !navigation.directory ? (
+            {loading && !navigation.requirements.length ? (
               <Skeleton active />
             ) : (
               <ExplorerTree
@@ -836,40 +977,59 @@ export function AssetsPage({
                         ? 'requirement:' + scope.requirementId
                         : 'all'
                 }
+                onExpandedIdsChange={directoryQuery.setExpanded}
                 onSelect={selectDirectoryNode}
               />
             )}
           </RequirementDirectory>
           <UiCaseLibraryPane
+            key={
+              returnKey +
+              ':' +
+              (requirementId ?? 'all') +
+              ':' +
+              (moduleId ?? '') +
+              ':' +
+              (sceneId ?? '')
+            }
+            groupStorageKey={
+              returnKey +
+              ':groups:' +
+              (requirementId ?? 'all') +
+              ':' +
+              (moduleId ?? '') +
+              ':' +
+              (sceneId ?? '')
+            }
+            onReset={() => updateList(1, pageSize, '', 'all')}
             scope={scope}
             requirement={selectedRequirement}
             requirements={navigation.requirements}
-            available={scopeExists && !error}
-            loading={loading}
+            available={scopeExists && !error && !pageResult?.error}
+            loading={loading || !pageResult}
             scenarios={scenarios}
-            cases={cases}
+            pageData={pageResult?.data}
+            pageSize={pageSize}
+            onPage={(page, size) => {
+              updateList(page, size);
+              document
+                .querySelector('.ui-case-library-list')
+                ?.scrollIntoView({ block: 'start' });
+            }}
             sceneId={sceneId}
             moduleTitle={
               scenarios.find((row) => row.module?.id === moduleId)?.module
                 ?.title
             }
             sceneCount={
-              sceneId || moduleId
-                ? assets.filter(
-                    (asset) =>
-                      asset.targetType === 'case' &&
-                      (!sceneId || asset.parentId === sceneId) &&
-                      (!moduleId || asset.module?.id === moduleId),
-                  ).length
-                : undefined
+              sceneId || moduleId ? pageResult?.data?.total : undefined
             }
             search={search}
             review={reviewFilter}
             canWrite={canWrite}
-            oldBasisCases={oldBasisCases}
-            stageOf={libraryStage}
-            onSearch={setSearch}
-            onReview={libraryReview}
+            basisVersions={basisVersions}
+            onSearch={(text) => updateList(1, pageSize, text)}
+            onReview={(stage) => updateList(1, pageSize, search, stage)}
             onCurrent={() => {
               if (scope) selectRequirement(scope.requirementId);
             }}
@@ -880,7 +1040,6 @@ export function AssetsPage({
             }
             onImport={() => setImportScope(scope)}
             onOpenCase={openCase}
-            onAddToScene={createCase}
             canEdit={canEditAsset}
             canRemove={(asset) => tester && canEditAsset(asset)}
             onEdit={edit}

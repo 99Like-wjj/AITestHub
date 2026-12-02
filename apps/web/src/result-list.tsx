@@ -1,5 +1,6 @@
+import { queryPageSizes } from '../../../packages/contracts/src/query-pagination';
 import { SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Skeleton } from 'antd';
+import { Button, Input, Pagination, Skeleton } from 'antd';
 import type { InputRef } from 'antd';
 import { useRef } from 'react';
 import type { ReactNode, Ref } from 'react';
@@ -124,6 +125,37 @@ export function ResultListState({
       {description && <div className="caption">{description}</div>}
       {action}
     </div>
+  );
+}
+
+export function QueryPagination({
+  page,
+  pageSize,
+  total,
+  unit,
+  onChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  unit: string;
+  onChange: (page: number, size: number) => void;
+}) {
+  if (!total) return null;
+  return (
+    <ResultPagination
+      summary={`第 ${(page - 1) * pageSize + 1}–${Math.min(total, page * pageSize)} 条 · 共 ${total} ${unit}`}
+    >
+      <Pagination
+        current={page}
+        total={total}
+        pageSize={pageSize}
+        showQuickJumper
+        showSizeChanger
+        pageSizeOptions={[...queryPageSizes]}
+        onChange={(next, size) => onChange(size !== pageSize ? 1 : next, size)}
+      />
+    </ResultPagination>
   );
 }
 

@@ -249,7 +249,7 @@ function readLinkedProjectId() {
 }
 
 function readStandaloneRoute():
-  { kind: 'report' } | { kind: 'case'; projectId: string } | null {
+  { kind: 'report' } | { kind: 'case' | 'issue'; projectId: string } | null {
   const page = readPage();
   const query = new URLSearchParams(window.location.hash.split('?')[1]);
   if (page === 'reports')
@@ -260,6 +260,10 @@ function readStandaloneRoute():
       : null;
 
   const view = query.get('view');
+  if (page === 'issues' && idSchema.safeParse(query.get('issueId')).success) {
+    const projectId = idSchema.safeParse(query.get('projectId'));
+    if (projectId.success) return { kind: 'issue', projectId: projectId.data };
+  }
   if (page === 'cases' && (view === 'workbench' || view === 'meeting')) {
     const projectId = idSchema.safeParse(query.get('projectId'));
     const requirementId = idSchema.safeParse(query.get('requirementId'));
@@ -383,7 +387,7 @@ function SignedIn({
     me.projects.find((project) => project.id === projectId) ?? null;
   const standaloneWorkspace =
     (standaloneRoute?.kind === 'report' && selectedProject !== null) ||
-    (standaloneRoute?.kind === 'case' &&
+    ((standaloneRoute?.kind === 'case' || standaloneRoute?.kind === 'issue') &&
       standaloneRoute.projectId === selectedProject?.id);
   const availability = projectAvailability(
     me.user.isPlatformAdmin,

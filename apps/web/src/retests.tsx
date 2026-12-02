@@ -153,10 +153,16 @@ function RetestReceiptLookup({
 export function RetestScopeView({
   project,
   preparation,
+  issues = [],
 }: {
   project: Project;
   preparation: Preparation;
+  issues?: Issue[];
 }) {
+  const issueNames = new Map(
+    issues.map((row) => [row.id, row.number + ' · ' + row.title]),
+  );
+  const issueLabel = (id: string) => issueNames.get(id) ?? id;
   const [subsetConfirmed, setSubsetConfirmed] = useState(false);
   const [error, setError] = useState<string>();
   const [copied, markCopied] = useCopyFeedback();
@@ -297,7 +303,11 @@ export function RetestScopeView({
             pagination={false}
             dataSource={preparation.missingRequirements}
             columns={[
-              { title: '对象', dataIndex: 'objectId' },
+              {
+                title: '相关对象',
+                render: (_, row) =>
+                  row.objectId ? issueLabel(row.objectId) : '所选范围',
+              },
               { title: '缺口代码', dataIndex: 'code' },
               { title: '说明', dataIndex: 'message' },
             ]}
@@ -307,7 +317,7 @@ export function RetestScopeView({
       {error && <Alert type="error" showIcon title={error} />}
       {!preparation.groups.length && (
         <Typography.Paragraph type="secondary">
-          尚无可用固定分组，请根据完整缺口补齐后明确准备新范围。
+          没有可执行的复测分组。可按上面的缺口补齐范围后重新准备，或在缺陷详情登记人工复测。
         </Typography.Paragraph>
       )}
       {preparation.groups.map((group) => (
@@ -322,6 +332,12 @@ export function RetestScopeView({
               · 产品构建 {group.productBuild ?? '未指定'}
             </Typography.Text>
             <Typography.Text>{group.context.label}</Typography.Text>
+            <div>
+              关联缺陷：
+              {Array.from(new Set(group.items.flatMap((row) => row.issueIds)))
+                .map(issueLabel)
+                .join('、')}
+            </div>
             <Typography.Text type="secondary">
               来源执行：
               {group.context.sourceRunIds.length
@@ -339,11 +355,11 @@ export function RetestScopeView({
                   render: (_, row) => row.scenario?.title ?? '独立单接口用例',
                 },
                 { title: '用例', render: (_, row) => row.content.title },
-                { title: '精确批准', dataIndex: 'approvalSnapshotId' },
+                { title: '批准快照', dataIndex: 'approvalSnapshotId' },
                 { title: '需求版本', dataIndex: 'requirementVersionId' },
                 {
-                  title: '保留缺陷关联',
-                  render: (_, row) => row.issueIds.join('、'),
+                  title: '关联缺陷',
+                  render: (_, row) => row.issueIds.map(issueLabel).join('、'),
                 },
               ]}
             />
@@ -362,9 +378,7 @@ export function RetestScopeView({
                       );
                   }}
                 >
-                  {copied === group.groupId
-                    ? '已复制'
-                    : '复制固定范围与本地发起指引'}
+                  {copied === group.groupId ? '已复制' : '复制本地 AI 复测指引'}
                 </Button>
               </>
             ) : (
@@ -373,7 +387,7 @@ export function RetestScopeView({
                 disabled={!tester || previewLoading}
                 onClick={() => void readPreview(group.groupId)}
               >
-                读取此固定分组的开始前预览
+                查看接口启动范围
               </Button>
             )}
           </Space>
@@ -383,7 +397,7 @@ export function RetestScopeView({
         hasRecoveryControl
         open={preview !== null}
         zIndex={uiLayers.nestedDialog}
-        title="接口直接复测 · 原固定分组开始确认"
+        title="启动接口复测"
         command={command}
         dirty={false}
         onClose={closeStart}
@@ -393,7 +407,7 @@ export function RetestScopeView({
           (!preview?.existingRunIds.length || overlapConfirmed) &&
           (!hasGaps || subsetConfirmed)
         }
-        saveLabel={receipt ? '已取得原轮次回执' : '明确开始此精确接口复测范围'}
+        saveLabel={receipt ? '已取得原轮次回执' : '确认启动接口复测'}
         width={1000}
       >
         {preview && (
@@ -417,7 +431,7 @@ export function RetestScopeView({
                 { title: '固定批准', dataIndex: 'approvalSnapshotId' },
                 {
                   title: '关联缺陷',
-                  render: (_, row) => row.issueIds.join('、'),
+                  render: (_, row) => row.issueIds.map(issueLabel).join('、'),
                 },
               ]}
             />
@@ -676,7 +690,7 @@ export function RetestPreparationDialog({
   return (
     <CommandDialog
       open={target !== null}
-      title="直接准备场景/用例级复测 · 不先建正式计划"
+      title={prepared ? '复测范围已生成' : '发起复测'}
       command={command}
       dirty={
         !prepared &&
@@ -686,19 +700,23 @@ export function RetestPreparationDialog({
       onClose={onClose}
       onSave={() => void submit()}
       allowSave={!prepared}
-      saveLabel={prepared ? '已生成固定范围' : '明确准备此批复测范围'}
+      saveLabel={prepared ? '已生成复测范围' : '生成复测范围'}
       width={1200}
     >
       {prepared ? (
         <>
-          <RetestScopeView project={project} preparation={prepared} />
+          <RetestScopeView
+            project={project}
+            preparation={prepared}
+            issues={target?.issues ?? []}
+          />
           <Button
             onClick={() => {
               setPrepared(null);
               setVersion((value) => value + 1);
             }}
           >
-            保留原准备历史，重新准备新范围
+            重新准备复测范围
           </Button>
         </>
       ) : (
@@ -706,6 +724,10 @@ export function RetestPreparationDialog({
           {metadataError && (
             <Alert type="warning" title={metadataError} showIcon />
           )}
+          <Typography.Paragraph>
+            先选择环境和复测范围。UI 由本地 AI
+            领取，接口由测试人员在平台另行启动。
+          </Typography.Paragraph>
           <Input
             aria-label="复测准备名称"
             value={name}
@@ -722,7 +744,7 @@ export function RetestPreparationDialog({
                 : [];
               return {
                 key: issue.id,
-                label: `${issue.number} ${issue.title} · 固定缺陷基准v${issue.rowVersion}`,
+                label: `${issue.number} ${issue.title}`,
                 children: row ? (
                   <Space direction="vertical" style={{ width: '100%' }}>
                     <Space wrap>
@@ -764,7 +786,7 @@ export function RetestPreparationDialog({
                       style={{ width: '100%' }}
                       value={row.environmentId}
                       disabled={command.pending}
-                      placeholder="明确选择环境（必填）"
+                      placeholder="请选择复测环境（必填）"
                       options={environments.map((environment) => ({
                         value: environment.id,
                         label: environment.content.name,

@@ -192,12 +192,16 @@
   margin: 0;
 }
 
-.result-table-pagination.ant-pagination {
-  padding-inline: 14px;
-}
-
-.result-table-pagination .ant-pagination-total-text {
-  margin-inline-end: auto;
-  color: var(--muted);
-  font-size: 12px;
+@media (max-width: 575px) {
+  .result-pagination-actions .ant-pagination {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .result-pagination-actions .ant-pagination-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: 0;
+  }
 }

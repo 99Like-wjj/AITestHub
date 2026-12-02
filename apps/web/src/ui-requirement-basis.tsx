@@ -5,12 +5,16 @@ import type { CaseScope } from './requirements';
 
 export function UiRequirementBasis({
   scope,
-  cases,
+  cases = [],
+  versions: explicitVersions = [],
 }: {
   scope: CaseScope;
-  cases: Asset[];
+  cases?: Asset[];
+  versions?: { id: string; versionNo: number }[];
 }) {
-  const versions = new Map<string, number>();
+  const versions = new Map<string, number>(
+    explicitVersions.map((v) => [v.id, v.versionNo]),
+  );
   for (const item of cases) {
     const basis = item.requirementBasis;
     if (basis?.warning && basis.requirementId === scope.requirementId)

@@ -1,5 +1,15 @@
+import {
+  useLibraryRead,
+  useLibraryPaging,
+  ApiLibraryResults,
+} from './api-library-results';
+import {
+  automationDirectorySchema,
+  automationPageSchema,
+  automationCaseLinkSchema,
+} from '../../../packages/contracts/src/api-library-query';
 import { InlineNotice } from './inline-notice';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -7,7 +17,6 @@ import {
   Input,
   Select,
   Skeleton,
-  Table,
   Tag,
   Typography,
 } from 'antd';
@@ -18,7 +27,6 @@ import {
   apiAutomationCreateCaseInputSchema,
   apiAutomationCreateScenarioInputSchema,
   apiAutomationGetInputSchema,
-  apiAutomationListSchema,
   apiAutomationReviseCaseInputSchema,
   apiAutomationReviseScenarioInputSchema,
   apiProjectAssetSchema,
@@ -29,7 +37,6 @@ import {
   type ApiProjectScenario,
 } from '../../../packages/contracts/src/api-automation';
 import { apiCatalogGetResultSchema } from '../../../packages/contracts/src/api-catalog';
-import { assetNavigationSchema } from '../../../packages/contracts/src/assets';
 import { idSchema } from '../../../packages/contracts/src/base';
 import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
@@ -55,13 +62,22 @@ import { canEditProjectAssets } from './project-access';
 import { requestNavigation } from './navigation-guard';
 import { ApiAutomationEditor } from './api-automation-editor';
 import { ApiBatchDiagnostics } from './api-batch-diagnostics';
-import { ApiDiagnosticPage } from './api-draft-debugger';
+import { KnownDiagnostic } from './api-draft-debugger';
 import type { Project } from './types';
 import './api-assets-workbench.css';
 
 const uuid = (value: string | null) => idSchema.safeParse(value).data;
-type Navigation = z.output<typeof assetNavigationSchema>['requirements'];
-type List = z.output<typeof apiAutomationListSchema>;
+type Navigation = z.output<typeof automationDirectorySchema>['requirements'];
+type List = z.output<typeof automationDirectorySchema>;
+const contextSchema = z.object({ cases: z.array(apiProjectCaseSchema) });
+const emptyDirectory: List = {
+  requirements: [],
+  scenarios: [],
+  cases: [],
+  counts: {},
+  tags: [],
+  occupiedScenarioIds: [],
+};
 type CreateKind = 'single' | 'scenario' | 'debug';
 
 function routeState(projectId: string) {
@@ -71,6 +87,7 @@ function routeState(projectId: string) {
   const debugRun = uuid(url.get('debugRunId'));
   const debugCommand = uuid(url.get('debugCommandId'));
   return {
+    foreignDiagnostic: !scoped && Boolean(debugRun || debugCommand),
     caseId: scoped ? uuid(url.get('caseId')) : undefined,
     revisionId: scoped ? uuid(url.get('revisionId')) : undefined,
     sceneId: scoped ? uuid(url.get('sceneId')) : undefined,
@@ -97,12 +114,15 @@ function routeState(projectId: string) {
   };
 }
 
-function caseNode(row: ApiProjectCase, prefix = 'case:'): ExplorerNode {
+function caseNode(
+  row: z.output<typeof automationCaseLinkSchema>,
+  prefix = 'case:',
+): ExplorerNode {
   return {
     id: prefix + row.id,
     title: row.title,
     detail: 'r' + row.revisionNo,
-    searchText: row.content.tags?.join(' ') ?? '',
+    searchText: row.tags.join(' '),
     archived: Boolean(row.removedAt),
   };
 }
@@ -111,18 +131,37 @@ function navigationNodes(
   navigation: Navigation,
   selectedRequirementId: string | undefined,
 ) {
-  const independent = list.cases.filter((row) => !row.parentId);
-  const projectScenes = list.scenarios.filter(
-    (row) => !row.requirementVersionId,
+  const childrenByScene = new Map<string | null, List['cases']>();
+  for (const item of list.cases) {
+    const group = childrenByScene.get(item.parentId);
+    if (group) group.push(item);
+    else childrenByScene.set(item.parentId, [item]);
+  }
+  const ownerByVersion = new Map(
+    navigation.flatMap((req) =>
+      req.versionIds.map((versionId) => [versionId, req.id] as const),
+    ),
   );
+  const scenesByOwner = new Map<string | null, ApiProjectScenario[]>();
+  for (const scene of list.scenarios) {
+    const owner = scene.requirementVersionId
+      ? ownerByVersion.get(scene.requirementVersionId)
+      : null;
+    if (owner === undefined) continue;
+    const group = scenesByOwner.get(owner);
+    if (group) group.push(scene);
+    else scenesByOwner.set(owner, [scene]);
+  }
+  const projectScenes = scenesByOwner.get(null) ?? [];
   const scenes = (rows: ApiProjectScenario[], prefix: string) =>
     rows.map((row): ExplorerNode => {
-      const cases = list.cases.filter((record) => record.parentId === row.id);
+      const cases = childrenByScene.get(row.id) ?? [];
       return {
         id: prefix + row.id,
         title: row.title,
         archived: Boolean(row.removedAt),
-        count: cases.length,
+        count: list.counts[row.id] ?? 0,
+        hasUnloadedChildren: Boolean(list.counts[row.id]),
         children: cases.map((entry) =>
           caseNode(
             entry,
@@ -134,12 +173,13 @@ function navigationNodes(
       };
     });
   return [
-    { id: 'all', title: '全部用例', count: list.cases.length, kind: 'all' },
+    { id: 'all', title: '全部用例', count: list.counts.all ?? 0, kind: 'all' },
     {
       id: 'single',
       title: '单接口用例',
-      count: independent.length,
-      children: independent.map((row) => caseNode(row)),
+      count: list.counts.single ?? 0,
+      hasUnloadedChildren: Boolean(list.counts.single),
+      children: (childrenByScene.get(null) ?? []).map((row) => caseNode(row)),
     },
     {
       id: 'scenes',
@@ -156,22 +196,14 @@ function navigationNodes(
           .filter(
             (requirement) =>
               requirement.id === selectedRequirementId ||
-              list.scenarios.some((scene) =>
-                requirement.versions.some(
-                  (item) => item.id === scene.requirementVersionId,
-                ),
-              ),
+              scenesByOwner.has(requirement.id),
           )
           .map((requirement): ExplorerNode => ({
             id: `requirement:${requirement.id}`,
             title: requirement.title,
             archived: requirement.archived,
             children: scenes(
-              list.scenarios.filter((scene) =>
-                requirement.versions.some(
-                  (item) => item.id === scene.requirementVersionId,
-                ),
-              ),
+              scenesByOwner.get(requirement.id) ?? [],
               `requirement-scene:${requirement.id}:`,
             ),
           })),
@@ -194,14 +226,18 @@ export function ApiAutomationPage({
     `explorer:automation:${userId}:${project.id}:search`,
   );
   const [tag, setTag] = useState<string | null>(null);
-  const [list, setList] = useState<List>({ scenarios: [], cases: [] });
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const lastList = useRef<string | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [navigation, setNavigation] = useState<Navigation>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+
   const [caseError, setCaseError] = useState<string>();
   const [endpointError, setEndpointError] = useState<string>();
-  const [active, setActive] = useState<ApiProjectCase>();
+  const [loadedCase, setActive] = useState<ApiProjectCase>();
+  const active =
+    loadedCase?.id === route.caseId &&
+    (!route.revisionId || loadedCase?.revisionId === route.revisionId)
+      ? loadedCase
+      : undefined;
   const [endpoint, setEndpoint] =
     useState<z.output<typeof apiCatalogGetResultSchema>>();
   const [reload, setReload] = useState(0);
@@ -226,43 +262,29 @@ export function ApiAutomationPage({
     window.addEventListener('hashchange', listener);
     return () => window.removeEventListener('hashchange', listener);
   }, [project.id]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(undefined);
-    void Promise.all([
-      api(
-        path,
-        {
-          method: 'POST',
-          readOnly: true,
-          body: { op: 'list', includeArchived },
-          signal: controller.signal,
-        },
-        apiAutomationListSchema,
-      ),
-      api(
-        `/projects/${project.id}/assets/navigation?kind=UI&includeArchivedRequirements=${includeArchived}`,
-        { signal: controller.signal },
-        assetNavigationSchema,
-      ),
-    ])
-      .then(
-        ([rows, requirements]) => {
-          if (!controller.signal.aborted) {
-            setList(rows);
-            setNavigation(requirements.requirements);
-          }
-        },
-        (failure: unknown) => {
-          if (!controller.signal.aborted) setError(describeError(failure));
-        },
-      )
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [path, project.id, includeArchived, reload]);
+  const branchIds = expanded.flatMap((key) => {
+    const parts = key.split(':');
+    const id = parts.at(-1);
+    return (parts[0] === 'scene' || parts[0] === 'requirement-scene') && id
+      ? id
+      : [];
+  });
+  const directory = useLibraryRead(
+    path + '/directory',
+    {
+      expanded: branchIds,
+      singleExpanded: expanded.includes('single'),
+      selectedId: route.caseId,
+      includeArchived,
+      search,
+      tag: tag ?? undefined,
+    },
+    automationDirectorySchema,
+    reload,
+  );
+  const list = directory.data ?? directory.previous ?? emptyDirectory;
+  const loading = directory.pending && !directory.previous;
+  const navigation = list.requirements;
   useEffect(() => {
     setActive(undefined);
     setCaseError(undefined);
@@ -330,35 +352,22 @@ export function ApiAutomationPage({
     const authoredRequirementId = linkedAsset?.requirementBasis?.requirementId;
     if (authoredRequirementId) return item.id === authoredRequirementId;
     if (linkedAsset)
-      return item.versions.some(
-        (version) => version.id === linkedAsset.requirementVersionId,
+      return item.versionIds.some(
+        (versionId) => versionId === linkedAsset.requirementVersionId,
       );
     return route.requirementId
       ? item.id === route.requirementId
-      : item.versions.some((version) => version.id === route.versionId);
+      : item.versionIds.some((versionId) => versionId === route.versionId);
   });
   const ownerId = owningRequirement?.id;
   const missingRequirement = Boolean(route.requirementId && !owningRequirement);
   const sceneHasCases = Boolean(
-    scene &&
-    list.cases.some((item) => item.parentId === scene.id && !item.removedAt),
+    scene && list.occupiedScenarioIds.includes(scene.id),
   );
   const pinnedBasis = route.snapshot ? route.versionId : undefined;
   const tree = useMemo(
-    () =>
-      navigationNodes(
-        tag
-          ? {
-              ...list,
-              cases: list.cases.filter((item) =>
-                item.content.tags?.includes(tag),
-              ),
-            }
-          : list,
-        navigation,
-        ownerId,
-      ),
-    [list, navigation, ownerId, tag],
+    () => navigationNodes(list, navigation, ownerId),
+    [list, navigation, ownerId],
   );
   const folder =
     route.folder ??
@@ -369,35 +378,51 @@ export function ApiAutomationPage({
       ? (ownerId ? `requirement-scene:${ownerId}:` : 'scene:') + route.sceneId
       : folder;
   const crumbs = findExplorerPath(tree, selected);
-  const chosenCases = list.cases
-    .filter(
-      (item) =>
-        !missingRequirement && (!tag || item.content.tags?.includes(tag)),
-    )
-    .filter((item) =>
-      route.sceneId
-        ? item.parentId === route.sceneId
-        : pinnedBasis
-          ? item.requirementVersionId === pinnedBasis
-          : owningRequirement
-            ? owningRequirement.versions.some(
-                (version) => version.id === item.requirementVersionId,
-              )
-            : folder === 'single'
-              ? !item.parentId
-              : folder === 'project-scenes'
-                ? item.parentId && !item.requirementVersionId
-                : folder === 'scenes'
-                  ? Boolean(item.parentId)
-                  : true,
-    )
-    .filter(
-      (item) =>
-        !search.trim() ||
-        [item.title, item.id, ...(item.content.tags ?? [])].some((field) =>
-          field.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-        ),
+  const scopeFolder =
+    folder === 'scenes' || folder === 'project-scenes' || folder === 'single'
+      ? folder
+      : 'all';
+  const queryInput = {
+    folder: scopeFolder,
+    sceneId: route.sceneId,
+    requirementId: route.requirementId ?? ownerId,
+    versionId: pinnedBasis,
+    includeArchived,
+    search,
+    tag: tag ?? undefined,
+  };
+  const browsing = !route.caseId && !route.create;
+  const paging = useLibraryPaging(queryInput, browsing);
+  const result = useLibraryRead(
+    path + '/query',
+    { ...queryInput, page: paging.page, pageSize: paging.size },
+    automationPageSchema,
+    reload,
+    browsing && !missingRequirement,
+  );
+  const editorContext = useLibraryRead(
+    path + '/case-context',
+    { includeArchived },
+    contextSchema,
+    reload,
+    Boolean(route.caseId || route.create) && !diagnosticOnly,
+  );
+  const grouped =
+    !route.sceneId &&
+    (Boolean(route.requirementId || ownerId || pinnedBasis) ||
+      folder === 'scenes' ||
+      folder === 'project-scenes');
+  function origin(row: ApiProjectCase) {
+    const parent = list.scenarios.find((s) => s.id === row.parentId);
+    if (!parent) return '项目独立用例';
+    const req = navigation.find((r) =>
+      r.versionIds.some((versionId) => versionId === row.requirementVersionId),
     );
+    return [
+      req?.title ?? (row.requirementVersionId ? '关联需求' : '项目场景'),
+      parent.title,
+    ].join(' / ');
+  }
   const saveCase = async (
     content: ApiProjectCase['content'],
     commandId: string,
@@ -406,8 +431,8 @@ export function ApiAutomationPage({
       (item) => item.id === content.scenarioId,
     );
     const requirement = navigation.find((item) =>
-      item.versions.some(
-        (version) => version.id === chosenScene?.requirementVersionId,
+      item.versionIds.some(
+        (versionId) => versionId === chosenScene?.requirementVersionId,
       ),
     );
     const body = active
@@ -441,7 +466,7 @@ export function ApiAutomationPage({
     const sceneVersionId = chosenScene?.requirementVersionId;
     const sourceBasis = active.requirementBasis;
     const sceneOwner = navigation.find((item) =>
-      item.versions.some((version) => version.id === sceneVersionId),
+      item.versionIds.some((versionId) => versionId === sceneVersionId),
     )?.id;
     const sceneBasis = chosenScene?.requirementBasis;
     const requirementId =
@@ -476,6 +501,10 @@ export function ApiAutomationPage({
     if (hash !== window.location.hash) onNavigate(hash);
   }
   function openCase(id: string, revisionId?: string, requirementId = ownerId) {
+    if (browsing) {
+      lastList.current = location.hash || '#api-regression?folder=all';
+      paging.remember(id);
+    }
     requestNavigation(() =>
       navigate({
         caseId: id,
@@ -545,6 +574,9 @@ export function ApiAutomationPage({
         navigate();
       });
   }
+  useEffect(() => {
+    if (route.caseId || route.create) window.scrollTo(0, 0);
+  }, [route.caseId, route.create]);
   const sourceLoading = Boolean(
     canOpenRequestedEditor && route.interfaceId && !endpoint && !endpointError,
   );
@@ -569,7 +601,19 @@ export function ApiAutomationPage({
                 !showEditor && (
                   <ApiBatchDiagnostics
                     projectId={project.id}
-                    cases={chosenCases.filter((item) => !item.removedAt)}
+                    available={Boolean(result.data?.total)}
+                    loadCases={(signal) =>
+                      api(
+                        path + '/case-context',
+                        {
+                          method: 'POST',
+                          readOnly: true,
+                          signal,
+                          body: { ...queryInput, includeArchived: false },
+                        },
+                        contextSchema,
+                      ).then((value) => value.cases)
+                    }
                   />
                 )}
               <Button
@@ -595,9 +639,9 @@ export function ApiAutomationPage({
                           (item) =>
                             !item.removedAt &&
                             (!owningRequirement ||
-                              owningRequirement.versions.some(
-                                (version) =>
-                                  version.id === item.requirementVersionId,
+                              owningRequirement.versionIds.some(
+                                (versionId) =>
+                                  versionId === item.requirementVersionId,
                               )),
                         ))
                       ? 'scenario'
@@ -640,6 +684,7 @@ export function ApiAutomationPage({
             <Skeleton active />
           ) : (
             <ExplorerTree
+              onExpandedIdsChange={setExpanded}
               label="接口自动化目录"
               nodes={tree}
               selected={selected}
@@ -676,7 +721,28 @@ export function ApiAutomationPage({
                 ))}
             </nav>
           )}
-          {error && <Alert type="error" title={error} showIcon />}
+          {directory.error && (
+            <Alert type="error" title={directory.error} showIcon />
+          )}
+          {editorContext.error && (
+            <Alert type="error" title={editorContext.error} showIcon />
+          )}
+          {(route.caseId || route.create) && (
+            <div>
+              <Button
+                size="small"
+                onClick={() =>
+                  requestNavigation(() =>
+                    onNavigate(
+                      lastList.current ?? '#api-regression?folder=all',
+                    ),
+                  )
+                }
+              >
+                ← 返回查询结果
+              </Button>
+            </div>
+          )}
           {caseError && <Alert type="error" title={caseError} showIcon />}
           {endpointError && (
             <Alert type="error" title={endpointError} showIcon />
@@ -696,7 +762,9 @@ export function ApiAutomationPage({
               }
             />
           )}
-          {showEditor ? (
+          {showEditor && editorContext.pending ? (
+            <Skeleton active />
+          ) : showEditor ? (
             <ApiAutomationEditor
               key={
                 active
@@ -708,7 +776,7 @@ export function ApiAutomationPage({
               projectId={project.id}
               userId={userId}
               asset={active}
-              projectCases={list.cases}
+              projectCases={editorContext.data?.cases ?? []}
               scenes={list.scenarios
                 .filter((item) => !item.removedAt)
                 .sort(
@@ -799,7 +867,9 @@ export function ApiAutomationPage({
               )}
               <ResultFilters
                 onReset={() => setTag(null)}
-                summary={`共 ${chosenCases.length} 条用例`}
+                summary={
+                  result.data ? `共 ${result.data.total} 条用例` : undefined
+                }
               >
                 <Select
                   aria-label="按用例标签筛选"
@@ -811,81 +881,98 @@ export function ApiAutomationPage({
                   onChange={(value: string | undefined) =>
                     setTag(value ?? null)
                   }
-                  options={[
-                    ...new Set(
-                      list.cases.flatMap((item) => item.content.tags ?? []),
-                    ),
-                  ].map((value) => ({ value, label: value }))}
+                  options={[...list.tags].map((value) => ({
+                    value,
+                    label: value,
+                  }))}
                 />
               </ResultFilters>
-              <Table
-                rowKey="id"
-                size="small"
-                loading={loading}
-                dataSource={chosenCases}
-                locale={{
-                  emptyText:
-                    loading || error ? (
-                      false
-                    ) : (
-                      <ResultListState
-                        state={tag || missingRequirement ? 'no-match' : 'empty'}
-                        title={
-                          missingRequirement
-                            ? '请在目录中选择需求，或开启显示已归档需求。'
-                            : tag
-                              ? '没有匹配的自动化用例'
-                              : '暂无自动化用例'
-                        }
-                        description={
-                          missingRequirement
-                            ? undefined
-                            : tag
-                              ? noMatchingResultsHint
-                              : undefined
-                        }
-                        size="compact"
-                      />
-                    ),
-                }}
-                columns={[
-                  {
-                    title: '用例',
-                    render: (_value, row) => (
-                      <>
-                        <Button type="link" onClick={() => openCase(row.id)}>
-                          {row.title}
-                        </Button>
-                        <RequirementBasisTag basis={row.requirementBasis} />
-                      </>
-                    ),
-                  },
-                  {
-                    title: '类型',
-                    render: (_value, row) => (
-                      <Tag>{row.parentId ? '场景用例' : '单接口用例'}</Tag>
-                    ),
-                  },
-                  {
-                    title: '标签',
-                    render: (_value, row) =>
-                      (row.content.tags ?? []).map((label) => (
-                        <Tag key={label}>{label}</Tag>
-                      )),
-                  },
-                  {
-                    title: '编辑修订',
-                    render: (_value, row) => 'r' + row.revisionNo,
-                  },
-                ]}
-              />
+              {missingRequirement ? (
+                <ResultListState
+                  state="no-match"
+                  title="请在目录中选择需求，或开启显示已归档需求。"
+                  size="compact"
+                />
+              ) : (
+                <ApiLibraryResults<ApiProjectCase>
+                  reply={result}
+                  paging={paging}
+                  unit="条用例"
+                  groupOf={grouped ? (row) => row.parentId : undefined}
+                  groupTitle={(id) =>
+                    list.scenarios.find((s) => s.id === id)?.title
+                  }
+                  emptyTitle={
+                    tag || search.trim()
+                      ? '没有匹配的自动化用例'
+                      : '暂无自动化用例'
+                  }
+                  emptyDescription={
+                    tag || search.trim() ? noMatchingResultsHint : undefined
+                  }
+                  columns={[
+                    {
+                      title: '用例',
+                      render: (_value, row) => (
+                        <>
+                          <Button type="link" onClick={() => openCase(row.id)}>
+                            {row.title}
+                          </Button>
+                          <RequirementBasisTag basis={row.requirementBasis} />
+                          {!grouped &&
+                            !route.sceneId &&
+                            folder !== 'single' && (
+                              <small className="api-library-origin">
+                                {origin(row)}
+                              </small>
+                            )}
+                        </>
+                      ),
+                    },
+                    {
+                      title: '类型',
+                      render: (_value, row) => (
+                        <Tag>{row.parentId ? '场景用例' : '单接口用例'}</Tag>
+                      ),
+                    },
+                    {
+                      title: '标签',
+                      render: (_value, row) =>
+                        (row.content.tags ?? []).map((label) => (
+                          <Tag key={label}>{label}</Tag>
+                        )),
+                    },
+                    {
+                      title: '编辑修订',
+                      render: (_value, row) => 'r' + row.revisionNo,
+                    },
+                  ]}
+                />
+              )}
             </section>
           )}
         </div>
       </div>
-      {!route.caseId && !route.create && (
-        <ApiDiagnosticPage project={project} />
-      )}
+      {!route.caseId &&
+        !route.create &&
+        (route.restore ? (
+          <KnownDiagnostic
+            projectId={project.id}
+            restoration={route.restore}
+            onClose={() => {
+              const query = new URLSearchParams(location.hash.split('?')[1]);
+              query.delete('debugRunId');
+              query.delete('debugCommandId');
+              onNavigate('#api-regression?' + query);
+            }}
+          />
+        ) : route.foreignDiagnostic ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="链接项目与当前项目不同，请先选择原项目。"
+          />
+        ) : null)}
       {sceneDialog && (
         <SceneDialog
           key={sceneDialog.session}
@@ -947,8 +1034,8 @@ function SceneDialog({
   const existingRequirement =
     scene?.requirementBasis?.requirementId ??
     navigation.find((requirement) =>
-      requirement.versions.some(
-        (version) => version.id === scene?.requirementVersionId,
+      requirement.versionIds.some(
+        (versionId) => versionId === scene?.requirementVersionId,
       ),
     )?.id;
   const [title, setTitle] = useState(scene?.title ?? '');

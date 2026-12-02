@@ -62,11 +62,17 @@ export async function issueRow(
   tx: SqlExecutor,
   projectId: string,
   id: string,
-  lock = false,
+  lock?: 'share' | 'update',
 ): Promise<IssueRow> {
+  const clause =
+    lock === 'update'
+      ? ' FOR UPDATE OF i'
+      : lock === 'share'
+        ? ' FOR SHARE OF i'
+        : '';
   const row = (
     await tx.query<IssueRow>(
-      `${issueSelect} WHERE i.project_id=$1 AND i.id=$2${lock ? ' FOR UPDATE OF i' : ''}`,
+      `${issueSelect} WHERE i.project_id=$1 AND i.id=$2${clause}`,
       [projectId, id],
     )
   ).rows[0];

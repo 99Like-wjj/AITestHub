@@ -227,8 +227,7 @@ export const manualVerificationInputSchema = z.strictObject({
   commandId: commandIdSchema,
   rowVersion: persistedRowVersionSchema,
   outcome: z.enum(['passed', 'failed']),
-  note: z.string().max(10_000).default(''),
-  attachmentFileIds: uniqueIds.default([]),
+  record: evidenceDocumentSchema.optional(),
   returnToInProgress: z.boolean().default(false),
   scopeDescription: z.string().trim().max(10_000).optional(),
 });
@@ -589,6 +588,7 @@ export const issueVerificationSchema = z.strictObject({
   runId: idSchema.nullable(),
   note: z.string(),
   attachmentFileIds: uniqueIds,
+  record: evidenceDocumentSchema.extend({files:z.array(evidenceDocumentFileSchema)}).optional(),
   actorId: idSchema,
   createdAt: timestampSchema,
   executionProvenance: z
@@ -607,11 +607,12 @@ export const issueMergeSchema = z.strictObject({
 });
 export const issueDetailSchema = z.strictObject({
   issue: issueSchema,
+  repairClosure: z.strictObject({eligible:z.boolean(), reason:z.string(), verificationId:idSchema.nullable()}),
   descriptionFiles: z.array(evidenceDocumentFileSchema).optional(),
   events: z.array(issueEventSchema),
   verifications: z.array(issueVerificationSchema),
   resultLinks: z.array(
-    z.strictObject({ resultId: idSchema, revisionId: idSchema }),
+    z.strictObject({ resultId: idSchema, revisionId: idSchema, executionProvenance: issueVerificationSchema.shape.executionProvenance.unwrap() }),
   ),
   problemLinks: z.array(z.strictObject({ problemId: idSchema })),
   evidence: z.array(problemEvidenceSchema),

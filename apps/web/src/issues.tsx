@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { queryPageSizeSchema } from '../../../packages/contracts/src/query-pagination';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Button,
@@ -6,11 +13,9 @@ import {
   Form,
   Input,
   Select,
-  Space,
-  Table,
+  Dropdown,
   Tabs,
   Tag,
-  Typography,
 } from 'antd';
 import { idSchema } from '../../../packages/contracts/src/base';
 import {
@@ -19,8 +24,6 @@ import {
   problemStateSchema,
 } from '../../../packages/contracts/src/domain';
 import {
-  issueListResponseSchema,
-  problemListResponseSchema,
   issueListQuerySchema,
   problemListQuerySchema,
   reportProblemInputSchema,
@@ -71,12 +74,17 @@ import {
   ProblemStateTag,
 } from './semantic-status';
 import { BeijingTime } from './beijing-time';
-import { RequirementDirectory } from './requirement-directory';
-import { ExplorerTree, type ExplorerNode } from './explorer-tree';
-import { useIssueCounts, useIssueReadScope } from './issues-counts';
-import { BulkActionBar } from './bulk-action-bar';
+import { IssueDirectory } from './issue-directory';
+import { IssueResultTable } from './issue-result-table';
 import {
-  ResultFilters,
+  formalPageResponseSchema,
+  problemPageResponseSchema,
+} from '../../../packages/contracts/src/issue-query';
+import { useIssueCounts, useIssueReadScope } from './issues-counts';
+
+import {
+  FilterSearch,
+  QueryPagination,
   ResultListState,
   noMatchingResultsHint,
 } from './result-list';
@@ -234,7 +242,7 @@ function ExtraFinding({
 
 export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   const [includeArchivedRequirements, setIncludeArchivedRequirements] =
-    useState(false);
+    useState(() => issueUrlQuery().get('archived') === '1');
   const context = useIssueContext(
     project.id,
     includeArchivedRequirements,
@@ -290,78 +298,109 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     });
     setRequirementVersion('');
   };
-  const [search, setSearch] = useState('');
-  const [composing, setComposing] = useState(false);
-  const [state, setState] = useState<Issue['state'] | null>(null);
-  const [severity, setSeverity] = useState<Issue['severity'] | null>(null);
-  const [assignee, setAssignee] = useState<string | null>(null);
-  const [submitter, setSubmitter] = useState<string | null>(null);
-  const [includeMerged, setIncludeMerged] = useState(true);
-  const [problemState, setProblemState] = useState<Problem['state'] | null>(
-    'pendingConfirmation',
+  const [search, setSearch] = useState(
+    () => issueUrlQuery().get('search')?.slice(0, 200) ?? '',
   );
+  const [composing, setComposing] = useState(false);
+  const [state, setState] = useState<Issue['state'] | null>(
+    () => issueStateSchema.safeParse(issueUrlQuery().get('state')).data ?? null,
+  );
+  const [severity, setSeverity] = useState<Issue['severity'] | null>(
+    () =>
+      issueSeveritySchema.safeParse(issueUrlQuery().get('severity')).data ??
+      null,
+  );
+  const [assignee, setAssignee] = useState<string | null>(
+    () => idSchema.safeParse(issueUrlQuery().get('assignee')).data ?? null,
+  );
+  const [submitter, setSubmitter] = useState<string | null>(
+    () => idSchema.safeParse(issueUrlQuery().get('submitter')).data ?? null,
+  );
+  const [includeMerged, setIncludeMerged] = useState(
+    () => issueUrlQuery().get('merged') !== '0',
+  );
+  const [problemState, setProblemState] = useState<Problem['state'] | null>(
+    () =>
+      problemStateSchema.safeParse(issueUrlQuery().get('decision')).data ??
+      'pendingConfirmation',
+  );
+  const [extraFilters, setExtraFilters] = useState(false);
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const n = Number(issueUrlQuery().get('pageSize'));
+    return queryPageSizeSchema.safeParse(n).data ?? 20;
+  });
+  const signature = JSON.stringify([
+    project.id,
+    me.user.id,
+    project.roles,
+    scope,
+    tab,
+    requirementId,
+    requirementVersion,
+    moduleId,
+    search,
+    state,
+    severity,
+    assignee,
+    submitter,
+    includeMerged,
+    includeArchivedRequirements,
+    problemState,
+    pageSize,
+  ]);
+  const [position, setPosition] = useState(() => ({
+    signature,
+    page: Math.max(
+      1,
+      Math.min(
+        2147483647,
+        Number.parseInt(issueUrlQuery().get('page') ?? '1', 10) || 1,
+      ),
+    ),
+  }));
+  const page = position.signature === signature ? position.page : 1;
+  const resultStart = useRef<HTMLDivElement>(null),
+    scrollPending = useRef(false),
+    returnY = useRef<number | null>(null),
+    previousFilters = useRef(signature);
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   const listScope = useIssueReadScope(
-    JSON.stringify([
-      project.id,
-      scope,
-      tab,
-      requirementId,
-      requirementVersion,
-      moduleId,
-      search,
-      state,
-      severity,
-      assignee,
-      submitter,
-      includeMerged,
-      includeArchivedRequirements,
-      problemState,
-    ]),
+    JSON.stringify([signature, page]),
     me.user.id,
   );
   const [listRecord, setListRecord] = useState<{
     key: object | null;
     issues: Issue[];
     problems: Problem[];
+    total: number;
+    moduleCounts: { moduleId: string | null; count: number }[];
     loading: boolean;
-    issueError: string | undefined;
-    problemError: string | undefined;
+    error: string | undefined;
   }>({
     key: null,
     issues: [],
     problems: [],
+    total: 0,
+    moduleCounts: [],
     loading: false,
-    issueError: undefined,
-    problemError: undefined,
+    error: undefined,
   });
   const listCurrent = listRecord.key === listScope.key && listScope.isCurrent();
   const issues = listCurrent ? listRecord.issues : [],
     problems = listCurrent ? listRecord.problems : [],
     loading = !listCurrent || listRecord.loading,
-    issueError = listCurrent ? listRecord.issueError : undefined,
-    problemError = listCurrent ? listRecord.problemError : undefined;
+    listError = listCurrent ? listRecord.error : undefined;
   const aggregate = useIssueCounts(
     project.id,
     issueCountsQuerySchema.parse({
       scope:
         scope === 'mine' ? 'mine' : tab === 'unassigned' ? 'unassigned' : 'all',
       participationOnly: scope === 'participated',
-      search,
-      ...(tab === 'retest'
-        ? { state: 'awaitingRetest' }
-        : state
-          ? { state }
-          : {}),
-      ...(severity ? { severity } : {}),
-      ...(assignee ? { assigneeId: assignee } : {}),
-      ...(submitter ? { submittedBy: submitter } : {}),
-      includeMerged,
+      includeMerged: true,
       includeArchivedRequirements,
       unassignedOnly: tab === 'unassigned',
-      ...(problemState ? { problemState } : {}),
     }),
     me.user.id,
-    !composing,
   );
   const [selectedIssues, setSelectedIssues] = useState<string[]>([]);
   const [selectedProblems, setSelectedProblems] = useState<string[]>([]);
@@ -406,90 +445,136 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
             key: listScope.key,
             issues: previous.key === listScope.key ? previous.issues : [],
             problems: previous.key === listScope.key ? previous.problems : [],
+            total: previous.key === listScope.key ? previous.total : 0,
+            moduleCounts:
+              previous.key === listScope.key ? previous.moduleCounts : [],
             loading: true,
-            issueError: undefined,
-            problemError: undefined,
+            error: undefined,
           }
         : previous,
     );
+    const pageQuery = problemTab(tab)
+      ? problemListQuerySchema.parse({
+          participationOnly: scope === 'participated',
+          search,
+          includeArchivedRequirements,
+          ...(requirementId ? { requirementId } : {}),
+          ...(requirementId && requirementVersion
+            ? { requirementVersion }
+            : {}),
+          ...(moduleId ? { moduleId } : {}),
+          ...(tab === 'triage'
+            ? {
+                decidedOnly: true,
+                ...(problemState && problemState !== 'pendingConfirmation'
+                  ? { state: problemState }
+                  : {}),
+              }
+            : { state: 'pendingConfirmation' }),
+        })
+      : issueListQuerySchema.parse({
+          scope:
+            scope === 'mine'
+              ? 'mine'
+              : tab === 'unassigned'
+                ? 'unassigned'
+                : 'all',
+          participationOnly: scope === 'participated',
+          search,
+          ...(requirementId ? { requirementId } : {}),
+          ...(requirementId && requirementVersion
+            ? { requirementVersion }
+            : {}),
+          ...(moduleId ? { moduleId } : {}),
+          ...(tab === 'retest'
+            ? { state: 'awaitingRetest' }
+            : state
+              ? { state }
+              : {}),
+          ...(severity ? { severity } : {}),
+          ...(assignee ? { assigneeId: assignee } : {}),
+          ...(submitter ? { submittedBy: submitter } : {}),
+          includeMerged,
+          includeArchivedRequirements,
+        });
+    const query = new URLSearchParams(
+      Object.entries({ ...pageQuery, page, pageSize }).map(([k, v]) => [
+        k,
+        String(v),
+      ]),
+    );
+    try {
+      const result = problemTab(tab)
+        ? await api(
+            `/projects/${project.id}/problems/pages?${query}`,
+            signal ? { signal } : {},
+            problemPageResponseSchema,
+          )
+        : scope === 'mine' && tab === 'unassigned'
+          ? { issues: [], page: 1, total: 0, moduleCounts: [] }
+          : await api(
+              `/projects/${project.id}/issues/pages?${query}`,
+              signal ? { signal } : {},
+              formalPageResponseSchema,
+            );
+      if (!live()) return;
+      if (result.page !== page) {
+        setPosition({ signature, page: result.page });
+        return;
+      }
+      const newIssues = 'issues' in result ? result.issues : [],
+        newProblems = 'problems' in result ? result.problems : [];
+      setListRecord({
+        key: listScope.key,
+        issues: newIssues,
+        problems: newProblems,
+        total: result.total,
+        moduleCounts: result.moduleCounts,
+        error: undefined,
+        loading: false,
+      });
+      setSelectedIssues((prev) =>
+        prev.filter((id) => newIssues.some((r) => r.id === id)),
+      );
+      setSelectedProblems((prev) =>
+        prev.filter((id) =>
+          newProblems.some((r) => r.id === id && r.state !== 'confirmed'),
+        ),
+      );
+    } catch (error) {
+      if (!live()) return;
+      setListRecord({
+        key: listScope.key,
+        issues: [],
+        problems: [],
+        total: 0,
+        moduleCounts: [],
+        loading: false,
+        error: describeError(error),
+      });
+    }
+  }
+  useLayoutEffect(() => {
     setSelectedIssues([]);
     setSelectedProblems([]);
-    const issueQuery = issueListQuerySchema.parse({
-      scope:
-        scope === 'mine' ? 'mine' : tab === 'unassigned' ? 'unassigned' : 'all',
-      participationOnly: scope === 'participated',
-      search,
-      ...(requirementId ? { requirementId } : {}),
-      ...(requirementId && requirementVersion ? { requirementVersion } : {}),
-      ...(moduleId ? { moduleId } : {}),
-      ...(tab === 'retest'
-        ? { state: 'awaitingRetest' }
-        : state
-          ? { state }
-          : {}),
-      ...(severity ? { severity } : {}),
-      ...(assignee ? { assigneeId: assignee } : {}),
-      ...(submitter ? { submittedBy: submitter } : {}),
-      includeMerged,
-      includeArchivedRequirements,
-    });
-    const problemQuery = problemListQuerySchema.parse({
-      participationOnly: scope === 'participated',
-      search,
-      includeArchivedRequirements,
-      ...(requirementId ? { requirementId } : {}),
-      ...(requirementId && requirementVersion ? { requirementVersion } : {}),
-      ...(moduleId ? { moduleId } : {}),
-      ...(tab === 'triage'
-        ? {
-            decidedOnly: true,
-            ...(problemState && problemState !== 'pendingConfirmation'
-              ? { state: problemState }
-              : {}),
-          }
-        : { state: 'pendingConfirmation' }),
-    });
-    const results = await Promise.allSettled([
-      api(
-        `/projects/${project.id}/issues?${new URLSearchParams(Object.entries(issueQuery).map(([key, value]) => [key, String(value)]))}`,
-        signal ? { signal } : {},
-        issueListResponseSchema,
-      ),
-      scope === 'mine' && !problemTab(tab)
-        ? Promise.resolve({ problems: [] })
-        : api(
-            `/projects/${project.id}/problems?${new URLSearchParams(Object.entries(problemQuery).map(([key, value]) => [key, String(value)]))}`,
-            signal ? { signal } : {},
-            problemListResponseSchema,
-          ),
-    ]);
-    if (!live()) return;
-    const [formal, pending] = results;
-    setListRecord((previous) =>
-      live()
-        ? {
-            key: listScope.key,
-            issues:
-              formal.status === 'fulfilled'
-                ? scope === 'mine' && tab === 'unassigned'
-                  ? []
-                  : formal.value.issues
-                : [],
-            problems:
-              pending.status === 'fulfilled' ? pending.value.problems : [],
-            issueError:
-              formal.status === 'rejected'
-                ? describeError(formal.reason)
-                : undefined,
-            problemError:
-              pending.status === 'rejected'
-                ? describeError(pending.reason)
-                : undefined,
-            loading: false,
-          }
-        : previous,
-    );
-  }
+    if (previousFilters.current !== signature) {
+      previousFilters.current = signature;
+      const top = resultStart.current?.getBoundingClientRect().top;
+      if (top !== undefined && (top < 0 || top > window.innerHeight))
+        scrollPending.current = true;
+    }
+    if (position.signature !== signature) setPosition({ signature, page: 1 });
+  }, [listScope.key]);
+  useLayoutEffect(() => {
+    if (!loading && !selection && returnY.current !== null) {
+      window.scrollTo(0, returnY.current);
+      returnY.current = null;
+    }
+    if (!loading && !selection && scrollPending.current) {
+      resultStart.current?.scrollIntoView({ block: 'start' });
+      scrollPending.current = false;
+    }
+  }, [loading, selection, listScope.key]);
   useEffect(() => {
     if (composing) return;
     const controller = new AbortController();
@@ -498,24 +583,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    project.id,
-    scope,
-    tab,
-    requirementId,
-    requirementVersion,
-    moduleId,
-    search,
-    state,
-    severity,
-    assignee,
-    submitter,
-    includeMerged,
-    includeArchivedRequirements,
-    problemState,
-    composing,
-    listScope.key,
-  ]);
+  }, [composing, listScope.key]);
   useEffect(() => {
     function follow() {
       setSelection(selectionFromUrl());
@@ -527,6 +595,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   async function refresh() {
     if (!listScope.isCurrent()) return;
     aggregate.refresh();
+    setDirectoryRevision((n) => n + 1);
     await Promise.allSettled([load(), refreshDetail.current()]);
   }
 
@@ -590,6 +659,16 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     if (requirementId && requirementVersion)
       query.set('requirementVersion', requirementVersion);
     if (moduleId) query.set('moduleId', moduleId);
+    if (search) query.set('search', search);
+    if (state) query.set('state', state);
+    if (severity) query.set('severity', severity);
+    if (assignee) query.set('assignee', assignee);
+    if (submitter) query.set('submitter', submitter);
+    if (problemState) query.set('decision', problemState);
+    if (!includeMerged) query.set('merged', '0');
+    if (includeArchivedRequirements) query.set('archived', '1');
+    if (page !== 1) query.set('page', String(page));
+    if (pageSize !== 20) query.set('pageSize', String(pageSize));
     if (selected)
       query.set(
         selected.kind === 'issue' ? 'issueId' : 'problemId',
@@ -598,8 +677,11 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     window.location.hash = 'issues?' + query.toString();
   }
   function openSelection(selected: IssueSelection) {
+    if (!selection && selected.kind === 'issue')
+      returnY.current = window.scrollY;
     setSelection(selected);
     updateUrl(selected);
+    if (selected.kind === 'issue') window.scrollTo(0, 0);
   }
   function closeSelection() {
     setSelection(null);
@@ -634,54 +716,22 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   const counts = new Map(
     aggregate.data?.requirements.map((row) => [row.requirementId, row]) ?? [],
   );
-  const directoryRecords = problemTab(tab) ? problems : issues;
-  const issueDirectory: ExplorerNode[] = [
-    {
-      id: 'all',
-      title: '全部需求',
-      kind: 'all',
-      count: `${aggregate.data?.totals.formal ?? '—'} 项缺陷`,
-    },
-    ...context.requirements.map((requirement): ExplorerNode => {
-      const records = directoryRecords.filter(
-        (record) => record.requirementId === requirement.id,
-      );
-      const modules = counts.get(requirement.id)?.modules ?? [];
-      const recordNode = (record: Issue | Problem): ExplorerNode => ({
-        id: 'record:' + record.id,
-        title: record.title,
-        kind: 'issue',
-        ...('number' in record && { detail: record.number }),
-      });
-      const children =
-        modules.length > 1
-          ? [
-              ...modules.map((module): ExplorerNode => ({
-                id: 'module:' + requirement.id + ':' + module.id,
-                title: module.title,
-                ...(problemTab(tab)
-                  ? {}
-                  : { count: module.formal + ' 项缺陷' }),
-                children: records
-                  .filter(
-                    (record) => record.responsibilityModule?.id === module.id,
-                  )
-                  .map(recordNode),
-              })),
-              ...records
-                .filter((record) => !record.responsibilityModule)
-                .map(recordNode),
-            ]
-          : records.map(recordNode);
-      return {
-        id: `requirement:${requirement.id}`,
-        title: requirement.title,
-        archived: requirement.archived,
-        count: `${counts.get(requirement.id)?.formal ?? '—'} 项缺陷`,
-        children,
-      };
-    }),
-  ];
+  const directoryBase = new URLSearchParams({
+    participationOnly: String(scope === 'participated'),
+    includeArchivedRequirements: String(includeArchivedRequirements),
+  });
+  if (problemTab(tab)) {
+    if (tab === 'triage') directoryBase.set('decidedOnly', 'true');
+    else directoryBase.set('state', 'pendingConfirmation');
+  } else {
+    directoryBase.set(
+      'scope',
+      tab === 'unassigned' ? 'unassigned' : scope === 'mine' ? 'mine' : 'all',
+    );
+    if (tab === 'retest') directoryBase.set('state', 'awaitingRetest');
+    if (tab === 'unassigned' && scope === 'mine')
+      directoryBase.set('assigneeId', me.user.id);
+  }
   const requirementCounts = requirementId
     ? counts.get(requirementId)
     : undefined;
@@ -703,43 +753,24 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     );
     return version ? 'v' + version.versionNo : row.requirementVersionId;
   };
-  const grouped = (rows: { requirementId: string }[]) => {
-    const groups = new Map<string, { first: object; count: number }>();
-    for (const row of rows) {
-      const group = groups.get(row.requirementId);
-      if (group) group.count++;
-      else groups.set(row.requirementId, { first: row, count: 1 });
-    }
-    return groups;
-  };
-  const sortByRequirement = <T extends { requirementId: string }>(rows: T[]) =>
-    !requirementId
-      ? [...rows].sort(
-          (left, right) =>
-            (
-              requirementOf(left.requirementId)?.title ?? left.requirementId
-            ).localeCompare(
-              requirementOf(right.requirementId)?.title ?? right.requirementId,
-              'zh-CN',
-            ) || left.requirementId.localeCompare(right.requirementId),
-        )
-      : rows;
-  const groupedIssues = sortByRequirement(issues);
-  const groupedProblems = sortByRequirement(problems);
-  const issueGroups = grouped(groupedIssues),
-    problemGroups = grouped(groupedProblems);
-  const groupHeading = (
-    groups: ReturnType<typeof grouped>,
-    row: { requirementId: string },
-  ) => {
-    const group = groups.get(row.requirementId);
-    return !requirementId && group?.first === row ? (
-      <div className="issue-requirement-group">
-        {requirementOf(row.requirementId)?.title ?? row.requirementId}{' '}
-        <span>{group.count} 条当前记录</span>
-      </div>
-    ) : null;
-  };
+  const groupByModule =
+    !!requirementId &&
+    !moduleId &&
+    (requirementCounts?.modules.length ?? 0) > 1;
+  const batchCount = problemTab(tab)
+    ? chosenProblems.length
+    : chosenIssues.length;
+  const unit = problemTab(tab) ? '条问题' : '条缺陷';
+  function bulk(action: string) {
+    const session = crypto.randomUUID();
+    if (action === 'problem')
+      setProblemBatch({ session, problems: chosenProblems });
+    if (action === 'retest') setRetest({ session, issues: chosenIssues });
+    if (action === 'close' || action === 'reopen')
+      setLifecycle({ session, action, issues: chosenIssues });
+    if (action === 'merge')
+      setMerge({ session, kind: 'merge', issues: chosenIssues });
+  }
   const displayCount = (value: string | undefined) =>
     aggregate.status === 'loading'
       ? '…'
@@ -748,194 +779,196 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         : (value ?? '—');
   return (
     <div className="issues-page">
-      <PageHeading
-        primaryLayout
-        title="缺陷管理"
-        actions={
-          <>
-            <Button
-              type="primary"
-              icon={<AppIcon name="plus" />}
-              disabled={!canCreate}
-              onClick={() =>
-                setEditor({
-                  session: crypto.randomUUID(),
-                  kind: 'new',
-                  ...(requirementId
-                    ? {
-                        requirementId,
-                        requirementVersionId:
-                          idSchema.safeParse(requirementVersion).data ?? null,
-                      }
-                    : {}),
-                })
+      {selection?.kind !== 'issue' && (
+        <>
+          <PageHeading
+            primaryLayout
+            title="缺陷管理"
+            actions={
+              <>
+                <Button
+                  type="primary"
+                  icon={<AppIcon name="plus" />}
+                  disabled={!canCreate}
+                  onClick={() =>
+                    setEditor({
+                      session: crypto.randomUUID(),
+                      kind: 'new',
+                      ...(requirementId
+                        ? {
+                            requirementId,
+                            requirementVersionId:
+                              idSchema.safeParse(requirementVersion).data ??
+                              null,
+                          }
+                        : {}),
+                    })
+                  }
+                >
+                  新建缺陷
+                </Button>
+              </>
+            }
+          />
+          {context.error && (
+            <Alert
+              type="warning"
+              title={`需求/有效成员目录未完整取得：${context.error}`}
+              showIcon
+            />
+          )}
+          <div className="requirement-directory-layout">
+            <IssueDirectory
+              key={JSON.stringify([
+                project.id,
+                me.user.id,
+                project.roles,
+                listScope.key.identity,
+                directoryRevision,
+                tab,
+                scope,
+                includeArchivedRequirements,
+              ])}
+              projectId={project.id}
+              userId={me.user.id}
+              family={problemTab(tab) ? 'problems' : 'issues'}
+              triage={tab === 'triage'}
+              baseQuery={directoryBase.toString()}
+              requirements={context.requirements}
+              counts={aggregate.data}
+              selected={
+                selection
+                  ? 'record:' + selection.id
+                  : requirementId
+                    ? moduleId
+                      ? 'module:' + requirementId + ':' + moduleId
+                      : 'requirement:' + requirementId
+                    : 'all'
               }
-            >
-              新建缺陷
-            </Button>
-          </>
-        }
-      />
-      {context.error && (
-        <Alert
-          type="warning"
-          title={`需求/有效成员目录未完整取得：${context.error}`}
-          showIcon
-        />
-      )}
-      <div className="issue-layout live-issue-layout requirement-directory-layout">
-        <RequirementDirectory
-          includeArchived={includeArchivedRequirements}
-          onIncludeArchivedChange={(value) => {
-            epoch.current += 1;
-            if (
-              !value &&
-              requirementId &&
-              requirementOf(requirementId)?.archived
-            ) {
-              setRequirementId(null);
-            }
-            setSelectedIssues([]);
-            setSelectedProblems([]);
-            setIncludeArchivedRequirements(value);
-          }}
-          search={requirementSearch}
-          onSearchChange={setRequirementSearch}
-          searchPlaceholder="搜索需求、模块或缺陷"
-        >
-          <ExplorerTree
-            nodes={issueDirectory}
-            label="缺陷目录"
-            search={requirementSearch}
-            selected={
-              selection
-                ? `record:${selection.id}`
-                : requirementId
-                  ? moduleId
-                    ? `module:${requirementId}:${moduleId}`
-                    : `requirement:${requirementId}`
-                  : 'all'
-            }
-            storageKey={`explorer:issues:${me.user.id}:${project.id}`}
-            onSelect={(key) => {
-              if (key === 'all') setRequirementId(null);
-              else if (key.startsWith('requirement:'))
-                setRequirementId(key.slice(12));
-              else if (key.startsWith('module:')) {
-                const [, id, selectedModuleId] = key.split(':');
-                if (id && selectedModuleId)
-                  setRequirementId(id, selectedModuleId);
-              } else {
-                const id = key.slice(7);
-                if (directoryRecords.some((record) => record.id === id))
+              selectedRequirement={requirementId}
+              archived={includeArchivedRequirements}
+              setArchived={(value) => {
+                if (
+                  !value &&
+                  requirementId &&
+                  requirementOf(requirementId)?.archived
+                )
+                  setRequirementId(null);
+                setIncludeArchivedRequirements(value);
+              }}
+              search={requirementSearch}
+              setSearch={setRequirementSearch}
+              onSelect={(key) => {
+                const [kind, id, mod] = key.split(':');
+                if (key === 'all') setRequirementId(null);
+                if (kind === 'requirement' && id) setRequirementId(id);
+                if (kind === 'module' && id && mod) setRequirementId(id, mod);
+                if (kind === 'record' && id)
                   openSelection({
                     id,
                     kind: problemTab(tab) ? 'problem' : 'issue',
                   });
-              }
-            }}
-          />
-        </RequirementDirectory>
-        <section className="issue-pane">
-          <div className="card">
-            <div className="issue-summary">
-              <div className="issue-directory-results-header">
-                <div>
-                  <h2>
-                    {requirementId
-                      ? (context.requirements.find(
-                          (requirement) => requirement.id === requirementId,
-                        )?.title ?? requirementId)
-                      : '全部需求'}
-                  </h2>
-                  <p className="caption">
-                    {scope === 'participated'
-                      ? '本人参与的需求'
-                      : scope === 'mine'
-                        ? '当前负责人为本人'
-                        : '当前项目全部需求'}{' '}
-                    {selectedModule && <> · {selectedModule.title}</>}
-                    {requirementVersion && requirementId && (
-                      <>
-                        {' '}
-                        · 历史资料{' '}
-                        {versionLabel({
-                          requirementId,
-                          requirementVersionId: requirementVersion,
-                        })}
-                      </>
-                    )}
-                  </p>
-                </div>
-                <div className="row wrap issue-directory-results-controls">
-                  <div className="segmented" aria-label="责任范围">
-                    {(
-                      [
-                        ['participated', '参与需求'],
-                        ['mine', '我负责的'],
-                        ['all', '项目全部'],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        type="button"
-                        className={`tab ${scope === value ? 'active' : ''}`}
-                        key={value}
-                        aria-pressed={scope === value}
-                        onClick={() => setScope(value)}
+              }}
+            />
+            <section className="issue-query-pane card">
+              <div className="issue-list-summary">
+                <div className="issue-directory-results-header">
+                  <div>
+                    <h2>
+                      {requirementId
+                        ? (context.requirements.find(
+                            (requirement) => requirement.id === requirementId,
+                          )?.title ?? requirementId)
+                        : '全部需求'}
+                    </h2>
+                    <p className="caption">
+                      {scope === 'participated'
+                        ? '本人参与的需求'
+                        : scope === 'mine'
+                          ? '当前负责人为本人'
+                          : '当前项目全部需求'}{' '}
+                      {selectedModule && <> · {selectedModule.title}</>}
+                      {requirementVersion && requirementId && (
+                        <>
+                          {' '}
+                          · 历史资料{' '}
+                          {versionLabel({
+                            requirementId,
+                            requirementVersionId: requirementVersion,
+                          })}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div className="row wrap issue-directory-results-controls">
+                    <div className="segmented" aria-label="责任范围">
+                      {(
+                        [
+                          ['participated', '参与需求'],
+                          ['mine', '我负责的'],
+                          ['all', '项目全部'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          type="button"
+                          className={`tab ${scope === value ? 'active' : ''}`}
+                          key={value}
+                          aria-pressed={scope === value}
+                          onClick={() => {
+                            setScope(value);
+                            if (value === 'mine' && problemTab(tab))
+                              setTab('formal');
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {requirementVersion && (
+                      <Button
+                        size="small"
+                        onClick={() => setRequirementVersion('')}
                       >
-                        {label}
-                      </button>
-                    ))}
+                        查看需求下全部记录
+                      </Button>
+                    )}
                   </div>
-                  {requirementVersion && (
-                    <Button
-                      size="small"
-                      onClick={() => setRequirementVersion('')}
-                    >
-                      查看需求下全部记录
-                    </Button>
-                  )}
                 </div>
+                <div className="stats three">
+                  {[
+                    ['正式缺陷', displayCount(selectedCounts?.formal)],
+                    ['待认领', displayCount(selectedCounts?.unassigned)],
+                    [
+                      scope === 'mine' ? '项目待测试确认' : '待测试确认',
+                      displayCount(selectedCounts?.pendingTestConfirmation),
+                    ],
+                  ].map(([label, count]) => (
+                    <div className="mini-stat" key={label}>
+                      <strong>{count}</strong>
+                      <span>{label}</span>
+                    </div>
+                  ))}
+                </div>
+                {scope === 'mine' && (
+                  <p className="caption">
+                    待确认问题按需求统计，不计入本人负责的正式缺陷。
+                  </p>
+                )}
+                {aggregate.status === 'error' && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    title={`完整统计未取得：${aggregate.error ?? '读取失败'}`}
+                    action={
+                      <Button size="small" onClick={aggregate.refresh}>
+                        重读统计
+                      </Button>
+                    }
+                  />
+                )}
               </div>
-              <div className="stats three">
-                {[
-                  ['正式缺陷', displayCount(selectedCounts?.formal)],
-                  ['待认领', displayCount(selectedCounts?.unassigned)],
-                  [
-                    scope === 'mine' ? '项目待测试确认' : '待测试确认',
-                    displayCount(selectedCounts?.pendingTestConfirmation),
-                  ],
-                ].map(([label, count]) => (
-                  <div className="mini-stat" key={label}>
-                    <strong>{count}</strong>
-                    <span>{label}</span>
-                  </div>
-                ))}
-              </div>
-              {scope === 'mine' && (
-                <p className="caption">
-                  待确认问题按需求统计，不计入本人负责的正式缺陷。
-                </p>
-              )}
-              {aggregate.status === 'error' && (
-                <Alert
-                  type="error"
-                  showIcon
-                  title={`完整统计未取得：${aggregate.error ?? '读取失败'}`}
-                  action={
-                    <Button size="small" onClick={aggregate.refresh}>
-                      重读统计
-                    </Button>
-                  }
-                />
-              )}
-            </div>
-            <Space
-              direction="vertical"
-              className="issue-records"
-              style={{ width: '100%' }}
-            >
               <Tabs
+                className="issue-query-tabs"
                 activeKey={tab}
                 tabBarExtraContent={
                   tab === 'problems' && tester ? (
@@ -976,47 +1009,13 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                 ]}
               />
 
-              <ResultFilters
-                search={{
-                  label: '搜索问题或缺陷',
-                  placeholder: '输入编号、标题或描述',
-                  value: search,
-                  onChange: setSearch,
-                  onCompositionChange: setComposing,
-                }}
-                onReset={clearResultFilters}
-                clearExtras={
-                  !problemTab(tab) && (
-                    <Checkbox
-                      className="issue-merge-filter"
-                      checked={includeMerged}
-                      onChange={(event) =>
-                        setIncludeMerged(event.target.checked)
-                      }
-                    >
-                      包含合并关系中的保留原记录
-                    </Checkbox>
-                  )
-                }
-                summary={
-                  loading
-                    ? '正在读取'
-                    : `已读入 ${problemTab(tab) ? problems.length : issues.length} 条`
-                }
-              >
-                <Select
-                  aria-label="正式状态筛选"
-                  value={state}
-                  allowClear
-                  disabled={problemTab(tab) || tab === 'retest'}
-                  placeholder="全部正式状态"
-                  options={issueStateSchema.options.map((value) => ({
-                    value,
-                    label: issueStateLabels[value],
-                  }))}
-                  onChange={(value: Issue['state'] | undefined) =>
-                    setState(value ?? null)
-                  }
+              <div className="issue-query-toolbar">
+                <FilterSearch
+                  label="搜索问题或缺陷"
+                  placeholder="输入编号、标题或描述"
+                  value={search}
+                  onChange={setSearch}
+                  onCompositionChange={setComposing}
                 />
                 <Select
                   aria-label="负责人筛选"
@@ -1031,348 +1030,330 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                     setAssignee(value ?? null)
                   }
                 />
-                <Select
-                  aria-label="严重程度筛选"
-                  value={severity}
-                  allowClear
-                  disabled={problemTab(tab)}
-                  placeholder="全部严重程度"
-                  options={issueSeveritySchema.options.map((value) => ({
-                    value,
-                    label: severityLabels[value],
-                  }))}
-                  onChange={(value: Issue['severity'] | undefined) =>
-                    setSeverity(value ?? null)
-                  }
-                />
-                <Select
-                  aria-label="提交人筛选"
-                  value={submitter}
-                  allowClear
-                  disabled={problemTab(tab)}
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder="全部提交人"
-                  options={actorOptions}
-                  onChange={(value: string | undefined) =>
-                    setSubmitter(value ?? null)
-                  }
-                />
-                {tab === 'triage' && (
+                <Button
+                  aria-expanded={extraFilters}
+                  onClick={() => setExtraFilters(!extraFilters)}
+                >
+                  更多筛选
+                </Button>
+                {batchCount > 0 && (
+                  <div className="issue-selected-actions">
+                    <span role="status">已选 {batchCount} 条</span>
+                    {problemTab(tab) ? (
+                      <Button
+                        type="primary"
+                        disabled={!tester || batchCount > 100}
+                        title={
+                          batchCount > 100
+                            ? '一次最多确认 100 条问题'
+                            : undefined
+                        }
+                        onClick={() => bulk('problem')}
+                      >
+                        批量确认
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          type="primary"
+                          disabled={!tester}
+                          onClick={() => bulk('retest')}
+                        >
+                          发起复测
+                        </Button>
+                        <Dropdown
+                          trigger={['click']}
+                          menu={{
+                            items: [
+                              {
+                                key: 'close',
+                                label: '批量关闭',
+                                disabled: !tester,
+                              },
+                              {
+                                key: 'reopen',
+                                label: '批量重开',
+                                disabled: !tester,
+                              },
+                              {
+                                key: 'merge',
+                                label: '合并重复缺陷',
+                                disabled:
+                                  !tester ||
+                                  batchCount < 2 ||
+                                  chosenIssues.some(
+                                    (r) => r.mergedIntoId !== null,
+                                  ),
+                              },
+                            ],
+                            onClick: ({ key }) => bulk(key),
+                          }}
+                        >
+                          <Button>更多操作</Button>
+                        </Dropdown>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+              {extraFilters && (
+                <div className="issue-extra-filters">
                   <Select
-                    aria-label="问题决定筛选"
-                    value={problemState}
+                    aria-label="正式状态筛选"
+                    value={state}
                     allowClear
-                    style={{ width: 260 }}
-                    options={problemStateSchema.options
-                      .filter((value) => value !== 'pendingConfirmation')
-                      .map((value) => ({
-                        value,
-                        label: problemStateLabels[value],
-                      }))}
-                    onChange={(value: Problem['state'] | undefined) =>
-                      setProblemState(value ?? null)
+                    disabled={problemTab(tab) || tab === 'retest'}
+                    placeholder="全部正式状态"
+                    options={issueStateSchema.options.map((value) => ({
+                      value,
+                      label: issueStateLabels[value],
+                    }))}
+                    onChange={(value: Issue['state'] | undefined) =>
+                      setState(value ?? null)
                     }
                   />
-                )}
-              </ResultFilters>
-              {problemTab(tab) ? (
-                <>
-                  <BulkActionBar
-                    selected={chosenProblems.length}
-                    onClear={() => setSelectedProblems([])}
-                    scope="只处理本次明确选择的问题"
-                  >
-                    <Button
-                      disabled={!tester || !chosenProblems.length}
-                      onClick={() =>
-                        setProblemBatch({
-                          session: crypto.randomUUID(),
-                          problems: chosenProblems,
-                        })
-                      }
-                    >
-                      批量确认精确预览
-                    </Button>
-                  </BulkActionBar>
-                  <Table
-                    rowKey="id"
 
-                    loading={loading && problems.length > 0}
-                    dataSource={groupedProblems}
-                    pagination={{
-                      className: 'result-table-pagination',
-                      pageSize: 15,
-                      size: 'small',
-                      showTotal: (total, range) =>
-                        `第 ${range[0]}–${range[1]} 条 · 共 ${total} 条`,
-                    }}
-                    scroll={{ x: 740 }}
-                    rowSelection={{
-                      selectedRowKeys: selectedProblems,
-                      onChange: (keys) => setSelectedProblems(keys.map(String)),
-                      getCheckboxProps: (row) => ({
-                        disabled: row.state === 'confirmed',
-                      }),
-                    }}
-                    locale={{ emptyText: emptyFeedback('问题', problemError) }}
+                  <Select
+                    aria-label="严重程度筛选"
+                    value={severity}
+                    allowClear
+                    disabled={problemTab(tab)}
+                    placeholder="全部严重程度"
+                    options={issueSeveritySchema.options.map((value) => ({
+                      value,
+                      label: severityLabels[value],
+                    }))}
+                    onChange={(value: Issue['severity'] | undefined) =>
+                      setSeverity(value ?? null)
+                    }
+                  />
+                  <Select
+                    aria-label="提交人筛选"
+                    value={submitter}
+                    allowClear
+                    disabled={problemTab(tab)}
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="全部提交人"
+                    options={actorOptions}
+                    onChange={(value: string | undefined) =>
+                      setSubmitter(value ?? null)
+                    }
+                  />
+                  {tab === 'triage' && (
+                    <Select
+                      aria-label="问题决定筛选"
+                      value={problemState}
+                      allowClear
+                      style={{ width: 260 }}
+                      options={problemStateSchema.options
+                        .filter((value) => value !== 'pendingConfirmation')
+                        .map((value) => ({
+                          value,
+                          label: problemStateLabels[value],
+                        }))}
+                      onChange={(value: Problem['state'] | undefined) =>
+                        setProblemState(value ?? null)
+                      }
+                    />
+                  )}
+                </div>
+              )}
+              <div className="issue-query-utilities">
+                <Button onClick={clearResultFilters}>清空结果筛选</Button>
+                {!problemTab(tab) && (
+                  <Checkbox
+                    checked={includeMerged}
+                    onChange={(e) => setIncludeMerged(e.target.checked)}
+                  >
+                    含已合并记录
+                  </Checkbox>
+                )}
+                <span className="caption" role="status">
+                  {loading
+                    ? '正在读取'
+                    : listError
+                      ? '读取失败'
+                      : `共 ${listRecord.total} ${unit}`}
+                </span>
+              </div>
+              <div ref={resultStart} className="issue-query-results">
+                {problemTab(tab) ? (
+                  <IssueResultTable
+                    key={'problem:' + listScope.key.signature}
+                    rows={problems}
+                    selection={selectedProblems}
+                    onChange={setSelectedProblems}
+                    grouped={groupByModule}
+                    moduleCounts={listRecord.moduleCounts}
+                    unit="问题"
+                    selectable={(r) => r.state !== 'confirmed'}
+                    empty={emptyFeedback('问题', listError)}
                     columns={[
                       {
                         title: '问题',
-                        render: (_, row) => (
-                          <div>
-                            {groupHeading(problemGroups, row)}
+                        render: (r) => (
+                          <>
                             <Button
+                              className="text-link-button"
                               type="link"
                               onClick={() =>
-                                openSelection({ kind: 'problem', id: row.id })
+                                openSelection({ kind: 'problem', id: r.id })
                               }
                             >
-                              {row.title}
+                              {r.title}
                             </Button>
-                            {row.responsibilityModule && (
-                              <div className="caption">
-                                {row.responsibilityModule.title}
-                              </div>
-                            )}
-                          </div>
+                            <div className="caption">
+                              {requirementOf(r.requirementId)?.title}{' '}
+                              {r.responsibilityModule?.title}
+                            </div>
+                          </>
                         ),
                       },
                       {
                         title: '决定',
-                        render: (_, row) => (
-                          <ProblemStateTag state={row.state} />
-                        ),
+                        render: (r) => <ProblemStateTag state={r.state} />,
                       },
                       {
                         title: '建议严重程度',
-                        render: (_, row) => (
-                          <IssueSeverityTag severity={row.suggestedSeverity} />
+                        render: (r) => (
+                          <IssueSeverityTag severity={r.suggestedSeverity} />
                         ),
                       },
                       {
-                        title: '真实来源',
-                        render: (_, row) => (
-                          <Space direction="vertical">
-                            <Tag>{issueSourceLabels[row.source]}</Tag>
-                            <Typography.Text
-                              type={
-                                row.sourceExecutionProvenance ===
-                                'protocol-synthetic'
-                                  ? 'warning'
-                                  : 'secondary'
-                              }
-                            >
+                        title: '来源',
+                        render: (r) => (
+                          <>
+                            <Tag>{issueSourceLabels[r.source]}</Tag>
+                            <div className="caption">
                               {
                                 problemExecutionProvenanceLabels[
-                                  row.sourceExecutionProvenance
+                                  r.sourceExecutionProvenance
                                 ]
                               }
-                            </Typography.Text>
-                          </Space>
+                            </div>
+                          </>
                         ),
                       },
-                      { title: '原决定说明', dataIndex: 'decisionNote' },
+                      { title: '决定说明', render: (r) => r.decisionNote },
                     ]}
                   />
-                </>
-              ) : (
-                <>
-                  <BulkActionBar
-                    selected={chosenIssues.length}
-                    onClear={() => setSelectedIssues([])}
-                    scope="只处理本次明确选择的正式缺陷"
-                  >
-                    <Button
-                      disabled={!tester || !chosenIssues.length}
-                      onClick={() =>
-                        setLifecycle({
-                          session: crypto.randomUUID(),
-                          action: 'close',
-                          issues: chosenIssues,
-                        })
-                      }
-                    >
-                      批量关闭精确预览
-                    </Button>
-                    <Button
-                      disabled={!tester || !chosenIssues.length}
-                      onClick={() =>
-                        setLifecycle({
-                          session: crypto.randomUUID(),
-                          action: 'reopen',
-                          issues: chosenIssues,
-                        })
-                      }
-                    >
-                      批量重开精确预览
-                    </Button>
-                    <Button
-                      disabled={!tester || !chosenIssues.length}
-                      onClick={() =>
-                        setRetest({
-                          session: crypto.randomUUID(),
-                          issues: chosenIssues,
-                        })
-                      }
-                    >
-                      直接准备所选复测
-                    </Button>
-                    <Button
-                      disabled={
-                        !tester ||
-                        chosenIssues.length < 2 ||
-                        chosenIssues.some((issue) => issue.mergedIntoId)
-                      }
-                      onClick={() =>
-                        setMerge({
-                          session: crypto.randomUUID(),
-                          kind: 'merge',
-                          issues: chosenIssues,
-                        })
-                      }
-                    >
-                      人工合并主从范围
-                    </Button>
-                  </BulkActionBar>
-                  <Table
-                    rowKey="id"
-
-                    loading={loading && issues.length > 0}
-                    dataSource={groupedIssues}
-                    pagination={{
-                      className: 'result-table-pagination',
-                      pageSize: 15,
-                      size: 'small',
-                      showTotal: (total, range) =>
-                        `第 ${range[0]}–${range[1]} 条 · 共 ${total} 条`,
-                    }}
-                    scroll={{ x: 760 }}
-                    rowSelection={{
-                      selectedRowKeys: selectedIssues,
-                      onChange: (keys) => setSelectedIssues(keys.map(String)),
-                    }}
-                    locale={{
-                      emptyText: emptyFeedback('正式缺陷', issueError),
-                    }}
+                ) : (
+                  <IssueResultTable
+                    key={'formal:' + listScope.key.signature}
+                    rows={issues}
+                    selection={selectedIssues}
+                    onChange={setSelectedIssues}
+                    grouped={groupByModule}
+                    moduleCounts={listRecord.moduleCounts}
+                    unit="缺陷"
+                    empty={emptyFeedback('正式缺陷', listError)}
                     columns={[
                       {
-                        title: '缺陷 / 需求',
-                        width: 230,
-                        render: (_, row) => (
-                          <div className="table-title">
-                            {groupHeading(issueGroups, row)}
+                        title: '缺陷',
+                        render: (r) => (
+                          <>
                             <Button
                               type="link"
                               className="text-link-button"
                               onClick={() =>
-                                openSelection({ kind: 'issue', id: row.id })
+                                openSelection({ kind: 'issue', id: r.id })
                               }
                             >
-                              {row.title}
+                              {r.title}
                             </Button>
-                            <div className="sub">
-                              {row.number} ·{' '}
-                              {context.requirements.find(
-                                (requirement) =>
-                                  requirement.id === row.requirementId,
-                              )?.title ?? row.requirementId}
-                              {' · '}
-                              {row.responsibilityModule?.title ?? ''}
+                            <div className="caption">
+                              {r.number}
+                              {!requirementId &&
+                                ' · ' +
+                                  (requirementOf(r.requirementId)?.title ??
+                                    r.requirementId)}
+                              {r.mergedIntoId && (
+                                <span className="badge">已合并</span>
+                              )}
                             </div>
-                            <IssueSeverityTag severity={row.severity} />
-                            {row.mergedIntoId && (
-                              <span className="badge">保留合并从项</span>
-                            )}
-                          </div>
+                          </>
                         ),
                       },
                       {
                         title: '状态',
-                        width: 110,
-                        render: (_, row) => <IssueStateTag state={row.state} />,
+                        render: (r) => <IssueStateTag state={r.state} />,
                       },
                       {
-                        title: '负责人 / 最近来源',
-                        width: 240,
-                        render: (_, row) => (
-                          <div>
-                            <span>负责人：{name(row.assigneeId)}</span>
-                            {row.assigneeId && !row.assigneeActive && (
+                        title: '严重程度',
+                        render: (r) => (
+                          <IssueSeverityTag severity={r.severity} />
+                        ),
+                      },
+                      {
+                        title: '负责人',
+                        render: (r) => (
+                          <>
+                            {name(r.assigneeId)}
+                            {r.assigneeId && !r.assigneeActive && (
                               <span className="badge amber">权限失效</span>
                             )}
-                            <details className="issue-handling-summary">
-                              <summary>来源及最近处理</summary>
-                              <div className="sub">
-                                发现来源：{issueSourceLabels[row.source]}
-                              </div>
-                              <div className="sub">
-                                {row.latestHandling ? (
-                                  <>
-                                    最近处理人：
-                                    {name(row.latestHandling.actorId)} ·{' '}
-                                    <BeijingTime
-                                      value={row.latestHandling.createdAt}
-                                    />
-                                  </>
-                                ) : (
-                                  '尚无责任变更'
-                                )}
-                              </div>
-                            </details>
-                          </div>
-                        ),
-                      },
-                      {
-                        title: '更新时间',
-                        width: 112,
-                        render: (_, row) => (
-                          <BeijingTime value={row.updatedAt} />
-                        ),
-                      },
-                      {
-                        title: '操作',
-                        width: 144,
-                        fixed: 'right',
-                        render: (_, row) => (
-                          <Space>
-                            <Button
-                              size="small"
-                              onClick={() =>
-                                openSelection({ kind: 'issue', id: row.id })
-                              }
-                            >
-                              查看
-                            </Button>
                             {project.roles.includes('developer') &&
-                              !row.assigneeId &&
-                              row.state !== 'closed' && (
+                              !r.assigneeId &&
+                              r.state !== 'closed' && (
                                 <Button
                                   size="small"
-                                  type="primary"
                                   onClick={() =>
                                     setAction({
                                       session: crypto.randomUUID(),
                                       kind: 'handling',
                                       action: 'claim',
-                                      issue: row,
+                                      issue: r,
                                     })
                                   }
                                 >
                                   认领
                                 </Button>
                               )}
-                          </Space>
+                            <details className="issue-handling-summary">
+                              <summary>来源与最近处理</summary>
+                              <div>{issueSourceLabels[r.source]}</div>
+                              {r.latestHandling ? (
+                                <>
+                                  {name(r.latestHandling.actorId)} ·{' '}
+                                  <BeijingTime
+                                    value={r.latestHandling.createdAt}
+                                  />
+                                </>
+                              ) : (
+                                '尚无责任变更'
+                              )}
+                            </details>
+                          </>
                         ),
+                      },
+                      {
+                        title: '更新时间',
+                        render: (r) => <BeijingTime value={r.updatedAt} />,
                       },
                     ]}
                   />
-                </>
+                )}
+              </div>
+              {listCurrent && !loading && (
+                <QueryPagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={listRecord.total}
+                  unit={unit}
+                  onChange={(next, size) => {
+                    scrollPending.current = true;
+                    setSelectedIssues([]);
+                    setSelectedProblems([]);
+                    if (size !== pageSize) setPageSize(size);
+                    else setPosition({ signature, page: next });
+                  }}
+                />
               )}
-            </Space>
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
       <IssueDetailPanel
         project={project}
         userId={me.user.id}
@@ -1380,6 +1361,14 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         requirements={context.requirements}
         members={context.members}
         onClose={closeSelection}
+        onFileIndependent={(issue) =>
+          setEditor({
+            session: crypto.randomUUID(),
+            kind: 'new',
+            requirementId: issue.requirementId,
+            requirementVersionId: issue.requirementVersionId,
+          })
+        }
         onSelect={openSelection}
         onEdit={setEditor}
         onAction={setAction}

@@ -39,7 +39,6 @@ import type { IssueNavigation, IssueMember } from './issue-context';
 import { issueStateLabels, severityLabels } from './issue-context';
 import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
-import { ProjectAttachments } from './project-attachments';
 import { EvidenceCanvasEditor, type CanvasValue } from './evidence-canvas';
 import {
   evidenceDocumentReferences,
@@ -66,7 +65,7 @@ interface IssueFields {
   note: string;
   scopeDescription: string;
   outcome: 'passed' | 'failed';
-  attachmentFileIds: string[];
+  verificationCanvas?: CanvasValue;
   returnToInProgress: boolean;
   resolution: 'fixed' | 'notDefect' | 'cannotReproduce';
 }
@@ -650,6 +649,7 @@ export type ActionTarget =
       session: string;
       issue: Issue;
       kind: 'severity' | 'verification' | 'close' | 'reopen';
+      requirementLabel?: string;
     }
   | { session: string; problem: Problem; kind: 'dismiss' };
 const actionLabels: Record<HandlingAction, string> = {
@@ -709,7 +709,6 @@ export function IssueActionEditor({
       note: '',
       assigneeId: target.kind === 'handling' ? target.issue.assigneeId : null,
       severity: 'issue' in target ? target.issue.severity : 'normal',
-      attachmentFileIds: [],
       returnToInProgress: false,
       resolution: 'fixed',
     });
@@ -805,8 +804,9 @@ export function IssueActionEditor({
             body: manualVerificationInputSchema.parse({
               ...base,
               outcome: values.outcome,
-              note: values.note ?? '',
-              attachmentFileIds: values.attachmentFileIds ?? [],
+              ...(values.verificationCanvas?.body.trim() && {
+                record: { body: values.verificationCanvas.body },
+              }),
               scopeDescription: values.scopeDescription ?? '',
               returnToInProgress:
                 values.outcome === 'failed' && values.returnToInProgress,
@@ -950,7 +950,10 @@ export function IssueActionEditor({
             {target?.kind === 'verification' && (
               <>
                 <p className="caption">
-                  需求版本：{target.issue.requirementVersionId ?? '未指定'}
+                  {target.requirementLabel ??
+                    (target.issue.requirementVersionId
+                      ? '沿用缺陷关联需求版本'
+                      : '未指定需求版本')}
                 </p>
                 <Form.Item
                   name="scopeDescription"
@@ -977,17 +980,26 @@ export function IssueActionEditor({
                     ]}
                   />
                 </Form.Item>
-                <Form.Item name="attachmentFileIds" label="可选人工复测附件">
-                  <ProjectAttachments
+                <Form.Item name="verificationCanvas" label="复测过程与证据">
+                  <EvidenceCanvasEditor
+                    id="issue-verification-evidence"
+                    label="复测过程与证据"
                     projectId={project.id}
                     disabled={command.pending}
                     onBusy={setUploading}
+                    placeholder="写下本轮操作和观察，可在对应位置粘贴截图或拖入文件。"
+                    pasteOnly
+                    large
                   />
                 </Form.Item>
                 {outcome === 'failed' && target.issue.state !== 'closed' && (
                   <Form.Item name="returnToInProgress" valuePropName="checked">
                     <Checkbox disabled={command.pending}>
-                      本次未通过，同时明确退回处理中/待认领
+                      {target.issue.assigneeId
+                        ? '退回处理中，由 ' +
+                          memberName(target.issue.assigneeId) +
+                          ' 继续处理'
+                        : '退回待处理，等待认领'}
                     </Checkbox>
                   </Form.Item>
                 )}
@@ -1005,27 +1017,29 @@ export function IssueActionEditor({
                 />
               </Form.Item>
             )}
-            <Form.Item
-              name="note"
-              label={needsBasis ? '关闭依据' : '说明（可留空）'}
-              rules={
-                needsBasis
-                  ? [
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请填写实际判断依据',
-                      },
-                    ]
-                  : []
-              }
-            >
-              <Input.TextArea
-                rows={4}
-                maxLength={10000}
-                disabled={command.pending}
-              />
-            </Form.Item>
+            {target?.kind !== 'verification' && (
+              <Form.Item
+                name="note"
+                label={needsBasis ? '关闭依据' : '说明（可留空）'}
+                rules={
+                  needsBasis
+                    ? [
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: '请填写实际判断依据',
+                        },
+                      ]
+                    : []
+                }
+              >
+                <Input.TextArea
+                  rows={4}
+                  maxLength={10000}
+                  disabled={command.pending}
+                />
+              </Form.Item>
+            )}
           </>
         )}
       </Form>

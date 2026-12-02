@@ -30,7 +30,7 @@ import {
 type Resolution = z.infer<typeof issueResolutionSchema>;
 type LifecycleAction = 'close' | 'reopen';
 
-async function lifecycleBasis(
+export async function lifecycleBasis(
   tx: SqlExecutor,
   row: IssueRow,
   action: LifecycleAction,
@@ -69,7 +69,11 @@ async function lifecycleBasis(
   return {
     eligible: latest?.outcome === 'passed',
     reason:
-      latest?.outcome === 'passed' ? '' : '本次提修后须有通过的最新复测结论',
+      latest?.outcome === 'passed'
+        ? ''
+        : latest
+          ? '本次提修的最新有效复测尚未通过'
+          : '本次提修后尚无有效复测记录',
     verificationId: latest?.id ?? null,
   };
 }
@@ -97,7 +101,7 @@ export class IssueLifecycleService {
         await lockIssueProject(tx, projectId);
       },
       async (tx) => {
-        const row = await issueRow(tx, projectId, id, true);
+        const row = await issueRow(tx, projectId, id, 'update');
         if (row.row_version !== input.rowVersion) stale();
         const basis =
           input.resolution === 'fixed' || input.action === 'reopen'
@@ -239,7 +243,7 @@ export class IssueLifecycleService {
             });
             continue;
           }
-          const row = await issueRow(tx, projectId, id, true);
+          const row = await issueRow(tx, projectId, id, 'update');
           if (row.row_version !== expected.rowVersion) {
             results.push({
               objectId: id,
@@ -349,7 +353,7 @@ export class IssueLifecycleService {
       async (tx) => {
         const records = new Map<string, IssueRow>();
         for (const id of [...input.sourceIds, input.masterId].sort())
-          records.set(id, await issueRow(tx, projectId, id, true));
+          records.set(id, await issueRow(tx, projectId, id, 'update'));
         const master = records.get(input.masterId);
         if (!master) throw new Error('Missing master');
         if (master.row_version !== input.masterRowVersion) stale();
@@ -467,7 +471,12 @@ export class IssueLifecycleService {
         if (relation.row_version !== input.rowVersion) stale();
         if (relation.undone_at)
           throw new DomainError('BUSINESS_CONFLICT', '此关系已撤销。', 409);
-        const source = await issueRow(tx, projectId, relation.source_id, true);
+        const source = await issueRow(
+          tx,
+          projectId,
+          relation.source_id,
+          'update',
+        );
         if (source.merged_into_id !== relation.master_id)
           throw new DomainError(
             'BUSINESS_CONFLICT',

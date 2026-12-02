@@ -40,7 +40,6 @@ import {
   diagnosticReferences,
 } from '../../../packages/contracts/src/api-diagnostic-inputs';
 import { configuredEnvironment } from './api-variable-fields';
-import type { Project } from './types';
 import { uiLayers } from './ui-layers';
 import { AppIcon } from './app-icon';
 import { ApiAttemptEvidence, type ResponseRule } from './api-attempt-evidence';
@@ -66,7 +65,7 @@ export interface DiagnosticDraft {
   stepId?: string;
 }
 export type DiagnosticRestoration = { kind: 'command' | 'run'; id: string };
-export const diagnosticLookupOptions = [
+const diagnosticLookupOptions = [
   { value: 'run', label: '原诊断轮次 ID' },
   { value: 'command', label: '原提交 ID' },
 ];
@@ -1207,94 +1206,75 @@ export function ApiDraftDebugger({
   );
 }
 
-export function readDiagnosticRestoration(): DiagnosticRestoration | null {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
-  const run = idSchema.safeParse(query.get('debugRunId'));
-  if (run.success) return { kind: 'run', id: run.data };
-  const command = idSchema.safeParse(query.get('debugCommandId'));
-  return command.success ? { kind: 'command', id: command.data } : null;
-}
-export function ApiDiagnosticPage({ project }: { project: Project }) {
+export function CatalogDiagnosticLookup({
+  onLookup,
+}: {
+  onLookup: (kind: 'command' | 'run', id: string) => void;
+}) {
   const [form] = Form.useForm<{ kind: 'command' | 'run'; id: string }>();
-  const [restoration, setRestoration] = useState<DiagnosticRestoration | null>(
-    readDiagnosticRestoration,
-  );
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    function update() {
-      setRestoration(readDiagnosticRestoration());
-      setError(undefined);
-    }
-    window.addEventListener('hashchange', update);
-    return () => window.removeEventListener('hashchange', update);
-  }, []);
-  const queryProject = new URLSearchParams(
-    window.location.hash.split('?')[1],
-  ).get('projectId');
-  const contextMatches = !queryProject || queryProject === project.id;
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <RecoveryBlock
-        title="查询原接口诊断"
-        description="按原诊断轮次或提交标识查看当前项目的调试记录。"
+    <RecoveryBlock
+      title="查询原接口诊断"
+      description="按原诊断轮次或提交标识查看当前项目的调试记录。"
+    >
+      {error && <Alert type="error" title={error} showIcon />}
+      <RecoveryQueryForm
+        form={form}
+        initialValues={{ kind: 'command' }}
+        onFinish={(values) => {
+          const parsed = idSchema.safeParse(values.id);
+          if (!parsed.success) {
+            setError('请输入有效的原提交或原轮次 UUID。');
+            return;
+          }
+          setError(undefined);
+          onLookup(values.kind, parsed.data);
+        }}
       >
-        {!contextMatches && (
-          <Alert
-            type="warning"
-            showIcon
-            title="链接项目与当前项目不同，请先选择原项目。"
-          />
-        )}
-        {error && <Alert type="error" title={error} showIcon />}
-        <RecoveryQueryForm
-          form={form}
-          initialValues={{ kind: 'command' }}
-          onFinish={(values) => {
-            const parsed = idSchema.safeParse(values.id);
-            if (!parsed.success) {
-              setError('请输入有效的原提交或原轮次 UUID。');
-              return;
-            }
-            setError(undefined);
-            window.location.hash = `api-regression?projectId=${project.id}&${values.kind === 'run' ? 'debugRunId' : 'debugCommandId'}=${parsed.data}`;
-          }}
-        >
-          <Form.Item name="kind" label="记录类型">
-            <Select options={diagnosticLookupOptions} />
-          </Form.Item>
-          <Form.Item name="id" label="原标识" rules={[{ required: true }]}>
-            <Input autoComplete="off" placeholder="输入原记录标识" />
-          </Form.Item>
-          <Form.Item className="recovery-query-submit">
-            <Button htmlType="submit" disabled={!project} type="primary">
-              查询原记录
-            </Button>
-          </Form.Item>
-        </RecoveryQueryForm>
-      </RecoveryBlock>
-      {contextMatches && restoration && (
-        <Modal
-          open
-          width={900}
-          title="查看原接口调试证据"
-          zIndex={uiLayers.dialog}
-          rootClassName="api-history-dialog"
-          onCancel={() => setRestoration(null)}
-          footer={<Button onClick={() => setRestoration(null)}>关闭</Button>}
-          destroyOnHidden
-        >
-          <ApiDraftDebugger
-            key={`${project.id}:${restoration.kind}:${restoration.id}`}
-            projectId={project.id}
-            draft={null}
-            restoration={restoration}
-            onClose={() => {
-              setRestoration(null);
-              window.location.hash = 'api-regression';
-            }}
-          />
-        </Modal>
-      )}
-    </Space>
+        <Form.Item name="kind" label="记录类型">
+          <Select options={diagnosticLookupOptions} />
+        </Form.Item>
+        <Form.Item name="id" label="原标识" rules={[{ required: true }]}>
+          <Input autoComplete="off" placeholder="输入原记录标识" />
+        </Form.Item>
+        <Form.Item className="recovery-query-submit">
+          <Button htmlType="submit" type="primary">
+            查询原记录
+          </Button>
+        </Form.Item>
+      </RecoveryQueryForm>
+    </RecoveryBlock>
+  );
+}
+
+export function KnownDiagnostic({
+  projectId,
+  restoration,
+  onClose,
+}: {
+  projectId: string;
+  restoration: DiagnosticRestoration;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open
+      width={900}
+      title="查看原接口调试证据"
+      zIndex={uiLayers.dialog}
+      rootClassName="api-history-dialog"
+      onCancel={onClose}
+      footer={<Button onClick={onClose}>关闭</Button>}
+      destroyOnHidden
+    >
+      <ApiDraftDebugger
+        key={projectId + ':' + restoration.kind + ':' + restoration.id}
+        projectId={projectId}
+        draft={null}
+        restoration={restoration}
+        onClose={onClose}
+      />
+    </Modal>
   );
 }
