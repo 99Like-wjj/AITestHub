@@ -62,7 +62,7 @@ export function AgentMemoryPanel() {
   return (
     <Space orientation="vertical" className="fullwidth">
       <Typography.Paragraph>
-        保存本人常用偏好和约定。开启后，启用条目会提供给后续对话所选模型；项目资料请使用项目知识或附件。不会自动从私聊提取记忆，删除条目不会改写历史消息。
+        开启后，后续对话会把已启用的个人记忆提供给所选模型。
       </Typography.Paragraph>
       {error ? <Alert type="error" showIcon title={error} /> : null}
       {data &&
@@ -73,8 +73,7 @@ export function AgentMemoryPanel() {
         <Alert
           type="warning"
           showIcon
-          title="恢复后有记忆需要复核"
-          description="旧修订正文仍保留，复核保存前不会提供给模型；备份中缺失的正文无法根据摘要重建，请重新补充或忘记该条。"
+          title={`待处理记忆 ${data.unavailableEntries.length + data.entries.filter((entry) => entry.availability === 'restoredNeedsReview').length} 条`}
         />
       ) : null}
       <Space>
@@ -163,7 +162,7 @@ export function AgentMemoryPanel() {
             title: '状态',
             render: (_, entry) =>
               entry.availability === 'restoredNeedsReview'
-                ? '恢复后待复核'
+                ? '待复核，保存后可用于对话'
                 : entry.enabled
                   ? '启用'
                   : '停用',

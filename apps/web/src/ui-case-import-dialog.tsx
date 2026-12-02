@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import type { ClipboardEvent } from 'react';
 import {
@@ -307,7 +306,7 @@ export function UiCaseImportDialog({
               >
                 {preview
                   ? mappingsDirty
-                    ? '更新预览'
+                    ? '场景映射已变更，更新预览'
                     : `导入 ${selection.length} 条用例`
                   : '解析并预览'}
               </Button>
@@ -320,15 +319,16 @@ export function UiCaseImportDialog({
         <Typography.Paragraph type="secondary">
           {scope.title}
         </Typography.Paragraph>
-        {(error || command.error) && (
+        {!recoverId && (error || command.error) && (
           <Alert type="error" showIcon title={error ?? command.error} />
         )}
-        {notice && <Alert type="info" showIcon title={notice} />}
+        {!recoverId && notice && <Alert type="info" showIcon title={notice} />}
         {recoverId && (
           <RecoveryBlock
             variant="pending"
             title="核对原导入回执"
             reference={recoverId}
+            description={notice ?? error ?? command.error}
             actions={
               <Button loading={recovering} onClick={() => void recover()}>
                 查询原回执
@@ -338,38 +338,65 @@ export function UiCaseImportDialog({
         )}
         {receipt ? (
           <>
-            <InlineNotice
-              title={`已保存 ${receipt.items.filter((item) => item.status === 'accepted').length} 条，未保存 ${receipt.items.filter((item) => item.status === 'rejected').length} 条`}
-            />
-            <ul className="ui-case-import-receipts">
-              {receipt.items.map((item) => {
-                const packet = preview?.packages.find(
-                  (entry) => entry.packageIndex === item.packageIndex,
-                );
-                const scene = packet?.scenes.find(
-                  (entry) => entry.sceneLocalId === item.sceneLocalId,
-                );
-                const label = scene?.cases.find(
-                  (entry) => entry.caseLocalId === item.caseLocalId,
-                )?.title;
-                return (
-                  <li key={keyFor(item.packageIndex, item.caseLocalId)}>
-                    <b>{label ?? item.caseLocalId}</b>
-                    <span>
-                      {packet?.label ?? `第 ${item.packageIndex + 1} 份草稿`} ·{' '}
-                      {scene?.title ?? item.sceneLocalId}
-                    </span>
-                    {item.status === 'accepted' ? (
-                      <span>
-                        已保存 · {item.assetId} · 修订 {item.revisionId}
-                      </span>
-                    ) : (
-                      <span>未保存 · {item.reason}</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <p>
+              已保存{' '}
+              {
+                receipt.items.filter((item) => item.status === 'accepted')
+                  .length
+              }{' '}
+              条，未保存{' '}
+              {
+                receipt.items.filter((item) => item.status === 'rejected')
+                  .length
+              }{' '}
+              条
+            </p>
+            {(['rejected', 'accepted'] as const).map((state) => {
+              const items = receipt.items.filter(
+                (item) => item.status === state,
+              );
+              if (!items.length) return null;
+              const list = (
+                <ul className="ui-case-import-receipts">
+                  {items.map((item) => {
+                    const packet = preview?.packages.find(
+                      (entry) => entry.packageIndex === item.packageIndex,
+                    );
+                    const scene = packet?.scenes.find(
+                      (entry) => entry.sceneLocalId === item.sceneLocalId,
+                    );
+                    const label = scene?.cases.find(
+                      (entry) => entry.caseLocalId === item.caseLocalId,
+                    )?.title;
+                    return (
+                      <li key={keyFor(item.packageIndex, item.caseLocalId)}>
+                        <b>{label ?? item.caseLocalId}</b>
+                        <span>
+                          {packet?.label ??
+                            `第 ${item.packageIndex + 1} 份草稿`}{' '}
+                          · {scene?.title ?? item.sceneLocalId}
+                        </span>
+                        {item.status === 'accepted' ? (
+                          <span>
+                            已保存 · {item.assetId} · 修订 {item.revisionId}
+                          </span>
+                        ) : (
+                          <span>未保存 · {item.reason}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+              return state === 'accepted' ? (
+                <details key={state}>
+                  <summary>查看已保存的 {items.length} 条用例</summary>
+                  {list}
+                </details>
+              ) : (
+                <section key={state}>{list}</section>
+              );
+            })}
           </>
         ) : preview ? (
           <>
@@ -384,9 +411,6 @@ export function UiCaseImportDialog({
               </Tag>
               <Tag color="green">已选 {selection.length} 条</Tag>
             </div>
-            {mappingsDirty && (
-              <Alert type="info" title="场景映射已修改，请更新预览。" />
-            )}
             <Collapse
               defaultActiveKey={preview.packages.map(
                 (packet) => packet.packageIndex,

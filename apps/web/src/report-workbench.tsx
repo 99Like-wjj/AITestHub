@@ -382,10 +382,6 @@ export function ReportWorkbench({
       ),
     [facts.items, userId, project.id, draftChanged],
   );
-  const [receivedIssue, setReceivedIssue] = useState<{
-    id: string;
-    number: string;
-  }>();
   const byResult = useMemo(() => {
     const map = new Map<string, Candidate[]>();
     for (const problem of handling?.problems ?? [])
@@ -557,7 +553,7 @@ export function ReportWorkbench({
     );
   }
   function detail(item: Item | undefined) {
-    if (!item) return <Empty description="没有符合筛选条件的执行项" />;
+    if (!item) return null;
     const result = item.result;
     if (!result)
       return (
@@ -642,13 +638,7 @@ export function ReportWorkbench({
     );
   }
   function review(item: Item | undefined) {
-    if (!item?.result)
-      return (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="有结果后可查看复核状态"
-        />
-      );
+    if (!item?.result) return null;
     const result = item.result;
     const candidates = byResult.get(result.id) ?? [];
     const scope = reportScope(report.id, viewedRevisionId, item)!;
@@ -732,26 +722,10 @@ export function ReportWorkbench({
           }
           readOnlyReason={reason}
           onOpenFile={onPreview}
-          onIssueSaved={(issue) => {
-            setReceivedIssue(issue);
+          onIssueSaved={() => {
             void onChanged();
           }}
         />
-        {receivedIssue &&
-          issues.some((issue) => issue.id === receivedIssue.id) && (
-            <Alert
-              showIcon
-              type="success"
-              title={
-                <>
-                  已确认{' '}
-                  <a href={issueLink(receivedIssue.id)}>
-                    {receivedIssue.number}
-                  </a>
-                </>
-              }
-            />
-          )}
         {candidates.length > 0 && (
           <details className="report-review-history">
             <summary>候选问题与原处理记录 · {candidates.length}</summary>
@@ -767,7 +741,6 @@ export function ReportWorkbench({
                 readOnly={!writableDetail}
                 snapshot={archived}
                 onChanged={onChanged}
-                onConfirmed={(issue) => setReceivedIssue(issue)}
                 onPreview={onPreview}
               />
             ))}

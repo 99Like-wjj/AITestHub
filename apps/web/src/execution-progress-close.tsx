@@ -102,6 +102,7 @@ export function ProgressCloseDialog({
     alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    if (!recovery) void loadPreview();
     return () => {
       alive.current = false;
     };
@@ -143,7 +144,7 @@ export function ProgressCloseDialog({
     setReceipt(value.items);
     setUncertain(false);
     setCompleted(true);
-    setStatus('已取得此精确范围的逐项回执。');
+    setStatus(undefined);
     onChanged();
   }
   async function commit() {
@@ -255,7 +256,8 @@ export function ProgressCloseDialog({
                 disabled={!preview.items.some((item) => item.eligible)}
                 onClick={() => void commit()}
               >
-                确认关闭此 {targets.length} 项平台进度
+                确认关闭 {preview.items.filter((item) => item.eligible).length}{' '}
+                项平台进度
               </Button>
             ) : (
               <Button
@@ -263,17 +265,14 @@ export function ProgressCloseDialog({
                 loading={pending}
                 onClick={() => void loadPreview()}
               >
-                预览所选范围
+                {pending ? '正在读取可关闭范围' : '重新读取范围'}
               </Button>
             ))
           )}
         </Space>
       }
     >
-      <p>
-        仅关闭所选 UI 轮次的平台进度展示。不会停止本地
-        AI、改变执行状态、结果或报告；后续进度上报仍按协议接收。
-      </p>
+      <p>仅关闭平台进度展示，本地 AI 仍可继续执行。</p>
       {error && (
         <Alert className="section-alert" type="error" showIcon title={error} />
       )}
@@ -351,11 +350,12 @@ export function ProgressCloseDialog({
           </tbody>
         </table>
       </div>
-      {completed && (
-        <p className="caption mt">
-          冲突与跳过项未自动更新版本或补入其他轮次，需要另行明确选择。
-        </p>
-      )}
+      {completed &&
+        receipt?.some(
+          (row) => row.status === 'conflict' || row.status === 'skipped',
+        ) && (
+          <p className="caption mt">请重新核对上表中有冲突或已跳过的轮次。</p>
+        )}
     </Modal>
   );
 }

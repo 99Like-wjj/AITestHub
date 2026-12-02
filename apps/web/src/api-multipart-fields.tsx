@@ -38,8 +38,7 @@ export function ApiMultipartFields({
   return (
     <div className="stack">
       <p className="caption">
-        文本支持变量引用。文件使用当前项目已登记、校验的稳定资源
-        ID。运行前平台仍会核对原件和限额。
+        文本支持变量引用。文件选用当前项目已验证的资源。
       </p>
       {parts.map((part, index) => {
         const fileOptions = selection.options(

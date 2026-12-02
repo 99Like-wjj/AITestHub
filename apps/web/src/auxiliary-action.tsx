@@ -43,6 +43,13 @@ const scopeLabels = {
   authorizedRelevantTestData: '本人已获授权的相关内部测试资料',
 };
 type Result = z.infer<typeof auxiliaryResultSchema>;
+const taskFailureLabels: Record<string, string> = {
+  INVALID_MODEL_OUTPUT: '模型返回的建议无法使用。',
+  WORKER_INTERRUPTED: '分析服务已中断，任务结果待核对。',
+  RECOVERY_DISPATCH_FENCE: '原分析任务的发送状态待核对。',
+  FORBIDDEN: '当前账号无法读取本次分析所需的资料。',
+  PRIVATE_SOURCE_DELETED: '本次分析引用的资料已被删除。',
+};
 export function AuxiliaryAction({
   label,
   source,
@@ -164,7 +171,7 @@ export function AuxiliaryAction({
     } catch (err) {
       if (current()) {
         setUnknown(true);
-        setError(`原任务尚未核对，不能换命令重发：${describeError(err)}`);
+        setError(describeError(err));
       }
     }
   }
@@ -281,11 +288,12 @@ export function AuxiliaryAction({
           </Space>
         }
       >
-        {error && <Alert type="error" showIcon title={error} />}{' '}
+        {error && !unknown && <Alert type="error" showIcon title={error} />}{' '}
         {unknown && (
           <Alert
             type="warning"
-            title="原受理结果未知，只查询原任务，不重新发送。"
+            title="原任务受理结果待核对"
+            description={error}
           />
         )}
         {preview && !task && (
@@ -351,7 +359,19 @@ export function AuxiliaryAction({
               来源：{task.task.executionOrigin}；任务 {task.task.id}
             </Typography.Text>
             {task.task.errorCode && (
-              <Alert type="warning" title={task.task.errorCode} />
+              <Alert
+                type="warning"
+                title={
+                  taskFailureLabels[task.task.errorCode] ??
+                  '辅助分析未能完成，可在详情查看原因。'
+                }
+                description={
+                  <details>
+                    <summary>错误详情</summary>
+                    {task.task.errorCode}
+                  </details>
+                }
+              />
             )}{' '}
             {task.task.result && (
               <>
@@ -376,7 +396,6 @@ export function AuxiliaryAction({
             <Typography.Text type="secondary">
               请求次数：{task.task.call?.requestCount ?? '未知'}；Token：
               {task.task.call?.totalTokens ?? '未知'}
-              。供应商与合成验证分别记录。
             </Typography.Text>
           </Space>
         )}

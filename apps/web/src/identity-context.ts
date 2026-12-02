@@ -22,11 +22,10 @@ export function identityChangeNotice(reason: IdentityChangeReason) {
   if (reason === 'login' || reason === 'logout') return undefined;
   if (reason === 'password-changed' || reason === 'password-reset')
     return '密码已更新，请重新登录。';
-  if (reason === 'session-expired')
-    return '登录会话已到期，请重新登录。旧页面范围已清除；原操作回执仍按原身份查询。';
+  if (reason === 'session-expired') return '登录会话已到期，请重新登录。';
   if (reason === 'account-security-changed')
-    return '当前身份或权限范围已更新，旧页面范围已清除。请按当前身份继续；原操作回执仍按原身份查询。';
-  return '登录状态已更新或失效，请重新核对当前身份。旧页面范围已清除；原操作回执仍按原身份查询。';
+    return '账号或权限已更新，请核对当前身份。';
+  return '登录状态已变化，请核对当前身份。';
 }
 export function setIdentityOwner(userId: string | null) {
   managed = true;

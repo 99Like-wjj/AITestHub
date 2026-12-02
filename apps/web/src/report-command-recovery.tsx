@@ -49,6 +49,7 @@ export function useReportCommandRecovery(
     commandId: string;
   }>();
   const [checking, setChecking] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
   const [message, setMessage] = useState<string>();
   function stored() {
     if (!key) return null;
@@ -84,6 +85,7 @@ export function useReportCommandRecovery(
       );
   }
   async function send<T>(id: string, action: () => Promise<T>) {
+    setSending(id);
     remember(id);
     try {
       const result = await action();
@@ -93,6 +95,8 @@ export function useReportCommandRecovery(
       if (!isUncertainMutationError(error) && !(error instanceof z.ZodError))
         clear(id);
       throw error;
+    } finally {
+      setSending((current) => (current === id ? null : current));
     }
   }
   async function check<T>(
@@ -121,7 +125,7 @@ export function useReportCommandRecovery(
       if (command.status === 'completed') {
         await accept(schema.parse(command.response));
         clear(commandId);
-        if (active()) setMessage('已核对原操作回执。');
+        if (active()) setMessage(undefined);
       } else if (command.status === 'failed') {
         clear(commandId);
         allowNew();
@@ -136,7 +140,7 @@ export function useReportCommandRecovery(
       if (active()) setChecking(false);
     }
   }
-  return { commandId, checking, message, send, check };
+  return { commandId, sending, checking, message, send, check };
 }
 
 export function ReportReceiptControl({
@@ -146,6 +150,7 @@ export function ReportReceiptControl({
   recovery: ReturnType<typeof useReportCommandRecovery>;
   onCheck: () => void;
 }) {
+  if (recovery.sending && recovery.sending === recovery.commandId) return null;
   if (recovery.commandId) {
     return (
       <RecoveryBlock

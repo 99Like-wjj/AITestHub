@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -151,7 +150,7 @@ export function AssetEditor({
     useRef<z.infer<typeof assetReceiptOperationSchema>>('assets.revise');
   const recoveryKey = `aitesthub:asset-editor-receipt:v1:${userId}:${projectId}`;
   const [error, setError] = useState<string>();
-  const [dirty, setDirty] = useState(false);
+  const initialDraft = useRef({ fields: '', basis: '' });
   const [discardOpen, setDiscardOpen] = useState(false);
   const commandId = useRef<string>(crypto.randomUUID());
   useEffect(() => {
@@ -187,7 +186,6 @@ export function AssetEditor({
     }
     form.resetFields();
     setError(undefined);
-    setDirty(false);
     setDiscardOpen(false);
     const content = target.asset?.content;
     form.setFieldsValue({
@@ -217,18 +215,22 @@ export function AssetEditor({
           ? (content.steps ?? [{ action: '' }])
           : [{ action: '' }],
     });
-    setBasis(
+    const initialBasis: Basis[] =
       content?.basisRefs ??
-        (target.checkpoint
-          ? [
-              {
-                kind: 'explicitStatement',
-                description: target.checkpoint.source,
-                readability: 'notChecked',
-              },
-            ]
-          : []),
-    );
+      (target.checkpoint
+        ? [
+            {
+              kind: 'explicitStatement',
+              description: target.checkpoint.source,
+              readability: 'notChecked',
+            },
+          ]
+        : []);
+    setBasis(initialBasis);
+    initialDraft.current = {
+      fields: JSON.stringify(form.getFieldsValue(true)),
+      basis: JSON.stringify(initialBasis),
+    };
     setAdoptCurrentBasis(false);
     return () => {
       generation.current += 1;
@@ -236,11 +238,16 @@ export function AssetEditor({
   }, [target, form, recoveryKey]);
   function requestClose() {
     if (pending) return;
-    if (dirty || uncertain) setDiscardOpen(true);
+    if (
+      adoptCurrentBasis ||
+      JSON.stringify(form.getFieldsValue(true)) !==
+        initialDraft.current.fields ||
+      JSON.stringify(basis) !== initialDraft.current.basis
+    )
+      setDiscardOpen(true);
     else onClose();
   }
   function updateBasis(index: number, patch: Partial<Basis>) {
-    setDirty(true);
     setBasis((current) =>
       current.map((entry, offset) =>
         offset === index ? { ...entry, ...patch } : entry,
@@ -336,7 +343,6 @@ export function AssetEditor({
         assetReceiptSchema,
       );
       if (currentGeneration !== generation.current) return;
-      setDirty(false);
       await onSaved(response.asset);
       onClose();
     } catch (err) {
@@ -416,21 +422,20 @@ export function AssetEditor({
           return;
         }
         setUncertain(false);
-        setDirty(false);
         await onSaved(receipt.response.asset);
         onClose();
       } else if (receipt.status === 'failed') {
         setKnownFailed(true);
-        setReceiptStatus('原操作已明确失败，当前输入保留。');
+        setReceiptStatus('原操作已失败，可继续编辑。');
       } else
         setReceiptStatus(
           receipt.status === 'pending'
-            ? '原操作仍在处理，稍后只读查询。'
-            : '原操作仍未知，保持禁重发。',
+            ? '原操作仍在处理。'
+            : '暂未取得原回执。',
         );
     } catch (failure) {
       if (currentGeneration !== generation.current) return;
-      setReceiptStatus(`${describeError(failure)}；未查到不能解释为未受理。`);
+      setReceiptStatus(describeError(failure));
     } finally {
       if (currentGeneration === generation.current) setRecovering(false);
     }
@@ -442,7 +447,7 @@ export function AssetEditor({
         zIndex={uiLayers.dialog}
         title={
           target
-            ? `${target.asset ? '编辑' : '新增'}${targetTypeLabels[target.targetType]}`
+            ? `${target.asset ? '编辑' : '新增'}${targetTypeLabels[target.targetType]}${target.asset ? ' · r' + target.asset.revisionNo : ''}`
             : '资产编辑'
         }
         width={850}
@@ -469,20 +474,8 @@ export function AssetEditor({
         }
         destroyOnHidden
       >
-        <Typography.Paragraph type="secondary">
-          {target?.targetType === 'scenario'
-            ? '场景建立后可以继续新增、导入或生成用例。'
-            : '用例保存后进入待评审，步骤按实际业务操作填写。'}
-        </Typography.Paragraph>
         {target && <p className="caption">{target.requirementTitle}</p>}
-        {target?.asset && (
-          <InlineNotice
-            title={`正在编辑 r${target.asset.revisionNo}`}
-            description="并发修改会保留本次输入并显示冲突，不覆盖他人的新修订。"
-            className="section-alert"
-          />
-        )}
-        {error && (
+        {error && !uncertain && (
           <Alert
             type="error"
             title={error}
@@ -493,7 +486,6 @@ export function AssetEditor({
         <Form
           form={form}
           layout="vertical"
-          onValuesChange={() => setDirty(true)}
           onFinish={(values: Fields) => void save(values)}
         >
           {target?.targetType === 'scenario' &&
@@ -738,7 +730,6 @@ export function AssetEditor({
                   icon={<DeleteOutlined />}
                   disabled={pending || uncertain}
                   onClick={() => {
-                    setDirty(true);
                     setBasis((current) =>
                       current.filter((_, at) => at !== index),
                     );
@@ -772,7 +763,6 @@ export function AssetEditor({
             icon={<PlusOutlined />}
             disabled={pending || uncertain || basis.length >= 100}
             onClick={() => {
-              setDirty(true);
               setBasis((current) => [
                 ...current,
                 {
@@ -792,7 +782,6 @@ export function AssetEditor({
               checked={adoptCurrentBasis}
               disabled={pending || uncertain}
               onChange={(event) => {
-                setDirty(true);
                 setAdoptCurrentBasis(event.target.checked);
               }}
             >
@@ -814,8 +803,8 @@ export function AssetEditor({
             title={`原资产写入回执未知：${commandId.current}`}
             description={
               <Space direction="vertical">
-                <span>
-                  新保存已禁用；只在本浏览器保存本人、项目及命令标识，不保存内容或凭据。关闭后重新打开资产编辑仍可核对原操作。
+                <span role="status">
+                  {receiptStatus ?? error ?? '请查询该笔写入结果。'}
                 </span>
                 <Button loading={recovering} onClick={() => void recover()}>
                   查询原资产写入回执
@@ -832,9 +821,7 @@ export function AssetEditor({
                       setUncertain(false);
                       setKnownFailed(false);
                       setError(undefined);
-                      setReceiptStatus(
-                        '已知失败已核对；输入保留，继续保存需明确操作。',
-                      );
+                      setReceiptStatus(undefined);
                     }}
                   >
                     已知失败，继续编辑
@@ -844,7 +831,7 @@ export function AssetEditor({
             }
           />
         )}
-        {receiptStatus && (
+        {!uncertain && receiptStatus && (
           <p className="caption mt" role="status">
             {receiptStatus}
           </p>
@@ -880,9 +867,7 @@ export function AssetEditor({
           </Space>
         }
       >
-        <Typography.Paragraph>
-          保存会创建新修订；放弃仅丢弃本次未保存输入。回执未知时，原操作标识继续保留，不会自动重发。
-        </Typography.Paragraph>
+        {uncertain && <p>关闭后仍可查询原写入结果。</p>}
       </Modal>
     </>
   );

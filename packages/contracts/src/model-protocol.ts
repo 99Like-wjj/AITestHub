@@ -20,6 +20,7 @@ export const modelBaseUrlSchema = z
   .url()
   .max(2048)
   .refine((value) => {
+    if (!URL.canParse(value)) return false;
     const url = new URL(value);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     return (

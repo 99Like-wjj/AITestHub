@@ -475,6 +475,7 @@ export function FileCenter({
       cursor: string | undefined;
     }>(),
     [selected, setSelected] = useState<PreviewEntry | null>(null);
+  const [uploadUncertain, setUploadUncertain] = useState(false);
   const [pendingUpload, setPendingUpload] = useState<{
     conversationId: string;
     commandId: string;
@@ -616,6 +617,7 @@ export function FileCenter({
       });
       if (generation !== serial.current) return;
       const commandId = crypto.randomUUID();
+      setUploadUncertain(false);
       setPendingUpload({ conversationId: cid, commandId });
       try {
         await api(
@@ -633,7 +635,8 @@ export function FileCenter({
         );
         setPendingUpload(undefined);
       } catch (err) {
-        if (!isUncertainMutationError(err)) setPendingUpload(undefined);
+        if (isUncertainMutationError(err)) setUploadUncertain(true);
+        else setPendingUpload(undefined);
         throw err;
       }
       await load();
@@ -745,7 +748,6 @@ export function FileCenter({
                 ) : null}
                 <Typography.Paragraph type="secondary" className="caption">
                   {nodes.length} 个已加载对话{treeCursor ? '，还有更多' : ''}
-                  ；只列本人当前有权访问的记录。
                 </Typography.Paragraph>
               </>
             ) : null}
@@ -862,12 +864,15 @@ export function FileCenter({
                 style={{ width: 170 }}
               />
             </ResultFilters>
-            {error ? <Alert type="error" showIcon title={error} /> : null}
-            {pendingUpload ? (
+            {error && !(pendingUpload && uploadUncertain) ? (
+              <Alert type="error" showIcon title={error} />
+            ) : null}
+            {pendingUpload && uploadUncertain ? (
               <RecoveryBlock
                 variant="pending"
                 title="核对原上传关联"
                 reference={pendingUpload.commandId}
+                description={error}
                 actions={
                   <Button
                     onClick={() => {
@@ -964,13 +969,7 @@ export function FileCenter({
                 />
               ) : null}
               {entries.length > 0 || nextCursor ? (
-                <ResultPagination
-                  summary={
-                    nextCursor
-                      ? `已加载 ${entries.length} 项`
-                      : '已加载当前范围全部文件'
-                  }
-                >
+                <ResultPagination summary={nextCursor ? '' : '已加载全部文件'}>
                   {nextCursor && (
                     <Button
                       loading={pending}

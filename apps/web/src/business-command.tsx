@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SetStateAction } from 'react';
-import { Alert, Button, Modal, Space, Typography } from 'antd';
+import { Alert, Button, Modal, Space } from 'antd';
 import { z } from 'zod';
 import { ApiError, isUncertainMutationError, describeError } from './api';
 import { uiLayers } from './ui-layers';
@@ -133,6 +133,7 @@ export function CommandDialog({
   allowSave = true,
   busy = false,
   zIndex = uiLayers.dialog,
+  hasRecoveryControl = false,
   inline = false,
 }: {
   open: boolean;
@@ -147,6 +148,7 @@ export function CommandDialog({
   allowSave?: boolean;
   busy?: boolean;
   zIndex?: number;
+  hasRecoveryControl?: boolean;
   inline?: boolean;
 }) {
   const [discard, setDiscard] = useState(false);
@@ -183,7 +185,7 @@ export function CommandDialog({
           title={command.error}
         />
       )}
-      {command.uncertain && (
+      {command.uncertain && !hasRecoveryControl && (
         <RecoveryBlock
           variant="pending"
           title="本次操作回执待确认"
@@ -239,21 +241,17 @@ export function CommandDialog({
             </Button>
             <Button
               type="primary"
-              disabled={command.uncertain || !allowSave}
+              disabled={command.uncertain || !allowSave || busy}
               onClick={() => {
                 setDiscard(false);
                 onSave();
               }}
             >
-              保存
+              {saveLabel}
             </Button>
           </Space>
         }
-      >
-        <Typography.Paragraph>
-          保存按当前固定基准提交；放弃只丢弃尚未保存的输入。
-        </Typography.Paragraph>
-      </Modal>
+      />
     </>
   );
 }

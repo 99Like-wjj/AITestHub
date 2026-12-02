@@ -90,13 +90,17 @@ export function FileWorkbookPreview({
           disabled={pending}
           style={{ minWidth: 200 }}
         />
-        <Typography.Text type="secondary">
-          单元格来自实际文件；不重新计算公式
-        </Typography.Text>
+        {data.rows.some((row) =>
+          row.cells.some((cell) => cell.formula !== null),
+        ) && (
+          <Typography.Text type="secondary">
+            公式显示文件保存的缓存值。
+          </Typography.Text>
+        )}
       </Space>
-      {data.notices.map((notice, index) => (
-        <Alert key={index} type="info" title={notice} />
-      ))}
+      {data.notices.length > 0 && (
+        <Alert type="info" title={[...new Set(data.notices)].join(' ')} />
+      )}
       {data.columnsTruncated ? (
         <Alert type="warning" title="仅展示前200列，请下载原件查看剩余列。" />
       ) : null}
@@ -111,7 +115,7 @@ export function FileWorkbookPreview({
                 <span>
                   {selected.cacheState === 'missing'
                     ? '文件没有公式缓存值，未计算结果。'
-                    : '显示文件原缓存，可能尚未重算。'}
+                    : ''}
                 </span>
               </>
             ) : null}
@@ -477,6 +481,9 @@ export function FilePreview({
         {selected ? (
           <details className="file-provenance">
             <summary>文件信息与关联</summary>
+            {kind === 'office' && (
+              <p>在线预览由原文件转换，排版可能有所不同。</p>
+            )}
             <p>
               {selected.path} · SHA-256 {selected.sha256}
             </p>
@@ -586,15 +593,22 @@ export function FilePreview({
             />
           ) : preview ? (
             <>
-              {converted?.notices.map((notice, index) => (
-                <Alert key={index} type="info" title={notice} />
-              ))}
+              {converted && converted.notices.length > 0 && (
+                <details>
+                  <summary>文件转换说明</summary>
+                  <ul>
+                    {[...new Set(converted.notices)].map((notice) => (
+                      <li key={notice}>{notice}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <FilePreviewContent key={loaded} preview={preview} />
             </>
           ) : (
             <InlineNotice
               title="此格式尚无在线预览"
-              description="原文件保持不变，可下载后使用兼容程序查看。"
+              description="可下载原件，用兼容程序打开。"
             />
           )}
         </div>

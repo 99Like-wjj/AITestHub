@@ -457,7 +457,6 @@ export function RequirementsPage({
         lifecycle: input.lifecycle,
       });
       await refreshSelected();
-      void message.success('参与名单已保存');
     }
   }
   async function recoverCollaboration() {
@@ -593,7 +592,6 @@ export function RequirementsPage({
         <PageHeading
           primaryLayout
           title="需求管理"
-          description="维护需求资料与协作范围，并进入需求对应的用例和缺陷。"
           actions={
             <Button
               className="btn primary"
@@ -770,7 +768,13 @@ export function RequirementsPage({
                             {item.businessNumber ?? `ID ${item.id.slice(0, 8)}`}
                           </div>
                         </td>
-                        <td>
+                        <td
+                          title={
+                            item.lifecycle !== 'archived' && item.inactive
+                              ? '例行回归、浏览和参与名单更新不计入业务活跃时间。'
+                              : undefined
+                          }
+                        >
                           <StatusTag
                             tone={
                               item.lifecycle === 'archived'
@@ -899,9 +903,6 @@ export function RequirementsPage({
                 />
               </ResultPagination>
             )}
-            <p className="caption mt">
-              长期未活跃仅是静默标记。例行接口回归、查看和参与名单变更不刷新业务活跃时间。
-            </p>
           </div>
         </div>
       </section>
@@ -1030,9 +1031,9 @@ export function RequirementsPage({
                   </Button>
                 </div>
                 <h3>需求参与人</h3>
-                <p className="caption">
-                  所有项目成员可维护参与名单，不改变项目角色或缺陷分配。
-                </p>
+                {collaborationDirty && (
+                  <p className="caption">参与名单不影响项目角色和缺陷分配。</p>
+                )}
                 <div className="row wrap mt requirement-members">
                   {members.map((person) => (
                     <label

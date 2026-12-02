@@ -63,7 +63,7 @@ function ModalFrame({
   zIndex = uiLayers.dialog,
 }: {
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
   busy?: boolean;
@@ -256,11 +256,7 @@ function ScheduleHistory({
       {timeline?.occurrences.length ? (
         <Occurrences items={timeline.occurrences} />
       ) : (
-        !loading && (
-          <p className="caption mt">
-            暂无已记录触发时点；不代表定时已实际执行。
-          </p>
-        )
+        !loading && <p className="caption">暂无触发记录。</p>
       )}
       {timeline?.nextBefore && (
         <button
@@ -312,8 +308,18 @@ function ScheduleEditor({
     ),
     [name, setName] = useState(`${plan.name} · 我的定时`),
     [enabled, setEnabled] = useState(true),
-    [dirty, setDirty] = useState(false),
     [discard, setDiscard] = useState(false);
+  const snapshot = JSON.stringify([
+    rule,
+    revisionId,
+    environmentId,
+    name,
+    enabled,
+  ]);
+  const [initial] = useState(snapshot);
+  const dirty = snapshot !== initial;
+  const mustPreview =
+    mode === 'revise' ? schedule?.status === 'active' : enabled;
   const [preview, setPreview] = useState<Preview>(),
     [previewing, setPreviewing] = useState(false),
     [error, setError] = useState('');
@@ -344,7 +350,6 @@ function ScheduleEditor({
   function change(next: Partial<ScheduleRule>) {
     setRule({ ...rule, ...next });
     setPreview(undefined);
-    setDirty(true);
     setError('');
   }
   function close() {
@@ -360,7 +365,7 @@ function ScheduleEditor({
       setPreview(
         await api(
           `/projects/${projectId}/schedules/preview`,
-          { method: 'POST', body },
+          { method: 'POST', readOnly: true, body },
           schedulePreviewSchema,
         ),
       );
@@ -376,12 +381,11 @@ function ScheduleEditor({
     }
   }
   async function saved() {
-    setDirty(false);
     await onSaved();
     onClose();
   }
   async function save() {
-    if (!preview || previewing || locked) return;
+    if ((mustPreview && !preview) || previewing || locked) return;
     const value = await command.run(
       operation,
       plan.id,
@@ -456,9 +460,9 @@ function ScheduleEditor({
               className="btn primary"
               disabled={
                 locked ||
-                !preview ||
+                (mustPreview && !preview) ||
                 previewing ||
-                (preview.noFuturePoint && enabled)
+                (mustPreview && !!preview?.noFuturePoint)
               }
               onClick={() => void save()}
             >
@@ -474,14 +478,12 @@ function ScheduleEditor({
         <p className="caption">
           {plan.name} · {plan.id}
         </p>
-        <p className="caption">定时使用固定计划修订与环境，从未来时点运行。</p>
         {mode === 'copy' && (
           <div className="notice amber mt">
-            将新建归你创建的独立接口计划与定时，原计划及其创建人保留。请明确设置一个未来的起始日期和时间。
+            将复制原计划的用例范围到本人名下，请设置未来的起始时间。
             <p className="caption">
-              来源定时 r{schedule?.revisionNo} · 固定计划修订{' '}
+              来源定时 r{schedule?.revisionNo} · 计划修订{' '}
               {schedule?.planRevisionId}
-              ；复制其原逻辑用例范围，不改用当前普通计划的新范围。
             </p>
           </div>
         )}
@@ -511,7 +513,6 @@ function ScheduleEditor({
                   maxLength={200}
                   onChange={(event) => {
                     setName(event.target.value);
-                    setDirty(true);
                   }}
                 />
               </label>
@@ -527,7 +528,6 @@ function ScheduleEditor({
                     if (selected) {
                       setRevisionId(selected.id);
                       setEnvironmentId(selected.environmentId);
-                      setDirty(true);
                     }
                   }}
                 >
@@ -546,7 +546,6 @@ function ScheduleEditor({
                   value={environmentId}
                   onChange={(event) => {
                     setEnvironmentId(event.target.value);
-                    setDirty(true);
                   }}
                 >
                   <option value="">请选择</option>
@@ -638,7 +637,6 @@ function ScheduleEditor({
                 checked={enabled}
                 onChange={(event) => {
                   setEnabled(event.target.checked);
-                  setDirty(true);
                 }}
               />
               <span>
@@ -654,14 +652,11 @@ function ScheduleEditor({
             >
               {previewing ? '计算中…' : '预览未来触发时点'}
             </button>
-            <span className="caption">
-              按所填时区计算，保存后仍由服务选择未来时点。
-            </span>
           </div>
         </fieldset>
         {preview && (
           <>
-            <h3 className="mt">未来预览</h3>
+            <h3 className="mt">未来触发时点（{rule.timeZone}）</h3>
             {preview.noFuturePoint ? (
               <div className="notice amber mt">
                 没有未来时点；不会补跑过去的单次任务。
@@ -677,7 +672,7 @@ function ScheduleEditor({
         )}
         {mode === 'revise' && (
           <p className="caption mt">
-            保存配置保留当前暂停/启用状态；失效创建人的旧定时不能用编辑或恢复绕过，请复制为本人新计划。
+            当前定时{schedule?.status === 'active' ? '已启用' : '未启用'}。
           </p>
         )}
       </ModalFrame>
@@ -696,9 +691,7 @@ function ScheduleEditor({
               </button>
             </>
           }
-        >
-          <p>放弃只清除本地输入，不改变已保存的定时和历史记录。</p>
-        </ModalFrame>
+        />
       )}
     </>
   );
@@ -863,9 +856,6 @@ export function PlanScheduleSection({
       {timeline && timeline.occurrences.length > 0 && (
         <Occurrences items={timeline.occurrences.slice(0, 3)} />
       )}
-      <p className="caption mt">
-        完成只通知创建人；漏触发不自动补跑，重叠定时跳过并记录。
-      </p>
       {mode && (
         <ScheduleEditor
           projectId={projectId}

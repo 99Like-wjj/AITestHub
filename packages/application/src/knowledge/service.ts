@@ -395,6 +395,12 @@ export class KnowledgeService {
       await requireProject(tx, actor, projectId, 'knowledge.write');
       const row = await entryRow(tx, projectId, id);
       const source = await revisionDto(tx, projectId, id, sourceRevisionId);
+      if (source.id === row.current_revision_id && !source.deleted)
+        throw new DomainError(
+          'PRECONDITIONS_MISSING',
+          '所选修订已是当前版本。',
+          422,
+        );
       return {
         current: indexDto(row),
         source,
@@ -431,6 +437,12 @@ export class KnowledgeService {
           id,
           input.sourceRevisionId,
         );
+        if (source.id === current.current_revision_id && !source.deleted)
+          throw new DomainError(
+            'PRECONDITIONS_MISSING',
+            '所选修订已是当前版本。',
+            422,
+          );
         if (source.deleted)
           throw new DomainError(
             'PRECONDITIONS_MISSING',

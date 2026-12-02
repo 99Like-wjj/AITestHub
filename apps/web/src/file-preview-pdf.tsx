@@ -64,13 +64,18 @@ function PdfCanvas({
   }, [document, page, scale]);
   return (
     <div className={thumbnail ? 'file-pdf-thumbnail' : 'file-pdf-page'}>
-      {error ? <Alert type="warning" title={error} /> : null}
+      {error && !thumbnail ? <Alert type="warning" title={error} /> : null}
       <canvas
+        hidden={Boolean(error && thumbnail)}
         ref={canvas}
         aria-label={`PDF 第${page}页${thumbnail ? '缩略图' : ''}`}
         onClick={onClick}
       />
-      {thumbnail ? <span>第 {page} 页</span> : null}
+      {thumbnail ? (
+        <span>
+          第 {page} 页{error ? ' · 无缩略图' : ''}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -83,7 +88,8 @@ export default function FilePdfPreview({ blob }: { blob: Blob }) {
     [searching, setSearching] = useState(false),
     [matches, setMatches] = useState<number[]>([]),
     [match, setMatch] = useState(0),
-    [notice, setNotice] = useState<string>();
+    [notice, setNotice] = useState<string>(),
+    [searched, setSearched] = useState(false);
   const searchGeneration = useRef(0),
     textCache = useRef(new Map<number, string>());
   const viewportElement = useRef<HTMLDivElement>(null);
@@ -104,6 +110,7 @@ export default function FilePdfPreview({ blob }: { blob: Blob }) {
   useEffect(() => {
     setDocument(undefined);
     setError(undefined);
+    setSearched(false);
     setNotice(undefined);
     setMatches([]);
     setQuery('');
@@ -151,6 +158,7 @@ export default function FilePdfPreview({ blob }: { blob: Blob }) {
     if (!document || !needle) return;
     const generation = ++searchGeneration.current;
     setSearching(true);
+    setSearched(false);
     setNotice(undefined);
     const found: number[] = [];
     let textPages = 0;
@@ -170,16 +178,24 @@ export default function FilePdfPreview({ blob }: { blob: Blob }) {
       }
       if (generation !== searchGeneration.current) return;
       setMatches(found);
+      setSearched(true);
       setMatch(0);
       if (found[0]) setPage(found[0]);
       setNotice(
         !textPages
           ? '该读取范围没有文字层，可能是扫描页；文字搜索不可用，不表示图中没有相关内容。'
-          : `${found.length} 页匹配${document.numPages > 500 ? '；仅搜索前500页' : ''}`,
+          : document.numPages > 500
+            ? '仅搜索前 500 页。'
+            : undefined,
       );
     } catch {
-      if (generation === searchGeneration.current)
+      if (generation === searchGeneration.current) {
+        setMatches(found);
+        setMatch(0);
+        setSearched(true);
+        if (found[0]) setPage(found[0]);
         setNotice('部分页面文本读取失败，搜索结果不完整。');
+      }
     } finally {
       if (generation === searchGeneration.current) setSearching(false);
     }
@@ -255,6 +271,11 @@ export default function FilePdfPreview({ blob }: { blob: Blob }) {
         <Button disabled={!matches.length} onClick={() => next(1)}>
           下一处
         </Button>
+        {searched && (
+          <span className="caption" role="status">
+            {matches.length} 页匹配
+          </span>
+        )}
       </Space>
       {notice ? <Alert type="info" title={notice} /> : null}
       <div className="file-pdf-body">

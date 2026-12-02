@@ -201,15 +201,16 @@ export function UiAssetRemoval({
       )}
       <p>已保存的历史修订、批准、报告和缺陷可按原来源读取。</p>
       {loading && <Skeleton active />}
-      {(previewError || command.error) && (
+      {!recoveryId && (previewError || command.error) && (
         <Alert type="error" showIcon title={previewError ?? command.error} />
       )}
-      {notice && <Alert type="info" showIcon title={notice} />}
+      {!recoveryId && notice && <Alert type="info" showIcon title={notice} />}
       {recoveryId && (
         <RecoveryBlock
           variant="pending"
           title="核对原移除回执"
           reference={recoveryId}
+          description={notice ?? command.error}
           actions={
             <Button loading={recovering} onClick={() => void recover()}>
               查询原回执

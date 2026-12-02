@@ -51,6 +51,7 @@ export function ActionIntentCardView({
       className="conversation-action-card"
       aria-label={(showingResult ? '变更结果：' : '操作确认：') + intent.title}
       data-action-intent={intent.id}
+      tabIndex={-1}
     >
       <header>
         <div className="conversation-action-title">
@@ -131,24 +132,15 @@ export function ActionIntentCardView({
           ))}
         </div>
       )}
-      {uncertain && (
-        <Alert
-          type="warning"
-          showIcon
-          title="原结果尚待核对"
-          description="请查询同一份提案的原结果。"
-        />
+      {(uncertain || displayStatus === 'unknown') && (
+        <Alert type="warning" showIcon title="原结果尚待核对" />
       )}
       {displayStatus === 'expired' && (
         <Typography.Paragraph type="secondary">
           确认已过期，请重新说明需要执行的变更。
         </Typography.Paragraph>
       )}
-      {displayStatus === 'unknown' && (
-        <Typography.Paragraph type="secondary">
-          结果暂未确认，请查询原结果。
-        </Typography.Paragraph>
-      )}
+
       {(allowed || needsRead) && (
         <footer>
           <Space size={8}>
@@ -174,12 +166,10 @@ export function ActionIntentCardView({
             )}
           </Space>
           {allowed && (
-            <Typography.Text
-              className="conversation-action-chat-hint"
-              type="secondary"
-            >
-              也可回复「确认 {intent.id.slice(0, 8)}」
-            </Typography.Text>
+            <details className="conversation-action-chat-hint">
+              <summary>通过消息确认</summary>回复「确认 {intent.id.slice(0, 8)}
+              」
+            </details>
           )}
         </footer>
       )}

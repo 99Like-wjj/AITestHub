@@ -204,7 +204,6 @@ export function ApiAttemptEvidence({
       return;
     }
     setRuleKind(undefined);
-    void message.success('已写入当前步骤的规则草稿。');
   }
 
   return (
@@ -432,9 +431,7 @@ export function ApiAttemptEvidence({
         okText="添加到工作草稿"
       >
         <div className="stack">
-          <p className="caption">
-            根据已脱敏响应创建可编辑规则。原回执及断言结果保留。
-          </p>
+          <p className="caption">字段来源：本次脱敏响应</p>
           <Select
             aria-label="响应字段"
             value={path}

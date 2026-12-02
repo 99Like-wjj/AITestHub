@@ -32,6 +32,7 @@ import {
   type PlatformGuidanceSkillId,
 } from '../../../packages/contracts/src/skill-guidance';
 import { api, describeError } from './api';
+import { pinKnowledgeReference } from './knowledge-helpers';
 import { currentIdentityOwner, identityContextEpoch } from './identity-context';
 import {
   inlineCandidateKeyAction,
@@ -233,7 +234,7 @@ export const WorkspaceInlineCandidates = forwardRef<
               .map((item) => ({
                 id: `conversation:${item.id}`,
                 label: item.alias ?? item.title,
-                description: `正文未读 · 相关片段 · ${new Date(item.updatedAt).toLocaleDateString('zh-CN')}`,
+                description: `相关片段 · ${new Date(item.updatedAt).toLocaleDateString('zh-CN')}`,
                 sourceLabel: '本人历史',
                 icon: <HistoryOutlined />,
                 reference: {
@@ -259,7 +260,7 @@ export const WorkspaceInlineCandidates = forwardRef<
                 item.status !== 'verified'
                   ? '文件字节尚未验证，不可引用'
                   : item.textExtractionSupported
-                    ? '字节已验证，尚未读取正文'
+                    ? '文件已校验'
                     : '已保留原件，当前格式未支持文本解析',
               icon: <FileOutlined />,
               disabled: item.status !== 'verified',
@@ -276,7 +277,7 @@ export const WorkspaceInlineCandidates = forwardRef<
                 item.versions.map((version) => ({
                   id: `requirementVersion:${version.id}`,
                   label: `${item.title} · v${version.versionNo}`,
-                  description: '正文未读 · 固定需求版本',
+                  description: '固定需求版本',
                   sourceLabel:
                     projects.find((p) => p.id === sourceProject)?.name ??
                     '所选项目',
@@ -306,18 +307,13 @@ export const WorkspaceInlineCandidates = forwardRef<
             items = result.entries.map((item) => ({
               id: `knowledge:${item.id}:${item.revisionId}`,
               label: item.title,
-              description: `正文未读 · r${item.revisionNo} · ${item.tags.join('、') || '知识索引'}`,
+              description: `r${item.revisionNo} · ${item.tags.join('、') || '知识索引'}`,
               sourceLabel:
                 projects.find((p) => p.id === sourceProject)?.name ??
                 '所选项目',
               icon: <BookOutlined />,
               disabled: item.deleted,
-              reference: {
-                kind: 'knowledge',
-                entryId: item.id,
-                revisionId: item.revisionId,
-                dataScope,
-              },
+              reference: pinKnowledgeReference(item, dataScope),
             }));
           } else {
             const result = await api(
@@ -334,7 +330,7 @@ export const WorkspaceInlineCandidates = forwardRef<
               .map((item) => ({
                 id: `externalMcpConnection:${item.connectionId}`,
                 label: item.name,
-                description: `${item.tools.filter((tool) => tool.approved).length} 个已批准工具 · 尚未调用`,
+                description: `${item.tools.filter((tool) => tool.approved).length} 个已批准工具`,
                 sourceLabel: '外部MCP',
                 icon: <ApiOutlined />,
                 disabled: !item.tools.some((tool) => tool.approved),
@@ -427,9 +423,9 @@ export const WorkspaceInlineCandidates = forwardRef<
       },
       label: item.label,
       note:
-        (item.reference.kind === 'conversation' && fullRead
-          ? '明确准备通读所选对话，尚未读取正文'
-          : item.description) + '；发送时重新检查来源与当前权限',
+        item.reference.kind === 'conversation' && fullRead
+          ? '通读所选对话'
+          : item.description,
     });
     onClose();
   }
@@ -494,7 +490,7 @@ export const WorkspaceInlineCandidates = forwardRef<
             item.status !== 'verified'
               ? '字节尚未验证，不可引用'
               : item.textExtractionSupported
-                ? '字节已验证，正文未读取'
+                ? '文件已校验'
                 : '当前格式未支持文本解析',
           icon: <FileOutlined />,
           disabled: item.status !== 'verified',
@@ -515,17 +511,12 @@ export const WorkspaceInlineCandidates = forwardRef<
         items = result.entries.map((item) => ({
           id: `knowledge:${item.id}:${item.revisionId}`,
           label: item.title,
-          description: `正文未读 · r${item.revisionNo} · 知识索引`,
+          description: `r${item.revisionNo} · 知识索引`,
           sourceLabel:
             projects.find((p) => p.id === sourceProject)?.name ?? '所选项目',
           icon: <BookOutlined />,
           disabled: item.deleted,
-          reference: {
-            kind: 'knowledge',
-            entryId: item.id,
-            revisionId: item.revisionId,
-            dataScope,
-          },
+          reference: pinKnowledgeReference(item, dataScope),
         }));
       }
       if (epoch !== requestGeneration.current || !isCurrent()) return;
@@ -607,9 +598,7 @@ export const WorkspaceInlineCandidates = forwardRef<
           </p>
         )}
         {!loading && !error && projectRequired && !sourceProject && (
-          <p className="workspace-inline-empty">
-            先选择来源项目；不会默认读取整个项目。
-          </p>
+          <p className="workspace-inline-empty">请选择来源项目。</p>
         )}
         {!loading &&
           !error &&
@@ -640,7 +629,7 @@ export const WorkspaceInlineCandidates = forwardRef<
               <b title={item.label}>{item.label}</b>
               <small>
                 {item.reference?.kind === 'conversation' && fullRead
-                  ? '正文未读 · 已选通读'
+                  ? '已选通读'
                   : item.description}
               </small>
             </span>
@@ -669,15 +658,11 @@ export const WorkspaceInlineCandidates = forwardRef<
             通读所选对话
           </label>
         )}
-        <span className="workspace-inline-hint">
-          {trigger === '@' && remaining <= 0
-            ? '引用已达30项，请先移除已有选择。'
-            : trigger === '/'
-              ? '选择只写入输入框；本地 UI 执行由本机 AI + Skill + Ego 完成。'
-              : tab === 'external'
-                ? '仅准备目录，尚未调用外部工具。'
-                : '仅准备引用，正文尚未读取。'}
-        </span>
+        {trigger === '@' && remaining <= 0 && (
+          <span className="workspace-inline-hint">
+            已选满 30 个引用，可先移除一项。
+          </span>
+        )}
         {cursor && loadedKey === requestKey && (
           <button
             type="button"

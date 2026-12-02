@@ -186,7 +186,11 @@ export function ModelConnectionControl({
         className="btn mt"
         type="button"
         disabled={busy || storageError || (!pending && !enabled)}
-        title="仅发送固定测试提示，不读取项目资料；会产生一次模型调用"
+        title={
+          pending
+            ? '查询已发起测试的结果'
+            : '发送一次固定测试提示，不读取项目资料'
+        }
         onClick={() => void test()}
       >
         {busy ? '正在核对…' : pending ? '查询测试结果' : '测试连接'}
@@ -202,9 +206,7 @@ export function ModelConnectionControl({
         </p>
       )}
       {result?.state === 'connected' && (
-        <p className="caption">
-          基础连接已通过；工具、图片等能力仍按下方独立记录。
-        </p>
+        <p className="caption">基础连接已通过。</p>
       )}
       {result?.state === 'failed' && (
         <p className="caption">

@@ -775,31 +775,43 @@ export class ReviewService {
           projectId,
           'objectIds' in input
             ? { caseIds: input.objectIds }
-            : { requirementId: input.requirementId },
+            : {
+                requirementId: input.requirementId,
+                selectedIds: input.baselines?.map((row) => row.id),
+              },
         );
         const reviewable = new Map(rows.map((row) => [row.id, row]));
         const objectIds =
           'objectIds' in input ? input.objectIds : rows.map((row) => row.id);
-        const baselineRows = 'objectIds' in input ? input.baselines : undefined;
-        const baselines = new Map(baselineRows?.map((row) => [row.id, row]));
+        const baselines = new Map(input.baselines?.map((row) => [row.id, row]));
         const localDrafts = new Set(remaining?.excludeUnsavedCaseIds);
         for (const id of objectIds) {
+          const candidate = reviewable.get(id);
+          const baseline = baselines.get(id);
+          if (
+            remaining &&
+            (!candidate ||
+              localDrafts.has(id) ||
+              caseApprovalReasons(candidate).length > 0 ||
+              (baseline &&
+                (baseline.revisionId !== candidate.revision_id ||
+                  baseline.rowVersion !== candidate.row_version)))
+          )
+            continue;
           const asset = await getAsset(transaction, projectId, id);
           if (asset.kind !== kind)
             throw new DomainError('NOT_FOUND', '此类型范围内没有该目标。', 404);
           const context = await reviewContext(transaction, asset);
-          const candidate = reviewable.get(asset.id);
           const reasons = candidate
             ? caseApprovalReasons(candidate)
             : context.reasons;
-          if (localDrafts.has(id)) reasons.push('本人有未保存的评审建议。');
-          const baseline = baselines.get(id);
           if (
             baseline &&
             (baseline.revisionId !== asset.current_revision_id ||
               baseline.rowVersion !== asset.row_version)
           )
             reasons.push('用例内容或评审信息已更新，请核对后重新审批。');
+          if (remaining && reasons.length) continue;
           items.push({
             id,
             title: assetDto(asset).title,

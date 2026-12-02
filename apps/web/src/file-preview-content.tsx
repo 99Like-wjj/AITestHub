@@ -96,8 +96,7 @@ function MediaPreview({ url, video }: { url: string; video: boolean }) {
       <Typography.Text type="secondary">
         {duration && Number.isFinite(duration)
           ? `时长 ${Math.floor(duration / 60)}分${Math.floor(duration % 60)}秒`
-          : '等待实际媒体元数据'}{' '}
-        · 不自动播放或转写
+          : '等待实际媒体元数据'}
       </Typography.Text>
     </div>
   );

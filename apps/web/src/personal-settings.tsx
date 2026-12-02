@@ -149,8 +149,7 @@ function KeySettings({ user }: { user: User }) {
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Typography.Paragraph type="secondary">
-        个人 Key 用于官方 MCP。Key
-        按当前账号权限生效，可分别撤销。完整值仅在创建后显示一次，请在本地客户端安全配置。
+        个人 Key 用于以当前账号身份连接官方 MCP。
       </Typography.Paragraph>
       {error && (
         <Alert
@@ -303,7 +302,7 @@ export function PersonalSettings({
   onLogout: () => Promise<void>;
   projects: Project[];
 }) {
-  const { message, modal } = App.useApp();
+  const { modal } = App.useApp();
   const tabOrder = [
     'profile',
     'security',
@@ -378,7 +377,7 @@ export function PersonalSettings({
       event.preventDefault();
       event.returnValue = '';
     };
-    window.addEventListener('beforeunload', warn);
+    if (dirty) window.addEventListener('beforeunload', warn);
     return () => {
       unregister();
       window.removeEventListener('beforeunload', warn);
@@ -402,7 +401,6 @@ export function PersonalSettings({
         },
       });
       await onRefresh();
-      void message.success('个人设置已保存');
     } catch (err) {
       setError(describeError(err));
     } finally {
@@ -512,10 +510,16 @@ export function PersonalSettings({
                       <Input maxLength={50} disabled={pending} />
                     </Form.Item>
                   </div>
-                  <p className="caption mb">
-                    姓名显示于协作名单；账号作为稳定登录标识，不因改姓名而改变。
-                  </p>
-                  <Button htmlType="submit" type="primary" loading={pending}>
+                  <p className="caption mb">姓名显示在协作名单中。</p>
+                  <Button
+                    htmlType="submit"
+                    type="primary"
+                    loading={pending}
+                    disabled={
+                      displayName === undefined ||
+                      displayName.trim() === user.displayName
+                    }
+                  >
                     保存资料
                   </Button>
                   <Button
@@ -540,9 +544,6 @@ export function PersonalSettings({
             label: '外观与偏好',
             children: (
               <Space direction="vertical" size="middle">
-                <Typography.Paragraph>
-                  外观按账号保存。选择“跟随系统”后，页面随操作系统明暗变化。
-                </Typography.Paragraph>
                 <Segmented<ThemeMode>
                   value={user.theme}
                   disabled={pending}

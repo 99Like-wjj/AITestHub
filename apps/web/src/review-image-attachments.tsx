@@ -357,26 +357,29 @@ function AttachmentsEditor(props: ReviewImageAttachmentsProps) {
                 onClick={() => remove(draft)}
               />
               {draft.status === 'failed' ? (
-                <Button
-                  size="small"
-                  type="link"
-                  danger
-                  className="review-image-retry"
-                  title={draft.error ?? ''}
-                  disabled={disabled}
-                  onClick={() => {
-                    update(
-                      liveDrafts.current.map((entry) =>
-                        entry.key === draft.key
-                          ? { ...entry, error: undefined, status: 'queued' }
-                          : entry,
-                      ),
-                    );
-                    void drain();
-                  }}
-                >
-                  上传失败 · 重试
-                </Button>
+                <>
+                  <Button
+                    size="small"
+                    type="link"
+                    danger
+                    className="review-image-retry"
+                    title={draft.error ?? ''}
+                    disabled={disabled}
+                    onClick={() => {
+                      update(
+                        liveDrafts.current.map((entry) =>
+                          entry.key === draft.key
+                            ? { ...entry, error: undefined, status: 'queued' }
+                            : entry,
+                        ),
+                      );
+                      void drain();
+                    }}
+                  >
+                    上传失败 · 重试
+                  </Button>
+                  {draft.error && <small role="alert">{draft.error}</small>}
+                </>
               ) : (
                 <span className="review-image-state" role="status">
                   {draft.status === 'verified'
@@ -389,9 +392,6 @@ function AttachmentsEditor(props: ReviewImageAttachmentsProps) {
             </li>
           ))}
         </ul>
-      )}
-      {drafts.some((draft) => draft.status === 'failed') && (
-        <Alert type="warning" showIcon title="请重试失败截图或移除后提交。" />
       )}
     </div>
   );

@@ -2,7 +2,6 @@ import { InlineNotice } from './inline-notice';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  App,
   Button,
   Card,
   Input,
@@ -190,7 +189,6 @@ export function ApiAutomationPage({
   userId: string;
   onNavigate: (hash: string) => void;
 }) {
-  const { message, modal } = App.useApp();
   const [route, setRoute] = useState(() => routeState(project.id));
   const [search, setSearch] = useExplorerSearch(
     `explorer:automation:${userId}:${project.id}:search`,
@@ -237,6 +235,7 @@ export function ApiAutomationPage({
         path,
         {
           method: 'POST',
+          readOnly: true,
           body: { op: 'list', includeArchived },
           signal: controller.signal,
         },
@@ -277,6 +276,7 @@ export function ApiAutomationPage({
       path,
       {
         method: 'POST',
+        readOnly: true,
         body: { op: 'get', ...input },
         signal: controller.signal,
       },
@@ -338,6 +338,11 @@ export function ApiAutomationPage({
       : item.versions.some((version) => version.id === route.versionId);
   });
   const ownerId = owningRequirement?.id;
+  const missingRequirement = Boolean(route.requirementId && !owningRequirement);
+  const sceneHasCases = Boolean(
+    scene &&
+    list.cases.some((item) => item.parentId === scene.id && !item.removedAt),
+  );
   const pinnedBasis = route.snapshot ? route.versionId : undefined;
   const tree = useMemo(
     () =>
@@ -365,7 +370,10 @@ export function ApiAutomationPage({
       : folder;
   const crumbs = findExplorerPath(tree, selected);
   const chosenCases = list.cases
-    .filter((item) => !tag || item.content.tags?.includes(tag))
+    .filter(
+      (item) =>
+        !missingRequirement && (!tag || item.content.tags?.includes(tag)),
+    )
     .filter((item) =>
       route.sceneId
         ? item.parentId === route.sceneId
@@ -535,7 +543,6 @@ export function ApiAutomationPage({
         setArchiveTarget(undefined);
         setReload((count) => count + 1);
         navigate();
-        void message.success('已归档');
       });
   }
   const sourceLoading = Boolean(
@@ -553,18 +560,20 @@ export function ApiAutomationPage({
       <PageHeading
         primaryLayout
         title="自动化测试"
-        description="配置独立的单接口用例和多步场景，按需关联需求。"
         actions={
           diagnosticOnly ? null : (
             <>
-              {tester && !route.snapshot && !showEditor && (
-                <ApiBatchDiagnostics
-                  projectId={project.id}
-                  cases={chosenCases.filter((item) => !item.removedAt)}
-                />
-              )}
+              {tester &&
+                !missingRequirement &&
+                !route.snapshot &&
+                !showEditor && (
+                  <ApiBatchDiagnostics
+                    projectId={project.id}
+                    cases={chosenCases.filter((item) => !item.removedAt)}
+                  />
+                )}
               <Button
-                disabled={!writable}
+                disabled={!writable || missingRequirement}
                 icon={<PlusOutlined />}
                 onClick={() =>
                   requestNavigation(() =>
@@ -575,7 +584,7 @@ export function ApiAutomationPage({
                 新建场景
               </Button>
               <Button
-                disabled={!writable}
+                disabled={!writable || missingRequirement}
                 type="primary"
                 icon={<PlusOutlined />}
                 onClick={() =>
@@ -744,12 +753,14 @@ export function ApiAutomationPage({
             <section className="card api-catalog-detail">
               <header className="api-catalog-section-head">
                 <div>
-                  <h2>{scene?.title ?? crumbs.at(-1)?.title ?? '全部用例'}</h2>
-                  <p className="caption">
-                    {scene
-                      ? scene.content.objective
-                      : '按用例类型、项目场景或需求浏览。'}
-                  </p>
+                  <h2>
+                    {missingRequirement
+                      ? '指定需求不可用'
+                      : (scene?.title ?? crumbs.at(-1)?.title ?? '全部用例')}
+                  </h2>
+                  {scene?.content.objective && (
+                    <p className="caption">{scene.content.objective}</p>
+                  )}
                 </div>
                 {ownerId && !route.snapshot && (
                   <Button href={requirementMaterialsHref(project.id, ownerId)}>
@@ -766,9 +777,15 @@ export function ApiAutomationPage({
                       编辑场景
                     </Button>
                     {tester && (
-                      <Button onClick={() => setArchiveTarget(scene)}>
-                        归档场景
-                      </Button>
+                      <>
+                        <Button
+                          disabled={sceneHasCases}
+                          onClick={() => setArchiveTarget(scene)}
+                        >
+                          归档场景
+                        </Button>
+                        {sceneHasCases && <small>请先归档场景中的用例。</small>}
+                      </>
                     )}
                   </div>
                 )}
@@ -812,9 +829,21 @@ export function ApiAutomationPage({
                       false
                     ) : (
                       <ResultListState
-                        state={tag ? 'no-match' : 'empty'}
-                        title={tag ? '没有匹配的自动化用例' : '暂无自动化用例'}
-                        description={tag ? noMatchingResultsHint : undefined}
+                        state={tag || missingRequirement ? 'no-match' : 'empty'}
+                        title={
+                          missingRequirement
+                            ? '请在目录中选择需求，或开启显示已归档需求。'
+                            : tag
+                              ? '没有匹配的自动化用例'
+                              : '暂无自动化用例'
+                        }
+                        description={
+                          missingRequirement
+                            ? undefined
+                            : tag
+                              ? noMatchingResultsHint
+                              : undefined
+                        }
                         size="compact"
                       />
                     ),
@@ -875,7 +904,6 @@ export function ApiAutomationPage({
                 requirementId: row.requirementBasis.requirementId,
               }),
             });
-            void message.success('已保存场景');
           }}
         />
       )}
@@ -887,21 +915,7 @@ export function ApiAutomationPage({
           open
           dirty={false}
           saveLabel="归档"
-          onSave={() => {
-            if (
-              archiveTarget.targetType === 'scenario' &&
-              list.cases.some(
-                (entry) =>
-                  entry.parentId === archiveTarget.id && !entry.removedAt,
-              )
-            ) {
-              modal.confirm({
-                title: '将该场景移出日常目录？',
-                content: '请确认场景下的用例已经处理。',
-                onOk: archive,
-              });
-            } else archive();
-          }}
+          onSave={archive}
         >
           <Typography.Paragraph>
             {archiveTarget.title} · r{archiveTarget.revisionNo}

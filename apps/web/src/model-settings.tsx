@@ -50,6 +50,7 @@ import {
 } from './model-configuration-command';
 import {
   auxiliaryBindingUnavailable,
+  credentialBindingChanged,
   emptyModelEntry,
   emptyServiceDraft,
   prepareServiceBody,
@@ -118,9 +119,6 @@ function Verification({
           </span>
         ))}
       </div>
-      <p className="caption">
-        此处记录工具、图片等各项能力。基础连接和实际聊天调用不等于全部能力通过。
-      </p>
     </details>
   );
 }
@@ -162,9 +160,6 @@ export function AvailableModelList() {
   return (
     <section className="model-settings-v2">
       <h2>可用模型</h2>
-      <p className="caption mt">
-        这里只读取向本人开放的模型配置，不发送模型请求。菜单显示名与实际模型标识分别展示。
-      </p>
       {error && (
         <Alert
           className="section-alert"
@@ -185,9 +180,9 @@ export function AvailableModelList() {
       {loading ? (
         <Spin />
       ) : !models.length ? (
-        <Empty
-          description={error ? '列表未能加载' : '当前没有向本人开放的模型'}
-        />
+        error ? null : (
+          <Empty description="当前没有向本人开放的模型" />
+        )
       ) : (
         <div className="model-row-list mt">
           {models.map((model) => (
@@ -637,9 +632,6 @@ function ServiceEditor({
       }
     >
       <div className="model-settings-v2">
-        <p className="caption">
-          服务管理连接与访问权限；每个模型行独立配置菜单显示名和实际标识。保存后可供已授权账号使用，保存动作不会自动调用模型。
-        </p>
         {(error || commands.error) && (
           <Alert
             className="section-alert"
@@ -745,10 +737,9 @@ function ServiceEditor({
             <span className="badge">
               {baseline?.hasCredential ? 'API Key 已配置' : 'API Key 未配置'}
             </span>
-            <span className="caption">
-              Key 通过独立安全输入保存；普通配置和列表不含明文。
-              {!baseline && '先保存服务，再配置 Key。'}
-            </span>
+            {!baseline && (
+              <span className="caption">先保存服务，再配置 Key。</span>
+            )}
             {baseline && !dirty && (
               <button
                 className="btn small"
@@ -760,12 +751,13 @@ function ServiceEditor({
               </button>
             )}
           </div>
-          {baseline?.hasCredential && (
-            <p className="caption mt">
-              修改地址、协议或鉴权方式会保留当前
-              Key；如需替换或撤销，请使用独立的 Key 操作。
-            </p>
-          )}
+          {baseline?.hasCredential &&
+            credentialBindingChanged(baseline, draft) && (
+              <p className="caption mt">
+                修改地址、协议或鉴权方式会保留当前
+                Key；如需替换或撤销，请使用独立的 Key 操作。
+              </p>
+            )}
           <div className="between mt">
             <h2>模型列表</h2>
             <div className="row wrap">
@@ -789,9 +781,6 @@ function ServiceEditor({
               </button>
             </div>
           </div>
-          <p className="caption">
-            获取列表只在点击后请求已保存的服务；不支持时可继续手动填写。不会自动替换现有模型行。
-          </p>
           {discovery && (
             <div className="notice mt">
               <strong>上游返回 {discovery.models.length} 个模型</strong>
@@ -1184,8 +1173,7 @@ function AuxiliarySettings({
     <section className="card pad model-settings-v2">
       <h2>系统辅助模型</h2>
       <p className="caption mt">
-        查重、精简命名、SQL
-        辅助审核、缺陷建议共用此明确模型行，不借用聊天模型。保存配置不发起推理。
+        此模型用于查重、名称精简、SQL 辅助审核和缺陷建议。
       </p>
       {error && (
         <Alert type="error" showIcon title={error} className="section-alert" />
@@ -1286,7 +1274,7 @@ function AuxiliarySettings({
   );
 }
 export function PlatformModelSettings() {
-  const { modal, message } = App.useApp();
+  const { modal } = App.useApp();
   const [services, setServices] = useState<ModelServiceV2[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<string>(),
@@ -1434,7 +1422,6 @@ export function PlatformModelSettings() {
       );
       if (result && 'modelService' in result) {
         setCredential(null);
-        void message.success('API Key 已保存');
       }
     } catch (failure) {
       setCredentialError(errorText(failure));
@@ -1460,7 +1447,6 @@ export function PlatformModelSettings() {
       <PageHeading
         eyebrow="PLATFORM SETTINGS"
         title="模型服务"
-        description="连接协议、模型行与资料许可独立管理；所有账号仅能选择获授权的具体模型。"
         actions={
           <button
             className="btn primary"
@@ -1521,15 +1507,12 @@ export function PlatformModelSettings() {
             label: '模型服务',
             children: (
               <>
-                <p className="caption">
-                  配置 Key 后可测试连接，连接与工具、图片能力分别显示。
-                </p>
                 {loading ? (
                   <Spin />
                 ) : !services.filter((item) => !item.removedAt).length ? (
-                  <Empty
-                    description={error ? '配置未能加载' : '尚未添加模型服务'}
-                  />
+                  error ? null : (
+                    <Empty description="尚未添加模型服务" />
+                  )
                 ) : (
                   <div className="model-service-list">
                     {services

@@ -33,10 +33,11 @@ export const v3Palette = {
     input: '#202020',
   },
 } as const;
-export function v3Theme(dark: boolean): ThemeConfig {
+export function v3Theme(dark: boolean, reducedMotion = false): ThemeConfig {
   const p = dark ? v3Palette.dark : v3Palette.light;
   return {
     token: {
+      motion: !reducedMotion,
       colorPrimary: p.accent,
       colorLink: p.accent,
       colorLinkHover: p.text,

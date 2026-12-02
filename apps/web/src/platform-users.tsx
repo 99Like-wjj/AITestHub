@@ -221,7 +221,6 @@ export function PlatformUsers({
             currentIdentityOwner() === owner &&
             identityContextEpoch() === identity
           ) {
-            void message.success('账号已移除，关联数据保留。');
             await onRefresh();
             if (
               currentIdentityOwner() === owner &&
@@ -300,9 +299,6 @@ export function PlatformUsers({
   }
   return (
     <Card title="平台账号管理">
-      <Typography.Paragraph type="secondary">
-        管理账号有效性、平台管理身份与协助重置。移除账号保留关联数据和作者记录。全局停用或移除不受项目最后管理员限制，受影响项目需另行补充管理员。
-      </Typography.Paragraph>
       {error && (
         <Alert
           type="error"

@@ -97,14 +97,13 @@ export function ExecutionStopDialog({
       alive.current = false;
     };
   }, []);
-  function acknowledged(state: string) {
+  function acknowledged() {
     remember(
       userId,
       projectId,
       { runId: target.runId, commandId: command.current },
       true,
     );
-    setStatus(`原停止回执已确认，轮次状态：${state}。`);
     setUncertain(false);
     onAcknowledged();
     onClose();
@@ -117,7 +116,7 @@ export function ExecutionStopDialog({
     const record = { runId: target.runId, commandId: command.current };
     const retained = remember(userId, projectId, record);
     try {
-      const response = await api(
+      await api(
         `/projects/${projectId}/api-executions/${target.runId}/stop`,
         {
           method: 'POST',
@@ -125,7 +124,7 @@ export function ExecutionStopDialog({
         },
         apiStopReceiptSchema,
       );
-      if (alive.current) acknowledged(response.state);
+      if (alive.current) acknowledged();
     } catch (failure) {
       if (!isUncertainMutationError(failure))
         remember(userId, projectId, record, true);
@@ -156,8 +155,7 @@ export function ExecutionStopDialog({
         response.commandId !== command.current
       )
         throw Error('原停止回执范围不符，保持禁重发。');
-      if (response.status === 'completed' && response.response)
-        acknowledged(response.response.state);
+      if (response.status === 'completed' && response.response) acknowledged();
       else {
         setFailed(response.status === 'failed');
         setStatus(
@@ -234,7 +232,7 @@ export function ExecutionStopDialog({
                     setUncertain(false);
                     setFailed(false);
                     setError(undefined);
-                    setStatus('原失败已确认，需再次明确停止才会提交新操作。');
+                    setStatus(undefined);
                   }}
                 >
                   已知失败，重新确认

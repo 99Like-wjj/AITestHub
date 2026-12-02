@@ -19,6 +19,7 @@ preciseCommitInputSchema,
 approvalSnapshotSchema,
 } from './domain.js';
 import { requirementMaterialLockSchema } from './requirements.js';
+import { caseApprovalBaselineSchema } from './ui-reviews.js';
 
 export const assetTargetTypeSchema = z.enum(['set', 'scenario', 'case']);
 export const setContentSchema = z.strictObject({
@@ -192,7 +193,7 @@ export const approvalPreviewInputSchema = z.strictObject({
     .min(1)
     .max(10000)
     .refine((ids) => new Set(ids).size === ids.length, '目标不可重复'),
-  baselines:z.array(z.strictObject({id:idSchema,revisionId:idSchema,rowVersion:persistedRowVersionSchema})).max(10000).optional(),
+  baselines:z.array(caseApprovalBaselineSchema).max(10000).optional(),
 }).refine(input=>!input.baselines||(input.baselines.length===input.objectIds.length&&
   new Set(input.baselines.map(row=>row.id)).size===input.baselines.length&&
   input.baselines.every(row=>input.objectIds.includes(row.id))),'审批基准须覆盖全部所选对象');

@@ -194,6 +194,7 @@ export function ApiFlowEditor({
   disabled,
   allowStructure = true,
   onChange,
+  onEditRequest,
   onClose,
 }: {
   projectId: string;
@@ -203,6 +204,7 @@ export function ApiFlowEditor({
   disabled: boolean;
   allowStructure?: boolean;
   onChange: (draft: ApiDraft) => void;
+  onEditRequest: (stepId: string) => void;
   onClose: () => void;
 }) {
   const [nodes, setNodes] = useState(() =>
@@ -220,6 +222,7 @@ export function ApiFlowEditor({
       `/projects/${projectId}/api-catalog`,
       {
         method: 'POST',
+        readOnly: true,
         body: { op: 'list-database-reads', input: {} },
         signal: controller.signal,
       },
@@ -242,7 +245,17 @@ export function ApiFlowEditor({
       return next;
     });
   }
-  function apply() {
+  function apply(stepId?: string) {
+    if (
+      stepId &&
+      (disabled ||
+        JSON.stringify(nodes) ===
+          JSON.stringify(composeDraftFlow(draft.base.flow, draft.requests)))
+    ) {
+      onClose();
+      onEditRequest(stepId);
+      return;
+    }
     try {
       const flow = apiFlowSchema.parse(nodes);
       const flattened = apiFlowNodes(flow);
@@ -261,6 +274,7 @@ export function ApiFlowEditor({
       );
       onChange({ ...draft, requests, base: { ...draft.base, flow } });
       onClose();
+      if (stepId) onEditRequest(stepId);
     } catch (failure) {
       setError(describeError(failure));
     }
@@ -300,7 +314,9 @@ export function ApiFlowEditor({
           switch (node.type) {
             case 'request':
               settings = (
-                <p className="caption">请求字段在请求步骤编辑区维护。</p>
+                <Button size="small" onClick={() => apply(node.stepId)}>
+                  编辑请求字段
+                </Button>
               );
               break;
             case 'wait':
@@ -687,7 +703,7 @@ export function ApiFlowEditor({
       open
       width={860}
       onCancel={onClose}
-      onOk={apply}
+      onOk={() => apply()}
       okText="应用编排"
       okButtonProps={{ disabled }}
     >
@@ -1026,9 +1042,6 @@ export function ApiAutomationSources({
                       {JSON.stringify(stageSummary(priorRevision), null, 2)}
                     </pre>
                   </div>
-                  <p className="caption">
-                    继承认证和前后置按选择的固定修订解析，本地配置保持原值。
-                  </p>
                   <div>
                     <span className="caption">预览修订继承的动作</span>
                     <pre className="api-catalog-result">

@@ -25,6 +25,7 @@ export class ApiError extends Error {
     readonly requestId?: string,
     readonly retryAfter: string | null = null,
     readonly details?: Readonly<Record<string, unknown>>,
+    readonly readOnly = false,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -47,7 +48,13 @@ export function sessionDenialReason(error: ApiError): IdentityChangeReason {
 }
 
 export function isUncertainMutationError(error: unknown): error is ApiError {
-  if (!(error instanceof ApiError)) return false;
+  if (
+    !(error instanceof ApiError) ||
+    error.readOnly ||
+    error.code === 'READ_UNAVAILABLE' ||
+    error.code === 'READ_SCHEMA_MISMATCH'
+  )
+    return false;
   const rejectedAtAdmission =
     error.status === 503 &&
     (error.code === 'PRECONDITIONS_MISSING' ||
@@ -113,6 +120,8 @@ type ApiOptions = {
   timeoutMs?: number;
   keepalive?: boolean;
   expectedDraftOwner?: string;
+  /** Use only for queries sent over POST that cannot change business state. */
+  readOnly?: true;
 };
 export function api<T>(
   path: string,
@@ -126,6 +135,8 @@ export async function api(
   schema?: z.ZodType,
 ): Promise<unknown> {
   const method = options.method ?? 'GET';
+  const reading =
+    method === 'GET' || (method === 'POST' && options.readOnly === true);
   const startingIdentity = identityContextEpoch();
   if (
     method !== 'GET' &&
@@ -206,11 +217,11 @@ export async function api(
     )
       throw error;
     throw new ApiError(
-      method === 'GET'
-        ? '无法连接服务。请检查本地服务后重新加载。'
+      reading
+        ? '未能连接服务，请重试当前读取。'
         : '未收到操作回执。操作结果尚未确认，请先刷新查看当前状态，避免重复提交。',
       0,
-      'NETWORK_UNCONFIRMED',
+      reading ? 'READ_UNAVAILABLE' : 'NETWORK_UNCONFIRMED',
     );
   }
   const responseStatus = response.status;
@@ -224,11 +235,11 @@ export async function api(
       if (response.ok) {
         if (originalCommand) uncertainIdentityCommand(originalCommand);
         throw new ApiError(
-          method === 'GET'
-            ? '服务响应未完整读取，请重新加载。'
+          reading
+            ? '响应未完整读取，请重试。'
             : '操作回执未完整读取，结果尚未确认，请先刷新查看当前状态。',
           0,
-          'RESPONSE_UNCONFIRMED',
+          reading ? 'READ_UNAVAILABLE' : 'RESPONSE_UNCONFIRMED',
         );
       }
     }
@@ -236,10 +247,10 @@ export async function api(
   if (!changesIdentity && startingIdentity !== identityContextEpoch()) {
     if (originalCommand) uncertainIdentityCommand(originalCommand);
     throw new ApiError(
-      method === 'GET'
-        ? '当前身份已变化，旧读取结果未采用。'
+      reading
+        ? '当前身份已变化。'
         : '当前身份已变化，原操作可能已被受理。请切回原身份核对原命令，不重复提交。',
-      method === 'GET' ? 409 : 0,
+      reading ? 409 : 0,
       'IDENTITY_CONTEXT_CHANGED',
     );
   }
@@ -265,6 +276,7 @@ export async function api(
       error.requestId,
       response.headers?.get('Retry-After') ?? null,
       error.details,
+      reading,
     );
     if (originalCommand) {
       if (isUncertainMutationError(failure))
@@ -278,9 +290,11 @@ export async function api(
     if (!result.success) {
       if (originalCommand) uncertainIdentityCommand(originalCommand);
       throw new ApiError(
-        '服务返回内容与当前契约不匹配，请刷新后查看服务版本。',
+        reading
+          ? '无法读取当前数据，服务返回的格式不匹配。'
+          : '无法核对操作回执，请查询原操作结果。',
         502,
-        'RESPONSE_SCHEMA_MISMATCH',
+        reading ? 'READ_SCHEMA_MISMATCH' : 'RESPONSE_SCHEMA_MISMATCH',
       );
     }
     if (originalCommand) resolveIdentityCommand(originalCommand);
@@ -290,10 +304,13 @@ export async function api(
   return value;
 }
 
-export function describeError(error: unknown): string {
+export function describeError(
+  error: unknown,
+  includeRequestId = false,
+): string {
   if (error instanceof ApiError)
-    return `${error.message}${error.requestId ? `（请求 ${error.requestId}）` : ''}`;
-  return error instanceof Error
-    ? error.message
-    : '操作未完成，请重新加载后查看状态。';
+    return includeRequestId && error.requestId
+      ? `${error.message}（请求 ${error.requestId}）`
+      : error.message;
+  return error instanceof Error ? error.message : '操作未完成。';
 }

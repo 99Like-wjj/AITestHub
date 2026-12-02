@@ -41,7 +41,7 @@ import type {
   RequirementDetail,
   RequirementMaterialInput,
 } from '../../../packages/contracts/src/requirements';
-import { api, describeError } from './api';
+import { api, describeError, isUncertainMutationError } from './api';
 import { uiLayers } from './ui-layers';
 import { safeSourceLinkSchema } from '../../../packages/contracts/src/source-links';
 import { uploadProjectFile } from './file-channel';
@@ -128,6 +128,7 @@ export function RequirementComposer({
   const [lookupPending, setLookupPending] = useState(false);
   const [adoptingVersion, setAdoptingVersion] = useState<string>();
   const [error, setError] = useState<string>();
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [candidates, setCandidates] =
     useState<z.infer<typeof requirementCandidatesSchema>>();
   const [link, setLink] = useState('');
@@ -251,17 +252,20 @@ export function RequirementComposer({
   const draftReady = readyScope === scope && scope.ready;
   const draftPending = draftReady && pending;
   const materials = materialRecord.key === scope ? materialRecord.items : [];
-  const materialSignature = JSON.stringify(
-    materials.map((item) => [
-      item.id,
-      item.purpose,
-      item.originalName,
-      item.sourceLink,
-      item.readability,
-    ]),
-  );
+  const materialSnapshot = (items: DraftMaterial[]) =>
+    JSON.stringify(
+      items.map((item) => [
+        item.id,
+        item.purpose,
+        item.originalName,
+        item.sourceLink,
+        item.readability,
+      ]),
+    );
+  const materialSignature = materialSnapshot(materials);
   const currentMaterialSignature = useRef(materialSignature);
   const initialMaterials = useRef<DraftMaterial[]>([]);
+  const originalFields = useRef('');
   currentMaterialSignature.current = materialSignature;
   useEffect(() => setCandidates(undefined), [materialSignature]);
   function setMaterials(change: SetStateAction<DraftMaterial[]>) {
@@ -312,6 +316,8 @@ export function RequirementComposer({
         businessNumber: replacing ? (requirement?.businessNumber ?? '') : '',
         summary: replacing ? (currentVersion?.summary ?? '') : '',
       });
+      originalFields.current = JSON.stringify(form.getFieldsValue(true));
+      setUnconfirmed(false);
       scope.ready = true;
       const savedMaterials: DraftMaterial[] =
         replacing && currentVersion
@@ -373,8 +379,8 @@ export function RequirementComposer({
     if (!current() || pending) return;
     if (
       (materialRecord.key === scope &&
-        materials !== initialMaterials.current) ||
-      form.isFieldsTouched() ||
+        materialSignature !== materialSnapshot(initialMaterials.current)) ||
+      JSON.stringify(form.getFieldsValue(true)) !== originalFields.current ||
       link.trim() ||
       linkName.trim()
     )
@@ -383,7 +389,7 @@ export function RequirementComposer({
   }
   function addFile(file: File, selectedFiles: File[]) {
     if (!current() || !limits) {
-      setError('材料限额尚未核对，请等待真实限额读取或重试。');
+      setError('请先读取项目文件限额。');
       return false;
     }
     if (materials.length + selectedFiles.length > limits.maxFilesPerBatch) {
@@ -590,7 +596,7 @@ export function RequirementComposer({
   }) {
     if (!current() || scope.busy) return;
     if (!limits) {
-      setError('尚未读取项目材料限额。已登记文件可在行内完整重传。');
+      setError('请先读取项目文件限额。');
       return;
     }
     if (!materials.length) {
@@ -662,12 +668,14 @@ export function RequirementComposer({
       assertCurrent();
       onClose();
     } catch (err) {
-      if (current())
+      if (current()) {
+        if (isUncertainMutationError(err)) setUnconfirmed(true);
         setError(
           err instanceof z.ZodError
             ? err.issues.map((issue) => issue.message).join('；')
             : describeError(err),
         );
+      }
     } finally {
       scope.busy = false;
       if (current()) setPending(false);
@@ -711,18 +719,12 @@ export function RequirementComposer({
         }
         destroyOnHidden
       >
-        {capabilities.status === 'loading' && (
-          <Typography.Paragraph type="secondary" aria-live="polite">
-            正在读取当前项目文件限额…
-          </Typography.Paragraph>
-        )}
         {capabilities.status === 'error' && (
           <Alert
             className="section-alert"
             type="error"
             showIcon
-            title={`文件限额未读取：${capabilities.error ?? '服务未返回可靠限额'}`}
-            description="未采用静态默认或扩大限额；已登记文件仍可按原身份完整重传。"
+            title={`文件限额读取失败：${capabilities.error ?? '请重试'}`}
             action={
               <Button size="small" onClick={capabilities.refresh}>
                 重新读取
@@ -732,7 +734,7 @@ export function RequirementComposer({
         )}
         {!draftReady ? (
           <Typography.Paragraph type="secondary">
-            正在准备当前身份与项目的材料草稿…
+            {capabilities.status === 'error' ? '' : '正在准备材料表单…'}
           </Typography.Paragraph>
         ) : (
           <>
@@ -852,19 +854,24 @@ export function RequirementComposer({
               )}
               {candidates && !target && (
                 <CardLike>
-                  <Alert
-                    showIcon
-                    type="warning"
-                    title={candidates.lookupMessage}
-                  />
+                  {!candidates.materialMatchComplete && materials.length > 0 ? (
+                    <Alert
+                      showIcon
+                      type="warning"
+                      title={candidates.lookupMessage}
+                    />
+                  ) : (
+                    candidates.candidates.length > 0 && (
+                      <p>{candidates.lookupMessage}</p>
+                    )
+                  )}
                   <Table
                     size="small"
                     rowKey="id"
                     pagination={false}
                     dataSource={candidates.candidates}
                     locale={{
-                      emptyText:
-                        '本次本地规则没有候选。语义查重未执行，不能认定不存在相似需求。',
+                      emptyText: '按本次匹配条件未找到候选需求。',
                     }}
                     columns={[
                       { title: '候选名称', dataIndex: 'title' },
@@ -904,9 +911,9 @@ export function RequirementComposer({
                       },
                     ]}
                   />
-                  <p className="caption">
-                    查看已有需求会关闭本次新建表单。仍需独立新建时，可修改重复编号或留空。
-                  </p>
+                  {candidates.candidates.length > 0 && (
+                    <p className="caption">查看已有需求会关闭本次新建表单。</p>
+                  )}
                 </CardLike>
               )}
               {requirement && (
@@ -918,21 +925,11 @@ export function RequirementComposer({
                       ? requirement.title
                       : `前序需求 · ${requirement.title}`
                   }
-                  description={
-                    replacing
-                      ? '可保留、移除或继续添加材料。已保存的用例仍可查阅采用的原资料。'
-                      : '后续需求拥有独立资料和用例，可从详情返回查看前序需求。'
-                  }
                 />
               )}
               <Form.Item
                 name="summary"
                 label={replacing ? '资料变更说明' : '材料说明'}
-                extra={
-                  replacing
-                    ? undefined
-                    : '启用系统辅助后，平台会在模型许可范围内使用标题和简短摘要生成工作台显示名。'
-                }
                 rules={[{ max: 10000, message: '说明不超过 10000 字符' }]}
               >
                 <Input.TextArea
@@ -965,13 +962,10 @@ export function RequirementComposer({
               </Button>
             </Upload>
             <Typography.Paragraph type="secondary">
-              保存或完整材料查找前按完整字节上传并验证
-              SHA-256；中断后明确再次完整重传，不自动重试。本次读取限额：每文件
-              {limits ? resourceByteLabel(limits.maxFileBytes) : '待核对'}
-              ，每版唯一文件总量
-              {limits ? resourceByteLabel(limits.maxSubmissionBytes) : '待核对'}
-              ，最多{countLimit ?? '待核对'}
-              份材料。已登记文件按原受理限额交付。可读性是人工标记，上传成功不代表平台已解析内容。
+              每文件 {limits ? resourceByteLabel(limits.maxFileBytes) : '—'}
+              ，每版文件总量{' '}
+              {limits ? resourceByteLabel(limits.maxSubmissionBytes) : '—'}
+              ，最多 {countLimit ?? '—'} 份材料。
             </Typography.Paragraph>
             <Typography.Paragraph
               type={
@@ -981,7 +975,6 @@ export function RequirementComposer({
               }
             >
               本版唯一文件预计总量 {resourceByteLabel(materialBytes.toString())}
-              ；同一已登记资源只计一次，同内容不同资源分别计量。保存时由服务端按当前或原提交策略最终核对。
             </Typography.Paragraph>
             <Space.Compact block className="section-alert">
               <Input
@@ -1153,11 +1146,11 @@ export function RequirementComposer({
                 },
               ]}
             />
-            <Typography.Paragraph type="secondary" className="section-alert">
-              本次提交标识：
-              <Typography.Text code>{submissionId.current}</Typography.Text>
-              。未收到回执时先核对现有记录，再决定重传。
-            </Typography.Paragraph>
+            {unconfirmed && (
+              <p>
+                请核对原提交结果。提交标识 <code>{submissionId.current}</code>
+              </p>
+            )}
           </>
         )}
       </Modal>
@@ -1191,11 +1184,7 @@ export function RequirementComposer({
             </Button>
           </Space>
         }
-      >
-        <Typography.Paragraph>
-          选择保存、放弃或继续编辑。已保存的需求版本与原件保持可追溯。
-        </Typography.Paragraph>
-      </Modal>
+      ></Modal>
     </>
   );
 }

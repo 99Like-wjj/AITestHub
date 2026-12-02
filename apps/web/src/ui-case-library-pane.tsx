@@ -210,7 +210,11 @@ export function UiCaseLibraryPane({
           {loading ? (
             <Skeleton active />
           ) : !available ? (
-            <ResultListState state="empty" title="当前需求不在所选范围" />
+            <ResultListState
+              state="empty"
+              title="当前需求不在所选范围"
+              description="可在需求目录显示已归档需求，或重新选择需求。"
+            />
           ) : visibleScenarios.length && !noReviewMatches ? (
             groupDirectory(visibleScenarios, (scene) => scene.module).map(
               (module) => (

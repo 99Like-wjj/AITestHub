@@ -193,7 +193,7 @@ export function AgentSchedules() {
       setPreview(
         await api(
           '/me/agent-schedules/preview',
-          { method: 'POST', body: rule(values) },
+          { method: 'POST', readOnly: true, body: rule(values) },
           agentSchedulePreviewSchema,
         ),
       );
@@ -345,17 +345,18 @@ export function AgentSchedules() {
   return (
     <section aria-label="提醒与定时任务">
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        <Typography.Paragraph>
-          按所选时区提醒、生成草稿或执行办公任务。草稿不使用工具；办公任务可联网、计算并生成文件，网页动作仍须本人决定。结果在原对话查看，错过的时间不会补跑。
-        </Typography.Paragraph>
-        {error && <Alert type="error" title={error} showIcon />}
+        {error && !pending && <Alert type="error" title={error} showIcon />}
         {pending && (
           <Alert
             type="warning"
-            title="原提交结果待核对，尚未再次发送。"
+            title="计划提交结果待核对"
             description={
               <Space>
-                <Typography.Text>命令 {pending.key}</Typography.Text>
+                {error && <Typography.Text>{error}</Typography.Text>}
+                <details>
+                  <summary>提交标识</summary>
+                  <code>{pending.key}</code>
+                </details>
                 <Button loading={busy} onClick={() => void receipt()}>
                   查询原提交
                 </Button>
@@ -627,10 +628,9 @@ export function AgentSchedules() {
               {editing?.template?.references.some(
                 (ref) => ref.kind !== 'resource',
               ) && (
-                <Alert
-                  type="warning"
-                  title="此计划的知识或需求版本来源按原修订保留。上方可另行选择附件；修改知识来源请通过对话工具编辑。"
-                />
+                <Typography.Text type="secondary">
+                  已固定的知识和需求版本请在原对话修改。
+                </Typography.Text>
               )}
             </>
           )}
@@ -662,9 +662,7 @@ export function AgentSchedules() {
         title={detail?.schedule.title ?? '运行记录'}
         size="large"
       >
-        <Typography.Paragraph>
-          每个时点只派发一次。未知结果只能查询原记录；漏点不会补跑。
-        </Typography.Paragraph>
+        <Typography.Paragraph>错过的时点不会补跑。</Typography.Paragraph>
         <Table
           rowKey="id"
           size="small"

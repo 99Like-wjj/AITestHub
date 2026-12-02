@@ -81,9 +81,6 @@ export function ProjectAttachments({
       >
         <Button disabled={disabled}>选择附件并完整上传</Button>
       </Upload>
-      <Typography.Text type="secondary">
-        字节验证后才进入本次引用。移除引用不删除原文件，也不表示业务记录已保存。
-      </Typography.Text>
       {rows.map((row) => (
         <div key={row.localId}>
           <Space wrap>
@@ -102,6 +99,7 @@ export function ProjectAttachments({
                 </Button>
                 <Button
                   size="small"
+                  title="仅移除本次引用，保留文件原件"
                   disabled={disabled}
                   onClick={() =>
                     onChange?.(value.filter((id) => id !== row.fileId))

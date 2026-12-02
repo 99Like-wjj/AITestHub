@@ -125,8 +125,9 @@ export function FileTextPreview({
   const [query, setQuery] = useState(''),
     [active, setActive] = useState(0),
     [page, setPage] = useState(1),
-    [copied, setCopied] = useState(false),
-    [error, setError] = useState<string>(),
+    [copyStatus, setCopyStatus] = useState<'ready' | 'copied' | 'failed'>(
+      'ready',
+    ),
     [mode, setMode] = useState(preferStructure ? 'structure' : 'source');
   const structure = useMemo(() => {
     try {
@@ -312,14 +313,20 @@ export function FileTextPreview({
           下一处
         </Button>
         <Button
-          onClick={() => {
-            void navigator.clipboard
-              .writeText(text)
-              .then(() => setCopied(true))
-              .catch(() => setError('复制失败，请选择源码复制。'));
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopyStatus('copied');
+            } catch {
+              setCopyStatus('failed');
+            }
           }}
         >
-          {copied ? '已复制' : '复制源码'}
+          {copyStatus === 'failed'
+            ? '复制失败，请选中源码复制'
+            : copyStatus === 'copied'
+              ? '已复制'
+              : '复制源码'}
         </Button>
         {structure && !structure.error ? (
           <Segmented
@@ -340,7 +347,6 @@ export function FileTextPreview({
           description={structure.error}
         />
       ) : null}
-      {error ? <Alert type="warning" title={error} /> : null}
       {mode === 'structure' && structure && !structure.error ? (
         <div className="file-json-tree">
           <JsonNode value={structure.value} label="根" />

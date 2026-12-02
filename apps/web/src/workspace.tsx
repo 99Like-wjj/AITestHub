@@ -166,7 +166,7 @@ import {
 import { WorkspaceDraftSync } from './workspace-draft-sync';
 import { readWorkspaceSendReceipt } from './workspace-send-receipt';
 import { WorkspaceMarkdown } from './workspace-markdown';
-import { WorkspaceTurn } from './workspace-turn';
+import { WorkspaceMessageCopy, WorkspaceTurn } from './workspace-turn';
 import { useWorkspaceScroll } from './workspace-scroll';
 import './workspace-stream.css';
 import type { Me, Project } from './types';
@@ -326,6 +326,18 @@ export function Workspace({
   const [sidebar, setSidebar] = useState<ConversationSidebar | null>(null);
   const [sideLoading, setSideLoading] = useState(true);
   const [sideError, setSideError] = useState<string>();
+  const [sideActionError, setSideActionError] = useState<{
+    id: string;
+    text: string;
+    inHeader?: boolean;
+  }>();
+  const [failedSort, setFailedSort] = useState<{
+    projectId: string;
+    targets: { id: string; name: string; order: number }[];
+  }>();
+  const [titleReadFailure, setTitleReadFailure] = useState<string>();
+  const [referenceCopied, setReferenceCopied] = useState<string>();
+  const [recoveredDraft, setRecoveredDraft] = useState<string>();
   const [models, setModels] = useState<AvailableModelV2[]>([]);
   const [modelError, setModelError] = useState<string>();
   const [modelLoading, setModelLoading] = useState(true);
@@ -404,6 +416,11 @@ export function Workspace({
   const [uploading, setUploading] = useState<
     { id: string; name: string; state: string; error?: string }[]
   >([]);
+  useEffect(() => {
+    if (!referenceCopied) return;
+    const timer = window.setTimeout(() => setReferenceCopied(undefined), 2500);
+    return () => window.clearTimeout(timer);
+  }, [referenceCopied]);
   const [sendError, setSendError] = useState<string>();
   const [uncertain, setUncertain] = useState<UncertainSend | null>(null);
   const [taskId, setTaskIdState] = useState<string | null>(null);
@@ -504,6 +521,16 @@ export function Workspace({
   const selectedReferenceHistory = useRef(
     new Map<string, Map<string, PreparedReference>>(),
   );
+  const referenceCards = useMemo(() => {
+    const inlineKeys = new Set(
+      parseInlineComposerTokens(content).map((token) => token.referenceKey),
+    );
+    return references.filter(
+      (item) =>
+        item.reference.kind === 'resource' ||
+        !inlineKeys.has(inlineReferenceKey(item.reference)),
+    );
+  }, [content, references]);
   const inlineAllowedReferences = useMemo(
     () => new Set(references.map((item) => inlineReferenceKey(item.reference))),
     [references],
@@ -861,7 +888,6 @@ export function Workspace({
         epoch === sidebarEpoch.current &&
         requestedProjectId === browseRef.current
       ) {
-        if (!silent) setSidebar(null);
         setSideError(describeError(error));
       }
     } finally {
@@ -919,7 +945,7 @@ export function Workspace({
         else await loadSidebar(controller.signal, true);
       } catch {
         if (!controller.signal.aborted && currentIdentityOwner() === me.user.id)
-          setSideError('自动标题状态暂未读到，当前名称已保留。');
+          setTitleReadFailure(automaticTitleTaskId);
       }
     };
     void poll();
@@ -1749,7 +1775,7 @@ export function Workspace({
       ) {
         openConversation(response.conversation.id);
         if (draft) promoteCreatedDraft(response.conversation.id, draft);
-        setSendError('原对话已找回；本条消息尚未发送，请重新检查并确认发送。');
+        setRecoveredDraft(response.conversation.id);
       }
       await loadSidebar();
     } catch (error) {
@@ -1759,7 +1785,7 @@ export function Workspace({
       )
         setCreateRecoveryError(
           error instanceof ApiError && error.status === 404
-            ? '当前尚未查到原创建回执，不代表没有创建。请保留原标识继续只读查询，不换标识重复创建。'
+            ? '尚未查到原创建记录，可稍后再查。'
             : describeError(error),
         );
     } finally {
@@ -1793,6 +1819,9 @@ export function Workspace({
       },
       conversationMutationSchema,
     );
+    setSideActionError((previous) =>
+      previous?.id === conversation.id ? undefined : previous,
+    );
     if (activeRef.current === conversation.id)
       setDetail((previous) =>
         previous?.conversation.id === conversation.id
@@ -1825,6 +1854,9 @@ export function Workspace({
       },
       requirementGroupMutationSchema,
     );
+    setSideActionError((previous) =>
+      previous?.id === group.requirementId ? undefined : previous,
+    );
     if (refresh) await loadSidebar();
   }
   async function conversationAction(
@@ -1855,7 +1887,7 @@ export function Workspace({
             return;
           }
           if (identityContextEpoch() === epoch)
-            void message.success('已复制会话引用编码，可粘贴到其他本人对话。');
+            setReferenceCopied(conversation.alias ?? conversation.title);
         } else await downloadConversationMarkdown(conversation.id);
       } catch (error) {
         if (identityContextEpoch() === epoch)
@@ -1888,14 +1920,12 @@ export function Workspace({
           ? { pinned: !conversation.pinnedAt }
           : { archived: true },
       );
-      if (
-        action === 'pin' &&
-        conversation.pinnedAt &&
-        conversation.requirementId
-      )
-        void message.success('已取消置顶');
     } catch (error) {
-      setSideError(describeError(error));
+      setSideActionError({
+        id: conversation.id,
+        text: describeError(error),
+        inHeader: Boolean(trigger?.closest('.conversation-header')),
+      });
     } finally {
       setPending(false);
     }
@@ -1932,7 +1962,10 @@ export function Workspace({
             : { hidden: true },
       );
     } catch (error) {
-      setSideError(describeError(error));
+      setSideActionError({
+        id: group.requirementId,
+        text: describeError(error),
+      });
     } finally {
       setPending(false);
     }
@@ -1942,7 +1975,10 @@ export function Workspace({
     try {
       await updateGroup(group, { expanded: !group.expanded });
     } catch (error) {
-      setSideError(describeError(error));
+      setSideActionError({
+        id: group.requirementId,
+        text: describeError(error),
+      });
     } finally {
       setPending(false);
     }
@@ -1962,19 +1998,63 @@ export function Workspace({
     const [moving] = ordered.splice(from, 1);
     if (!moving) return;
     ordered.splice(to, 0, moving);
-    setPending(true);
-    const results = await Promise.allSettled(
-      ordered.map((entry, index) =>
-        updateGroup(entry, { sortOrder: (index + 1) * 100 }, false),
-      ),
+    await saveGroupOrder(
+      ordered.map((entry, index) => ({ entry, order: (index + 1) * 100 })),
     );
-    const failures = results.filter((entry) => entry.status === 'rejected');
-    await loadSidebar();
-    if (failures.length)
-      setSideError(
-        `排序部分保存：${results.length - failures.length} 项成功，${failures.length} 项冲突或未完成，请刷新后重试受影响项。`,
+  }
+  async function saveGroupOrder(
+    changes: { entry: RequirementGroup; order: number }[],
+  ) {
+    const projectId = browseRef.current;
+    if (!projectId || !changes.length) return;
+    setPending(true);
+    try {
+      const results = await Promise.allSettled(
+        changes.map(({ entry, order }) =>
+          updateGroup(entry, { sortOrder: order }, false),
+        ),
       );
-    setPending(false);
+      await loadSidebar(undefined, true);
+      if (browseRef.current !== projectId) return;
+      const targets = changes.flatMap(({ entry, order }, index) =>
+        results[index]?.status === 'rejected'
+          ? [
+              {
+                id: entry.requirementId,
+                name: entry.alias ?? entry.generatedName ?? entry.formalTitle,
+                order,
+              },
+            ]
+          : [],
+      );
+      setFailedSort(targets.length ? { projectId, targets } : undefined);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function retryGroupOrder() {
+    if (!failedSort || failedSort.projectId !== browseRef.current) return;
+    const projectId = failedSort.projectId;
+    // Fetch the actual order before resubmitting a partial change.
+    try {
+      const latest = await api(
+        '/me/conversations/sidebar?projectId=' + encodeURIComponent(projectId),
+        {},
+        conversationSidebarSchema,
+      );
+      if (projectId !== browseRef.current) return;
+      const changes = failedSort.targets.flatMap(({ id, order }) => {
+        const entry = latest.groups.find(
+          (item) => item.requirementId === id && !item.pinnedAt,
+        );
+        return entry && entry.sortOrder !== order ? [{ entry, order }] : [];
+      });
+      setSidebar(latest);
+      setFailedSort(undefined);
+      if (changes.length) await saveGroupOrder(changes);
+    } catch (error) {
+      setSideError(describeError(error));
+    }
   }
   async function restoreCandidates(showRestore = true) {
     const epoch = ++groupEpoch.current;
@@ -1984,7 +2064,6 @@ export function Workspace({
     setGroupError(undefined);
     setGroupLoading(true);
     if (!requestedProjectId) {
-      setGroupError('先在输入框上方选择这个项目。');
       setGroupLoading(false);
       return;
     }
@@ -2201,6 +2280,7 @@ export function Workspace({
       !references.length &&
       parseActionIntentReply(content)
     ) {
+      setRecoveredDraft(undefined);
       sendDispatchInProgress.current = true;
       setSending(true);
       setSendError(undefined);
@@ -2223,8 +2303,15 @@ export function Workspace({
               detail: confirmationConversation,
             }),
           );
-          if (result.status === 'unknown')
-            setSendError('原提案结果尚待核对，请在本对话中更新原状态。');
+          if (result.status === 'unknown') {
+            const card = document.querySelector<HTMLElement>(
+              `[data-action-intent="${CSS.escape(result.id)}"]`,
+            );
+            if (card) {
+              card.focus();
+              card.scrollIntoView({ block: 'nearest' });
+            } else setSendError('此提案结果待核对，请打开原回复查询。');
+          }
         }
       } catch (failure) {
         if (
@@ -2271,6 +2358,7 @@ export function Workspace({
     )
       return;
     if (sendDispatchInProgress.current) return;
+    setRecoveredDraft(undefined);
     sendDispatchInProgress.current = true;
     setSending(true);
     setSendError(undefined);
@@ -2721,6 +2809,22 @@ export function Workspace({
       sidebar={sidebar}
       loading={sideLoading}
       error={sideError}
+      actionError={sideActionError?.inHeader ? undefined : sideActionError}
+      sortFeedback={
+        failedSort && failedSort.projectId === browseRef.current ? (
+          <div role="status">
+            以下分组的排序待核对：
+            {failedSort.targets.map((t) => t.name).join('、')}{' '}
+            <Button
+              size="small"
+              disabled={pending}
+              onClick={() => void retryGroupOrder()}
+            >
+              核对并重试
+            </Button>
+          </div>
+        ) : null
+      }
       pending={pending}
       selectedId={activeId}
       onCreate={(group) => {
@@ -2783,6 +2887,18 @@ export function Workspace({
           <div className="chat-title-context">
             <div className="row wrap">
               <h2>{active ? (active.alias ?? active.title) : '新对话'}</h2>
+              {automaticTitleTaskId &&
+                titleReadFailure === automaticTitleTaskId && (
+                  <span className="caption">自动标题暂未更新</span>
+                )}
+              {sideActionError?.inHeader && sideActionError.id === activeId && (
+                <small role="alert">{sideActionError.text}</small>
+              )}
+              {referenceCopied && (
+                <span className="caption" role="status">
+                  已复制「{referenceCopied}」的引用编码
+                </span>
+              )}
               {active?.archivedAt && <Tag>已归档，新增消息需先恢复</Tag>}
             </div>
           </div>
@@ -2896,7 +3012,6 @@ export function Workspace({
                     '我们要构建什么？'
                   )}
                 </h1>
-                <p>从一个问题开始，让测试的下一步更清晰。</p>
                 <div className="welcome-cards">
                   <button
                     type="button"
@@ -3028,24 +3143,10 @@ export function Workspace({
                   {entry.role === 'user' &&
                     userMessagePlainText(entry).trim() && (
                       <div className="workspace-user-message-actions">
-                        <Button
-                          type="text"
-                          size="small"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(
-                                userMessagePlainText(entry),
-                              );
-                              void message.success('已复制文本');
-                            } catch {
-                              void message.error(
-                                '无法访问剪贴板，请在消息中选中文本复制。',
-                              );
-                            }
-                          }}
-                        >
-                          复制文本
-                        </Button>
+                        <WorkspaceMessageCopy
+                          text={userMessagePlainText(entry)}
+                          label="复制文本"
+                        />
                       </div>
                     )}
                 </article>
@@ -3305,7 +3406,12 @@ export function Workspace({
                   onActiveDescendantChange={setActiveCandidateId}
                 />
               )}
-            {sendError && (
+            {recoveredDraft && recoveredDraft === activeId && (
+              <p className="caption" role="status">
+                对话已找回，草稿待发送。
+              </p>
+            )}
+            {sendError && !uncertain && (
               <Alert
                 type="error"
                 showIcon
@@ -3318,22 +3424,27 @@ export function Workspace({
                 type="warning"
                 showIcon
                 className="section-alert"
-                title="本人对话创建回执待核对；本条消息尚未发送"
+                title="原对话待核对，消息未发送"
                 description={
                   <Space direction="vertical" style={{ width: '100%' }}>
                     {createRecoveryError && <span>{createRecoveryError}</span>}
-                    <span>
-                      只读查询原创建，不换标识再建。找回后请重新检查草稿并确认发送。
-                    </span>
                     {unresolvedCreates.map((attempt) => (
-                      <Button
-                        key={attempt.commandId}
-                        size="small"
-                        loading={creating}
-                        onClick={() => void recoverCreatedConversation(attempt)}
-                      >
-                        只读找回原对话 · {attempt.commandId}
-                      </Button>
+                      <div key={attempt.commandId}>
+                        <Button
+                          key={attempt.commandId}
+                          size="small"
+                          loading={creating}
+                          onClick={() =>
+                            void recoverCreatedConversation(attempt)
+                          }
+                        >
+                          查询原对话
+                        </Button>
+                        <details>
+                          <summary>提交标识</summary>
+                          <code>{attempt.commandId}</code>
+                        </details>
+                      </div>
                     ))}
                   </Space>
                 }
@@ -3343,7 +3454,16 @@ export function Workspace({
               <Alert
                 type="warning"
                 showIcon
-                title={`本次发送回执尚未确认：${uncertain.commandId}`}
+                title="消息发送结果待核对"
+                description={
+                  <>
+                    {sendError && <p>{sendError}</p>}
+                    <details>
+                      <summary>发送标识</summary>
+                      <code>{uncertain.commandId}</code>
+                    </details>
+                  </>
+                }
                 action={
                   <Button loading={sending} onClick={() => void recoverSend()}>
                     查询同一次发送
@@ -3366,23 +3486,19 @@ export function Workspace({
                 }
               />
             )}
-            {selectedModelId && !selectionCurrent && (
-              <Alert
-                type="warning"
-                title="模型配置已变化，请重新选择本条消息的模型。"
-                showIcon
-              />
-            )}
-            <WorkspaceComposerReferences
-              refs={references.filter(
-                (reference) =>
-                  reference.reference.kind === 'resource' ||
-                  !parseInlineComposerTokens(content).some(
-                    (token) =>
-                      token.referenceKey ===
-                      inlineReferenceKey(reference.reference),
-                  ),
+            {!modelLoading &&
+              !modelError &&
+              selectedModelId &&
+              !selectionCurrent && (
+                <Alert
+                  type="warning"
+                  title="模型配置已变化，请重新选择本条消息的模型。"
+                  showIcon
+                />
               )}
+            <WorkspaceComposerReferences
+              hasInlineReferences={referenceCards.length < references.length}
+              refs={referenceCards}
               uploading={uploading}
               disabled={creating || sending}
               accessMode={accessMode}
@@ -3742,9 +3858,7 @@ function HistoricalModelTask({ taskId }: { taskId: string }) {
           </p>
           <ModelRetryStatus task={stream.task} />
           {!stream.task.modelAttempts.length && (
-            <p className="caption">
-              该任务未记录模型尝试分段；不推断旧内容是否发生过重试。
-            </p>
+            <p className="caption">未记录模型尝试明细。</p>
           )}
         </>
       ) : (

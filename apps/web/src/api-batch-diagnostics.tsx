@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { fullDiagnosticBlock } from './api-draft';
 import { Alert, Button, Checkbox, Modal, Select, Space, Tag } from 'antd';
 import type { ApiProjectCase } from '../../../packages/contracts/src/api-automation';
 import {
@@ -86,7 +87,10 @@ export function ApiBatchDiagnostics({
     [projectId],
   );
 
-  const candidates = cases.filter((item) => !item.removedAt);
+  const candidates = cases.filter(
+    ({ removedAt, content }) =>
+      !removedAt && !fullDiagnosticBlock(content.dataRows, content.flow),
+  );
 
   async function launch() {
     if (runningRef.current || !environmentId) return;

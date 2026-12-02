@@ -321,7 +321,7 @@ export function ResultDetailPanel({
     basis: Result;
     commandId: string;
   } | null>(null);
-  const [editorDirty, setEditorDirty] = useState(false);
+  const initialEditor = useRef('');
   const [discardEditor, setDiscardEditor] = useState(false);
   const [pending, setPending] = useState(false);
   const [editError, setEditError] = useState<string>();
@@ -431,7 +431,6 @@ export function ResultDetailPanel({
   function openEditor(mode: 'assess' | 'amend') {
     if (!result || !viewingCurrent || !canAssess) return;
     setEditor({ mode, basis: result, commandId: crypto.randomUUID() });
-    setEditorDirty(false);
     setDiscardEditor(false);
     setEditError(undefined);
     setUncertain(false);
@@ -446,10 +445,12 @@ export function ResultDetailPanel({
       actions: result.content.actualActions?.join('\n') ?? '',
       sideEffectCertainty: result.content.sideEffectCertainty,
     });
+    initialEditor.current = JSON.stringify(form.getFieldsValue(true));
   }
   function closeEditor() {
     if (pending) return;
-    if (editorDirty) setDiscardEditor(true);
+    if (JSON.stringify(form.getFieldsValue(true)) !== initialEditor.current)
+      setDiscardEditor(true);
     else setEditor(null);
   }
   async function save(values: {
@@ -519,7 +520,6 @@ export function ResultDetailPanel({
           throw new Error('事实更正回执不匹配。');
       }
       setEditor(null);
-      setEditorDirty(false);
       await load(undefined, editor.mode === 'amend' ? 'latest' : 'preserve');
       await onChanged();
     } catch (failure) {
@@ -537,7 +537,6 @@ export function ResultDetailPanel({
         if (value.resultId !== reportReview.resultId)
           throw new Error('原人工判断回执不属于当前结果。');
         setEditor(null);
-        setEditorDirty(false);
         setUncertain(false);
         await load();
         await onChanged();
@@ -1015,10 +1014,9 @@ export function ResultDetailPanel({
         <InlineNotice
           title={
             editor?.mode === 'assess'
-              ? '原始事实继续保留；人工最终结论独立记录'
-              : '只创建新采集修订，不覆盖原件或重新执行'
+              ? '本次登记人工最终结论'
+              : '本次保存新的采集修订'
           }
-          description={`固定基准：${editor?.basis.revisionId ?? ''}；当前人工基准：${editor?.basis.assessmentRevisionId ?? '无'}。并发变化会拒绝旧基准并保留当前输入。`}
           className="section-alert"
         />
         {editError && (
@@ -1040,7 +1038,6 @@ export function ResultDetailPanel({
         <Form
           form={form}
           layout="vertical"
-          onValuesChange={() => setEditorDirty(true)}
           onFinish={(values) => void save(values)}
         >
           <Form.Item
@@ -1122,11 +1119,7 @@ export function ResultDetailPanel({
             </Button>
           </Space>
         }
-      >
-        <Typography.Paragraph>
-          保存创建新历史记录；放弃只丢弃当前未保存输入，不改变已保存的判断或事实。
-        </Typography.Paragraph>
-      </Modal>
+      />
       <EvidenceAddition
         projectId={project.id}
         result={evidenceTarget}

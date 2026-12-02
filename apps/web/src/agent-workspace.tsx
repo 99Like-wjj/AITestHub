@@ -33,6 +33,7 @@ import {
 } from './file-preview';
 import { humanFileSize } from './file-preview-data';
 import { uiLayers } from './ui-layers';
+import { ResultListState } from './result-list';
 import { RecoveryBlock } from './recovery-block';
 
 /** Current conversation shortcut over the same records used by the full file center. */
@@ -40,6 +41,8 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
   const [open, setOpen] = useState(false),
     [center, setCenter] = useState(false),
     [entries, setEntries] = useState<WorkspaceEntry[]>([]),
+    [manifestLoaded, setManifestLoaded] = useState(false),
+    [commandUncertain, setCommandUncertain] = useState(false),
     [kind, setKind] = useState('all'),
     [pending, setPending] = useState(false),
     [error, setError] = useState<string>(),
@@ -64,6 +67,7 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
       );
       if (generation === serial.current) {
         setEntries(result.entries);
+        setManifestLoaded(true);
         setError(undefined);
       }
     } catch (err) {
@@ -82,6 +86,8 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
         serial.current++;
         abort.current?.abort();
         setEntries([]);
+        setManifestLoaded(false);
+        setCommandUncertain(false);
         setSelected(null);
         setHistory(undefined);
         setPendingCommand(undefined);
@@ -92,6 +98,7 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
   );
   async function command(suffix: string, body: Record<string, unknown>) {
     const commandId = crypto.randomUUID();
+    setCommandUncertain(false);
     setPendingCommand(commandId);
     try {
       const result = await api(
@@ -103,7 +110,8 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
       await load();
       return result;
     } catch (err) {
-      if (!isUncertainMutationError(err)) setPendingCommand(undefined);
+      if (isUncertainMutationError(err)) setCommandUncertain(true);
+      else setPendingCommand(undefined);
       throw err;
     }
   }
@@ -163,9 +171,6 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
       >
         <Space orientation="vertical" className="fullwidth">
           <div className="file-workspace-actions">
-            <Typography.Text type="secondary">
-              消息附件与 AI 成果统一展示；原始资料保持只读。
-            </Typography.Text>
             <Button onClick={() => setCenter(true)}>打开文件中心</Button>
           </div>
           <Space wrap>
@@ -188,13 +193,15 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
               读取最新会话文件
             </Button>
           </Space>
-          {error ? <Alert type="error" showIcon title={error} /> : null}
-          {pendingCommand ? (
+          {error && !(pendingCommand && commandUncertain) ? (
+            <Alert type="error" showIcon title={error} />
+          ) : null}
+          {pendingCommand && commandUncertain ? (
             <RecoveryBlock
               variant="pending"
               title="核对原文件提交"
               reference={pendingCommand}
-              description="同一文件的变更暂待原回执确认。"
+              description={error}
               actions={
                 <Button
                   onClick={() => {
@@ -229,13 +236,21 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
               })),
             ]}
           />
-          <FileListing
-            entries={visible}
-            view="list"
-            onPreview={setSelected}
-            onVersions={(entry) => void versions(entry)}
-            onChanged={() => void load()}
-          />
+          {!manifestLoaded ? (
+            error ? null : (
+              <ResultListState state="loading" title="正在读取会话文件" />
+            )
+          ) : !visible.length && kind !== 'all' ? (
+            <ResultListState state="no-match" title="此分类没有文件" />
+          ) : (
+            <FileListing
+              entries={visible}
+              view="list"
+              onPreview={setSelected}
+              onVersions={(entry) => void versions(entry)}
+              onChanged={() => void load()}
+            />
+          )}
         </Space>
       </Drawer>
       <FileCenter

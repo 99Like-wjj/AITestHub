@@ -167,10 +167,13 @@ export function EvidenceGallery({
 }: {
   items: readonly EvidenceGalleryItem[];
   onOpen: (item: EvidenceGalleryItem) => void;
-  emptyText?: string;
+  emptyText?: string | null;
 }) {
   const [limit, setLimit] = useState(pageSize);
-  if (!items.length) return <ResultListState state="empty" title={emptyText} />;
+  if (!items.length)
+    return emptyText ? (
+      <ResultListState state="empty" title={emptyText} />
+    ) : null;
   return (
     <div className="result-evidence-gallery-section">
       <div className="result-evidence-gallery">

@@ -97,8 +97,13 @@ function notification(row: NoticeRow) {
       path = `/#cases?${query}`;
     }
   }
+  if (row.lane === 'activity') {
+    if (row.kind === 'issueAssigned') title = '曾指派给你';
+    if (row.kind === 'issueRetest') title = '曾提交复测';
+    if (row.kind === 'uploadInterrupted') title = '此前上传中断';
+  }
   if (row.issue_title)
-    title = `${row.issue_number ?? '缺陷'} · ${row.issue_title} · ${row.title}`;
+    title = `${row.issue_number ?? '缺陷'} · ${row.issue_title} · ${title}`;
   if (row.kind === 'reportReady' && row.lane === 'attention')
     title =
       row.run_state === 'interrupted' || row.run_state === 'recoveryRequired'

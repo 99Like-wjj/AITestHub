@@ -63,7 +63,7 @@ export function IdentityCommandRecovery({ userId }: { userId: string }) {
         : `/me/conversations/${record.targetId}/send-receipts/${record.commandId}`;
     const finished = () => {
       settleIdentityCommand({ record, outcome: 'closed' });
-      setNotice('本次核对已结束。你可以在原对象继续编辑或发起新的操作。');
+      setNotice('本次核对已结束。');
     };
     try {
       if (close) {

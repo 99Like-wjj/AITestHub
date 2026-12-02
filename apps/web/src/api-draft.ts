@@ -9,6 +9,16 @@ import { apiAuthoringVariableIssues } from '../../../packages/contracts/src/api-
 
 export type ApiCase = z.infer<typeof apiCaseContentSchema>;
 export type Request = ApiCase['steps'][number];
+export function fullDiagnosticBlock(
+  rows: ApiCase['dataRows'],
+  flow: ApiCase['flow'],
+) {
+  if (rows?.length && rows.every((row) => row.enabled === false))
+    return '请先启用至少一行运行数据。';
+  if (flow.length && flow.every((node) => node.enabled === false))
+    return '请先启用至少一个编排节点。';
+  return undefined;
+}
 export type Assertion = Request['assertions'][number];
 type DraftAssertion = Omit<Assertion, 'expected'> & { expectedText: string };
 export type DraftRequest = Omit<Request, 'assertions'> & {

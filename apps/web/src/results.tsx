@@ -1,3 +1,4 @@
+import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -119,6 +120,7 @@ export function ResultsPage({
   const [historyError, setHistoryError] = useState<string>();
   const [historyRetry, setHistoryRetry] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [copied, markCopied] = useCopyFeedback();
   const [reportNotice, setReportNotice] = useState<string>();
   useEffect(() => setReportNotice(undefined), [reportId, revisionId]);
   const [selectedResult, setSelectedResult] = useState<{
@@ -405,7 +407,7 @@ export function ResultsPage({
         if (response.status === 401)
           window.dispatchEvent(new Event('aitesthub:session-expired'));
         throw new ApiError(
-          `报告快照导出未取得（HTTP ${response.status}），请先刷新核对原存档。`,
+          `报告下载失败（HTTP ${response.status}）。`,
           response.status,
           'EXPORT_UNCONFIRMED',
         );
@@ -419,7 +421,7 @@ export function ResultsPage({
       const blob = await response.blob();
       if (ownerEpoch !== identityContextEpoch())
         throw new ApiError(
-          '当前身份已变化，未下载旧身份报告；原导出可能已保存快照，请切回原身份只读核对。',
+          '当前身份已变化，未下载旧身份的报告。',
           0,
           'IDENTITY_CONTEXT_CHANGED',
         );
@@ -432,7 +434,12 @@ export function ResultsPage({
       if (revisionId === 'current') await loadReport();
     } catch (failure) {
       setDetailError(
-        `${describeError(failure)}${revisionId === 'current' ? '；当前导出会保存快照，未收到下载不表示没有生成存档，请先只读刷新。' : '；历史版本只按固定修订读取，不改写存档。'}`,
+        revisionId === 'current' &&
+          (!(failure instanceof ApiError) ||
+            !failure.status ||
+            failure.status >= 500)
+          ? `${describeError(failure)} 请刷新后核对是否已创建报告快照。`
+          : describeError(failure),
       );
     } finally {
       setExporting(false);
@@ -494,7 +501,10 @@ export function ResultsPage({
     url.hash = `reports?${query}`;
     void navigator.clipboard
       .writeText(url.toString())
-      .then(() => setReportNotice('链接已复制，打开时按当前账号权限读取。'))
+      .then(() => {
+        setReportNotice(undefined);
+        markCopied(reportId + ':' + revisionId);
+      })
       .catch(() => setReportNotice('链接未能复制，请从地址栏复制当前链接。'));
   }
   const reportControls = report ? (
@@ -520,7 +530,9 @@ export function ResultsPage({
           })),
         ]}
       />
-      <Button onClick={copyReportLink}>复制链接</Button>
+      <Button onClick={copyReportLink}>
+        {copied === reportId + ':' + revisionId ? '已复制' : '复制链接'}
+      </Button>
       <Button
         loading={exporting}
         disabled={revisionId !== 'current' && !historical}
@@ -622,7 +634,6 @@ export function ResultsPage({
         <PageHeading
           primaryLayout
           title="执行与报告"
-          description="保留当轮范围、实际修订、业务结论与独立交付状态。"
           actions={
             <Space wrap>
               <Button onClick={() => setLookupOpen(true)}>查询原记录</Button>

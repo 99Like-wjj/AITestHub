@@ -325,7 +325,6 @@ export function NotificationPanel({
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
   const generation = useRef(0);
 
   const load = useCallback(
@@ -391,9 +390,7 @@ export function NotificationPanel({
     if (pending) return;
     setPending(true);
     setError(undefined);
-    setNotice(undefined);
     try {
-      let count: number;
       if ('group' in selection) {
         const body = markNotificationGroupsReadSchema.parse({
           lane,
@@ -404,24 +401,21 @@ export function NotificationPanel({
             },
           ],
         });
-        const receipt = await api(
+        await api(
           '/me/notifications/read-groups',
           { method: 'POST', body },
           markNotificationGroupsReadReceiptSchema,
         );
-        count = receipt.readCount;
       } else {
         const body = markNotificationsReadSchema.parse({
           ids: [selection.itemId],
         });
-        const receipt = await api(
+        await api(
           '/me/notifications/read',
           { method: 'POST', body },
           markNotificationsReadReceiptSchema,
         );
-        count = receipt.readIds.length;
       }
-      setNotice(count ? `已标记 ${count} 条为已读` : '当前无可标记的通知');
       await load();
     } catch (failure) {
       setError(`${describeError(failure)}。请重新读取通知核对已读状态。`);
@@ -465,7 +459,6 @@ export function NotificationPanel({
               setGroups([]);
               setNextCursor(null);
               setExpanded([]);
-              setNotice(undefined);
             }}
           />
           <Space wrap>
@@ -477,7 +470,6 @@ export function NotificationPanel({
                 setGroups([]);
                 setNextCursor(null);
                 setExpanded([]);
-                setNotice(undefined);
               }}
             >
               仅未读
@@ -499,11 +491,6 @@ export function NotificationPanel({
               </Button>
             }
           />
-        )}
-        {notice && (
-          <span role="status" className="notification-muted">
-            {notice}
-          </span>
         )}
         {loading && !groups.length && (
           <Skeleton active paragraph={{ rows: 3 }} />

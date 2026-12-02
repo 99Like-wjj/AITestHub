@@ -366,10 +366,10 @@ export function RequirementDeleteDialog({
     >
       <h2>{target.name ?? '原需求删除操作'}</h2>
       <p className="caption">需求 {target.requirementId}</p>
-      {error && (
+      {error && !uncertain && (
         <Alert type="error" showIcon className="section-alert" title={error} />
       )}
-      {notice && (
+      {notice && !uncertain && (
         <p className="caption mt" role="status">
           {notice}
         </p>
@@ -379,7 +379,7 @@ export function RequirementDeleteDialog({
           variant="pending"
           title="核对需求删除回执"
           reference={command.current}
-          description="以原删除回执为准。同一需求的删除提交暂待核对。"
+          description={notice ?? error ?? '请查询原删除结果。'}
         />
       )}
       {receipt && (
@@ -393,9 +393,9 @@ export function RequirementDeleteDialog({
             {receipt.exclusiveFileCount} 个 · 保留引用资源{' '}
             {receipt.retainedFileCount} 个。
           </p>
-          <p className="caption">
-            独有原件按清理队列处理或没有可清理字节；此回执不代表物理字节已全部清除。
-          </p>
+          {receipt.exclusiveFileCount > 0 && (
+            <p className="caption">独有文件进入清理队列。</p>
+          )}
         </div>
       )}
       {preview && (

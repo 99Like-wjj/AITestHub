@@ -28,7 +28,6 @@ import { useBusinessCommand } from './business-command';
 import { uiLayers } from './ui-layers';
 import { RecoveryBlock } from './recovery-block';
 import { PageHeading } from './page-heading';
-import type { PreparedReference } from './workspace-references';
 import {
   currentIdentityOwner,
   subscribeIdentityChanges,
@@ -266,7 +265,7 @@ function EditDialog({
             </>
           }
         >
-          <p>放弃只清除尚未保存的输入，不撤销已受理的操作。</p>
+          <p>放弃未保存的修改？</p>
         </Dialog>
       )}
     </>
@@ -318,9 +317,7 @@ function GrantPicker({
         />
       </label>
       {error && <Notice error>{error}</Notice>}
-      <p className="caption mt">
-        已明确选择 {value.length} 个账号。默认不开放给未选择的人。
-      </p>
+      <p className="caption mt">已选 {value.length} 个账号</p>
       {options.map((user) => (
         <label className="checkrow" key={user.id}>
           <input
@@ -445,7 +442,7 @@ function ServiceEditor({
           />
         </label>
         <label className="field-label">
-          远程服务地址
+          远程服务地址（HTTPS · Streamable HTTP）
           <input
             className="field"
             type="url"
@@ -455,10 +452,6 @@ function ServiceEditor({
           />
         </label>
       </div>
-      <p className="caption mt">
-        首版仅远程Streamable
-        HTTP与用户个人Key，不使用stdio、共享Key或OAuth。目的地固定为登记的HTTPS地址，不跟随重定向。
-      </p>
       <fieldset
         disabled={command.pending || command.uncertain}
         style={{ border: 0, padding: 0, margin: 0 }}
@@ -530,9 +523,14 @@ function ServiceEditor({
           </p>
         </details>
       </fieldset>
-      <Notice>
-        修改服务、开放范围或工具上限会产生新配置修订；已选择的旧连接引用需本人重新检查和选择，不自动扩大权限。
-      </Notice>
+      {existing &&
+        (draft.endpoint !== initial.endpoint ||
+          draft.enabled !== initial.enabled ||
+          draft.accessPolicy !== initial.accessPolicy ||
+          draft.allowedUsers !== initial.allowedUsers ||
+          draft.tools !== initial.tools) && (
+          <Notice>保存变更后，已引用该连接的用户需要重新检查工具目录。</Notice>
+        )}
       <Recovery
         operation={operation}
         command={command}
@@ -594,7 +592,6 @@ export function ExternalMcpAdminSettings() {
           state="empty"
           size="compact"
           title="暂无外部 MCP 服务"
-          description="服务配置与用户个人 Key 分开维护。"
         />
       )}
       {services.map((service) => (
@@ -716,9 +713,6 @@ function CatalogDialog({
         目录 {catalog.catalogId} · 配置r{catalog.configRevision} · 本人凭据版本
         {catalog.credentialVersion}
       </p>
-      <Notice>
-        这是对方在本人账号下实际返回的目录，不证明具体远端对象的当前业务权限。新增或变化工具须管理员核对，不能由远端提示自动取得权限。
-      </Notice>
       <details className="mt">
         <summary>生成待人工审批的工具定义</summary>
         <p className="caption mt">
@@ -825,9 +819,7 @@ export function ExternalMcpPersonalKeys() {
   return (
     <div className="external-mcp-page">
       <h3>个人外部 MCP Key</h3>
-      <p className="caption mt">
-        管理员登记服务，本人维护个人凭据。平台AI不读取或代填。检查连接只读取当前工具目录，不执行业务工具。
-      </p>
+      <p className="caption mt">检查连接可读取当前工具目录。</p>
       {error && (
         <Notice error>
           {error}
@@ -949,86 +941,6 @@ export function ExternalMcpPersonalKeys() {
     </div>
   );
 }
-export function ExternalMcpReferenceCandidates({
-  remaining,
-  onAdd,
-}: {
-  remaining: number;
-  onAdd: (reference: PreparedReference) => void;
-}) {
-  const [connections, setConnections] = useState<
-      z.infer<typeof externalAvailableToolsSchema>['connections']
-    >([]),
-    [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const abort = new AbortController();
-    void api(
-      `${base}/available`,
-      { signal: abort.signal },
-      externalAvailableToolsSchema,
-    )
-      .then((value) => {
-        if (!abort.signal.aborted) setConnections(value.connections);
-      })
-      .catch((error) => {
-        if (!abort.signal.aborted) setError(describeError(error));
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
-      });
-    return () => abort.abort();
-  }, []);
-  return (
-    <div className="external-mcp-page">
-      <Notice>
-        只列本人已配置、已检查且仍开放的连接。选择只加入当前工具目录元数据，不调用外部工具，不发送当前对话或附件。
-      </Notice>
-      {error && <Notice error>{error}</Notice>}
-      {loading && <p className="caption mt">读取本人当前可用连接…</p>}
-      {!loading && !error && !connections.length && (
-        <p className="caption mt">
-          没有可选连接。请先在个人设置维护本人Key并检查工具目录。
-        </p>
-      )}
-      {connections.map((connection) => (
-        <div className="listrow" key={connection.connectionId}>
-          <div className="grow">
-            <b>{connection.name}</b>
-            <p>
-              {connection.tools
-                .filter((tool) => tool.approved)
-                .map((tool) => tool.name)
-                .join('、') || '没有匹配批准上限的工具'}
-            </p>
-          </div>
-          <button
-            className="btn small"
-            disabled={remaining < 1 || !connection.tools.length}
-            onClick={() =>
-              onAdd({
-                id: `externalMcpConnection:${connection.connectionId}`,
-                label: connection.name,
-                reference: {
-                  kind: 'externalMcpConnection',
-                  connectionId: connection.connectionId,
-                  configRevision: connection.configRevision,
-                  credentialVersion: connection.credentialVersion,
-                  catalogDigest: connection.catalogDigest,
-                  dataScope: 'syntheticPublicOnly',
-                },
-                note: '已选择固定的当前目录元数据，尚未调用任何外部业务工具；实际外发由本人核对接收方、内容与用途。',
-              })
-            }
-          >
-            选择连接
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function ExternalMcpInvocationsPanel({
   taskId,
   conversationId,
@@ -1457,9 +1369,6 @@ export function ExternalMcpInvocationsPanel({
               <pre className="code mt">
                 {JSON.stringify(row.result, null, 2)}
               </pre>
-              <p className="caption">
-                保留的是当次对方响应，不证明远端对象此刻状态或当前权限；响应内容不是平台写授权。
-              </p>
             </details>
           )}
           <div className="row mt">
@@ -1721,9 +1630,6 @@ function ManualCall({
           </>
         }
       >
-        <p className="caption">
-          只调用管理员已登记的固定服务与工具上限，不提供任意URL或命令入口。账号认证使用你自己的已配置Key。
-        </p>
         {(error || command.error) && (
           <Notice error>{error || command.error}</Notice>
         )}
@@ -1733,7 +1639,7 @@ function ManualCall({
         >
           <div className="formgrid mt">
             <label className="field-label">
-              本人连接
+              {me.user.displayName}的连接
               <select
                 value={connectionId}
                 onChange={(event) => {
@@ -1884,9 +1790,6 @@ function ManualCall({
               </span>
             </label>
           )}
-          <Notice>
-            点击发送表示你同意将以上具体内容交给这个服务用于所列用途。回执仅表明对方实际响应，取消或断流不能当作对方已经回滚。
-          </Notice>
           {command.error && <Notice error>{command.error}</Notice>}
           {command.uncertain && (
             <button className="btn mt" onClick={() => void recover()}>
@@ -1939,7 +1842,6 @@ export function ExternalMcpDecisionsPage() {
       <PageHeading
         eyebrow="EXTERNAL MCP"
         title="外部工具调用"
-        description="核对具体接收方、全部参数与用途，查看本人调用的实际回执。"
         actions={
           <button
             className="btn primary"

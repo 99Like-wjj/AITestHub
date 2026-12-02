@@ -556,14 +556,6 @@ export function IssueDetailPanel({
       {loading && <Skeleton active />}
       {error && <Alert type="error" title={error} showIcon />}
       <div className="issue-detail-content">
-        {base && requirementMetadata.error && (
-          <Alert
-            type="warning"
-            showIcon
-            title="需求/版本名称暂未取得"
-            description={requirementMetadata.error}
-          />
-        )}
         {issue && activeIssue && (
           <>
             <div className="row wrap mt">
@@ -641,7 +633,7 @@ export function IssueDetailPanel({
                 <p>
                   {issue.resultLinks.length
                     ? '按关联结果分别记录'
-                    : '没有可替代的测试结论'}
+                    : '暂无关联测试结果'}
                 </p>
               </div>
             </div>
@@ -694,9 +686,6 @@ export function IssueDetailPanel({
               />
             </Space>
             <h3>处理操作</h3>
-            <p className="caption mt">
-              处理状态、业务结论与复测分别记录；通过不自动关闭，关闭不生成复测通过。
-            </p>
             <Space wrap size={10} className="row wrap mt">
               <Button
                 disabled={!canEdit}
@@ -861,9 +850,7 @@ export function IssueDetailPanel({
                 </div>
               ))
             ) : (
-              <p className="caption mt">
-                尚未记录复测。手工缺陷不虚构测试结果或关联用例。
-              </p>
+              <p className="caption mt">尚无复测记录。</p>
             )}
             <div className="divider" />
             <h3>完整指派路径与业务历史</h3>
@@ -1064,9 +1051,6 @@ export function IssueDetailPanel({
                 </Button>
               )}
             </Space>
-            <Typography.Text type="secondary">
-              待确认问题不进入正式缺陷/待认领池。此前非缺陷可由测试明确纠正；旧决定保留，已确认的问题不能再次创建或重绑正式缺陷。
-            </Typography.Text>
             <Table
               rowKey="resultId"
               pagination={false}

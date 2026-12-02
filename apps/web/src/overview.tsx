@@ -31,9 +31,8 @@ export function OverviewLayout({
   return (
     <div className="overview-page">
       <PageHeading
-        eyebrow="PROJECT OVERVIEW"
-        title="每次交付，都更有把握"
-        description={`${project.name} · 从需求、评审到结果和缺陷，保持同一份业务依据。`}
+        title="项目概览"
+        description={project.name}
         actions={
           <Button icon={<AppIcon name="check" />} onClick={onReview}>
             查看待评审
@@ -154,9 +153,7 @@ export function OverviewPage({ project }: { project: Project }) {
   };
   const empty = loading ? (
     <Skeleton active paragraph={{ rows: 3 }} title={false} />
-  ) : (
-    <p className="caption mt">未取得概览资料。</p>
-  );
+  ) : null;
   return (
     <>
       {error && (
@@ -243,7 +240,6 @@ export function OverviewPage({ project }: { project: Project }) {
                 <section className="card stat" key={label}>
                   <label>{label}</label>
                   <strong aria-label="尚未取得">—</strong>
-                  <p>统计尚未取得</p>
                 </section>
               ),
             )

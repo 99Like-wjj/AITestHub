@@ -842,9 +842,13 @@ export class AgentScheduleService {
           state === 'completed'
             ? z.object({ kind: z.literal('office') }).safeParse(locked.snapshot)
                 .success
-              ? '定时办公任务已结束，请打开原任务查看结果。'
-              : '定时草稿已生成，请打开原对话查看。'
-            : `定时任务已结束（${state}），请核对原任务。`,
+              ? '定时办公任务已完成，可在原对话查看结果。'
+              : '定时草稿已生成，可在原对话查看。'
+            : state === 'failed'
+              ? '定时任务执行失败，可在原对话查看原因。'
+              : state === 'cancelled'
+                ? '定时任务已取消。'
+                : '定时任务状态待核实，请查看原任务。',
         );
       });
     }

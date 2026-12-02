@@ -74,7 +74,7 @@ export function AuthPage({
           },
         });
         form.resetFields(['password', 'confirmPassword', 'displayName']);
-        setNotice('注册成功，请使用新账号登录。注册不会自动获得项目权限。');
+        setNotice('账号已创建，请登录。');
         setMode('login');
       } else if (mode === 'reset') {
         await api('/auth/reset-password', {
@@ -102,32 +102,18 @@ export function AuthPage({
     <main className="auth-page">
       <section className="auth-visual" aria-label="AITestHub">
         <img src="/brand-f-horizontal.png" alt="AITestHub" />
-        <div>
-          <h1>
-            让每个判断
-            <br />
-            都能回到依据。
-          </h1>
-          <p>
-            AI 设计与探索，人工确认与协作。
-            <br />
-            把需求、验证和交付连接在一起。
-          </p>
-        </div>
-        <span className="small" style={{ color: '#9fbcb0' }}>
-          Quality, connected.
-        </span>
       </section>
       <section className="auth-form-wrap">
         <div className="auth-form">
           <h1>{title}</h1>
-          <p className="caption">
-            {mode === 'register'
-              ? '注册后可进行个人聊天，项目权限由管理员添加。'
-              : mode === 'login'
-                ? '登录 AITestHub，继续你的测试协作。'
-                : '使用一次性重置凭据设置新密码。'}
-          </p>
+          {mode === 'register' && (
+            <p className="caption">
+              注册后可进行个人聊天，项目权限由管理员添加。
+            </p>
+          )}
+          {mode === 'reset' && (
+            <p className="caption">使用管理员提供的一次性凭据设置新密码。</p>
+          )}
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             {error && <Alert type="error" showIcon title={error} />}
             {notice && <Alert type="success" showIcon title={notice} />}

@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -361,7 +360,7 @@ function ConfigurationEditor({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const initial = useRef('');
   const [discard, setDiscard] = useState(false);
   const commandId = useRef(crypto.randomUUID());
   const editorEpoch = useRef(0);
@@ -375,7 +374,7 @@ function ConfigurationEditor({
     form.setFieldsValue(initialFields(target?.content));
     setError(undefined);
     setUncertain(false);
-    setDirty(false);
+    initial.current = JSON.stringify(form.getFieldsValue(true));
     setDiscard(false);
     setReferences([]);
     setReferencesLoading(true);
@@ -435,7 +434,6 @@ function ConfigurationEditor({
         { method: target ? 'PUT' : 'POST', body },
         testConfigurationReceiptSchema,
       );
-      setDirty(false);
       await onSaved(saved.configuration);
       onClose();
     } catch (failure) {
@@ -451,7 +449,8 @@ function ConfigurationEditor({
   }
   function close() {
     if (pending) return;
-    if (dirty) setDiscard(true);
+    if (initial.current !== JSON.stringify(form.getFieldsValue(true)))
+      setDiscard(true);
     else onClose();
   }
   const environmentId = Form.useWatch('environmentId', form) as
@@ -544,7 +543,6 @@ function ConfigurationEditor({
         <Form
           form={form}
           layout="vertical"
-          onValuesChange={() => setDirty(true)}
           onFinish={(values) => void save(values)}
         >
           <Form.Item
@@ -572,8 +570,7 @@ function ConfigurationEditor({
               </Form.Item>
               <Typography.Title level={5}>服务地址</Typography.Title>
               <Typography.Paragraph type="secondary">
-                服务别名用于用例引用，例如
-                orders；须以英文字母或下划线开头，仅支持英文、数字、下划线和连字符，最多100个字符。
+                服务别名供用例引用，例如 orders。
               </Typography.Paragraph>
               <PairFields name="baseUrls" title="服务地址" disabled={pending} />
               <Typography.Title level={5}>公共变量</Typography.Title>
@@ -761,8 +758,7 @@ function ConfigurationEditor({
                 <Checkbox disabled={pending}>使用 TLS</Checkbox>
               </Form.Item>
               <Typography.Paragraph type="secondary">
-                连接配置不提供任意 SQL
-                执行。用户名/密码保存后从此列表的独立安全输入维护。
+                保存连接后，可在配置列表中填写用户名和密码。
               </Typography.Paragraph>
             </>
           )}
@@ -909,7 +905,6 @@ function ConfigurationEditor({
             ]);
             if (saved.content.active) {
               form.setFieldValue('environmentId', saved.id);
-              setDirty(true);
             }
           }}
         />
@@ -943,11 +938,7 @@ function ConfigurationEditor({
             </Button>
           </Space>
         }
-      >
-        <Typography.Paragraph>
-          保存创建新修订；放弃仅丢弃当前未保存输入。
-        </Typography.Paragraph>
-      </Modal>
+      />
     </>
   );
 }
@@ -1033,11 +1024,7 @@ function CredentialEditor({
       cancelText="关闭"
       destroyOnHidden
     >
-      <InlineNotice
-        title="既有凭据不回显；新值仅发送到本机安全配置通道"
-        description="关闭或提交后清空输入。凭据不进入普通配置、模型上下文或报告。"
-        className="section-alert"
-      />
+      <p className="caption">已有凭据不回显，请输入要使用的新凭据。</p>
       {error && (
         <Alert type="error" title={error} showIcon className="section-alert" />
       )}
@@ -1210,13 +1197,6 @@ export function TestConfigurationPage({
               ))}
           </div>
         )}
-        <p className="caption mt">
-          {kind === 'environment'
-            ? '用例引用用途，执行时按环境解析账号。临时提取值不写回公共环境。'
-            : kind === 'databaseConnection'
-              ? '连接信息与受保护凭据分开维护；此处不提供任意 SQL 执行。'
-              : '配置引用独立保存，凭据通过安全输入维护。保存不代表目标已经联通。'}
-        </p>
         {!canWrite && (
           <p className="caption mt">
             当前权限只读。环境与账号由测试人员或项目管理员维护，数据库连接也允许开发人员维护。
@@ -1252,11 +1232,8 @@ export function TestConfigurationPage({
           <p className="caption mt" role="status">
             正在读取配置…
           </p>
-        ) : !rows.length ? (
-          <Empty
-            className="mt"
-            description={error ? '配置尚未取得。' : '此分类尚无配置。'}
-          />
+        ) : !rows.length && !error ? (
+          <Empty className="mt" description="此分类尚无配置。" />
         ) : (
           rows.map((row) => {
             const parsed = testConfigurationDtoSchema.safeParse(row);
@@ -1356,7 +1333,7 @@ export function TestConfigurationPage({
         onReload={() => load()}
         onSaved={async () => {
           await load();
-          void message.success('配置已保存；未执行接口或数据库操作。');
+          void message.success('配置已保存');
         }}
       />
       <CredentialEditor
@@ -1366,7 +1343,7 @@ export function TestConfigurationPage({
         onReload={() => load()}
         onSaved={async () => {
           await load();
-          void message.success('受保护凭据已保存，输入已清空。');
+          void message.success('凭据已保存');
         }}
       />
       <Modal
@@ -1513,7 +1490,6 @@ export function ProjectConfigurationPage({
       <PageHeading
         eyebrow="PROJECT & SETTINGS"
         title="项目与设置"
-        description="平台管理、项目管理及个人能力分别授权。"
         actions={
           <Button
             icon={<AppIcon name="user" />}
@@ -1593,16 +1569,10 @@ export function ProjectConfigurationPage({
             children: (
               <section className="card pad">
                 <h2>官方测试业务 MCP 与共享 Skill</h2>
-                <p className="caption mt">
-                  本地 AI 使用当前用户的个人
-                  Key，执行相同项目权限、评审、版本和提交规则。
-                </p>
                 <div className="setting-row">
                   <div>
                     <h3>官方 MCP</h3>
-                    <p>
-                      Streamable HTTP · 个人 Key Bearer 鉴权；当前权限实时校验。
-                    </p>
+                    <p>Streamable HTTP · 使用个人 Key 进行 Bearer 鉴权。</p>
                   </div>
                   <code>{window.location.origin}/mcp</code>
                 </div>

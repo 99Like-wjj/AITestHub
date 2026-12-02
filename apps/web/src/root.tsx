@@ -165,17 +165,17 @@ const pages = [
     icon: <ControlOutlined aria-hidden />,
   },
 ];
-const projectPageDescriptions: Readonly<Record<string, string | undefined>> = {
-  overview: '查看项目进展和待处理事项。',
-  requirements: '维护需求资料与协作范围，并进入需求对应的用例和缺陷。',
-  cases: '按需求和场景维护用例，逐条评审和批准。',
-  'api-catalog': '按产品模块管理接口契约、调试与引用。',
-  'api-regression': '配置独立的单接口用例和多步场景，按需关联需求。',
-  plans: 'UI 固定已审范围；接口每轮开始采用所引用用例的最新已审修订。',
-  reports: '查看测试执行记录、测试报告与独立归档。',
-  issues: '按需求聚焦责任和处理状态，原始事实与最终结论分别保留。',
-  knowledge: '维护项目的功能地图、通用规则和知识条目。',
-};
+const projectScopedPages = new Set([
+  'overview',
+  'requirements',
+  'cases',
+  'api-catalog',
+  'api-regression',
+  'plans',
+  'reports',
+  'issues',
+  'knowledge',
+]);
 const pageKeys = new Set([
   ...pages.map(({ key }) => key),
   'platform-projects',
@@ -204,7 +204,7 @@ function readSettingsTab() {
   const tab = new URLSearchParams(window.location.hash.split('?')[1]).get(
     'tab',
   );
-  return tab && personalSettingsTabs.has(tab) ? tab : 'profile';
+  return tab === null ? 'profile' : personalSettingsTabs.has(tab) ? tab : null;
 }
 
 function workspaceReturnHash(value: string | null) {
@@ -235,7 +235,11 @@ function readPage() {
       'API'
   )
     return 'api-regression';
-  return pageKeys.has(candidate) ? candidate : 'workspace';
+  return !candidate
+    ? 'workspace'
+    : pageKeys.has(candidate)
+      ? candidate
+      : 'unavailable';
 }
 function readLinkedProjectId() {
   const parsed = idSchema.safeParse(
@@ -385,7 +389,6 @@ function SignedIn({
     me.user.isPlatformAdmin,
     me.projects.length > 0,
   );
-  const projectPageDescription = projectPageDescriptions[page];
   const isPlatformPage =
     page === 'platform-projects' ||
     page === 'platform-users' ||
@@ -671,7 +674,20 @@ function SignedIn({
     />
   );
   if (page === 'workspace') content = null;
-  else if (isPersonalSettings)
+  else if (
+    page === 'unavailable' ||
+    (isPersonalSettings && settingsInitialTab === null)
+  )
+    content = (
+      <Result
+        status="404"
+        title="此页面不可用"
+        extra={
+          <Button onClick={() => navigate('workspace')}>返回 AI 工作台</Button>
+        }
+      />
+    );
+  else if (isPersonalSettings && settingsInitialTab !== null)
     content = (
       <PersonalSettings
         initialTab={settingsInitialTab}
@@ -688,11 +704,10 @@ function SignedIn({
         projects={me.projects}
       />
     );
-  else if (!selectedProject && projectPageDescription)
+  else if (!selectedProject && projectScopedPages.has(page))
     content = (
       <ProjectRequiredPage
         title={currentLabel}
-        description={projectPageDescription}
         availability={availability}
         readError={projectReadError}
         refreshing={refreshingProjects}
@@ -1117,6 +1132,16 @@ export function Root() {
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
+  const [reducedMotion, setReducedMotion] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(media.matches);
+    media.addEventListener('change', update);
+    update();
+    return () => media.removeEventListener('change', update);
+  }, []);
   const epoch = useRef(0);
   const meRequest = useRef(0),
     ownerScope = useRef<string | null>(null);
@@ -1280,7 +1305,7 @@ export function Root() {
       modal={{ closeIcon: <AppIcon name="x" /> }}
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        ...v3Theme(dark),
+        ...v3Theme(dark, reducedMotion),
       }}
     >
       <AntApp>

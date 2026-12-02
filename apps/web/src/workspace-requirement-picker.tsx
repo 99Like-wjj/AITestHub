@@ -145,7 +145,7 @@ export function RequirementRestorePicker({
                   </button>
                 );
               })}
-              {!matches.length && !error && (
+              {projectName && !matches.length && !error && (
                 <p className="workspace-picker-empty" role="status">
                   {needle
                     ? '没有匹配的本人参与需求'

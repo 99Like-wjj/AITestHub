@@ -79,8 +79,19 @@ export function ApiCaseComposition({
   const selectedCount = rowPreview.filter((row) =>
     selectedRows.includes(row.id),
   ).length;
+  const selectedData = rowPreview.filter((row) =>
+    selectedRows.includes(row.id),
+  );
+  const canEnable = selectedData.some((row) => row.enabled === false);
+  const canDisable = selectedData.some((row) => row.enabled !== false);
   function bulk(action: 'enable' | 'disable' | 'remove') {
-    if (disabled || selectedCount === 0) return;
+    if (
+      disabled ||
+      !selectedCount ||
+      (action === 'enable' && !canEnable) ||
+      (action === 'disable' && !canDisable)
+    )
+      return;
     const selection = new Set(selectedRows);
     const next =
       action === 'remove'
@@ -126,8 +137,19 @@ export function ApiCaseComposition({
           importMapping,
           importChoices,
         );
+        const composed = settings.parse({
+          dataRows: next,
+          preparations: JSON.parse(preparations),
+        });
+        onApply({
+          dataRows: composed.dataRows.length ? composed.dataRows : undefined,
+          preparations: composed.preparations.length
+            ? composed.preparations
+            : undefined,
+        });
         setRows(JSON.stringify(next, null, 2));
-        setDirty(true);
+        setDirty(false);
+        setIssue(undefined);
         resetImport();
       } else {
         const parsed = parseApiDataImport(importText);
@@ -203,14 +225,14 @@ export function ApiCaseComposition({
             <span className="caption">已选择 {selectedCount} 行</span>
             <Button
               size="small"
-              disabled={disabled || !selectedCount}
+              disabled={disabled || !canEnable}
               onClick={() => bulk('enable')}
             >
               批量启用
             </Button>
             <Button
               size="small"
-              disabled={disabled || !selectedCount}
+              disabled={disabled || !canDisable}
               onClick={() => bulk('disable')}
             >
               批量停用
@@ -383,7 +405,7 @@ export function ApiCaseComposition({
                   importPreview.rows.length +
                   ' 行待核对'
                 }
-                description="先确认变量映射和每行处理方式。变更先进入数据草稿，随后应用并保存用例。"
+                description="核对变量映射和行处理方式后，应用到本用例草稿。"
               />
               {importPreview.sourceKeys.length > 0 && (
                 <section className="api-catalog-stack">

@@ -280,6 +280,7 @@ function ReportIssueDialog({
   }
   return (
     <CommandDialog
+      hasRecoveryControl
       open
       title={mode === 'new' ? '提缺陷并指派' : '关联已有缺陷'}
       command={command}
@@ -563,7 +564,7 @@ export function ReportResultReview({
       localStorage.setItem(key, JSON.stringify(value));
       setSavedDraft(value);
       onDraftChanged();
-      setNotice('草稿已保存');
+      setNotice('');
       setDraft(undefined);
     } catch {
       setNotice('浏览器无法保存草稿，当前编辑内容仍可提交。');
@@ -603,7 +604,7 @@ export function ReportResultReview({
     setDraft(undefined);
     setSavedDraft(undefined);
     onDraftChanged();
-    setNotice('复测记录已提交');
+    setNotice('');
     command.confirmRecoveredReceipt();
   }
   const disabled = Boolean(
@@ -914,7 +915,7 @@ export function ReportResultReview({
           onClose={() => setIssueMode(undefined)}
           onSaved={(issue) => {
             setIssueMode(undefined);
-            setNotice(`${issue.number} 已关联 · 可在缺陷管理中查看`);
+            setNotice('');
             onIssueSaved(issue);
           }}
         />

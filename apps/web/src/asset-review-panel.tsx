@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -110,12 +109,7 @@ export function AssetReviewPanel({
       )}
       {data && (
         <>
-          {!data.isCurrentRevision && (
-            <InlineNotice
-              title="正在查看历史修订的意见。当前资产评审状态不代表此历史修订的批准状态。"
-              className="section-alert"
-            />
-          )}
+          {!data.isCurrentRevision && <Tag>历史修订</Tag>}
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             {data.opinions.map((opinion) => (
               <div className="review-opinion" key={opinion.id}>
@@ -151,25 +145,18 @@ export function AssetReviewPanel({
                 {data.optimizationNotes
                   .filter((note) => note.opinionId === opinion.id)
                   .map((note) => (
-                    <InlineNotice
-                      key={note.id}
-
-                      title="已登记的处理说明"
-                      description={
-                        <Space direction="vertical" size={4}>
-                          <span className="preserve-lines">{note.note}</span>
-                          {note.sourceOpinionRevisionId !==
-                            note.targetRevisionId && (
-                            <Typography.Text type="secondary">
-                              来自历史意见的说明 · 来源修订{' '}
-                              {note.sourceOpinionRevisionId.slice(0, 8)} →
-                              目标修订 {note.targetRevisionId.slice(0, 8)}
-                              ；不代表原意见移除或人工批准。
-                            </Typography.Text>
-                          )}
-                        </Space>
-                      }
-                    />
+                    <Space key={note.id} direction="vertical" size={4}>
+                      <strong>处理说明</strong>
+                      <span className="preserve-lines">{note.note}</span>
+                      {note.sourceOpinionRevisionId !==
+                        note.targetRevisionId && (
+                        <Typography.Text type="secondary">
+                          来自历史意见的说明 · 来源修订{' '}
+                          {note.sourceOpinionRevisionId.slice(0, 8)} → 目标修订{' '}
+                          {note.targetRevisionId.slice(0, 8)}
+                        </Typography.Text>
+                      )}
+                    </Space>
                   ))}
               </div>
             ))}
@@ -181,21 +168,15 @@ export function AssetReviewPanel({
                   ),
               )
               .map((note) => (
-                <InlineNotice
-                  key={note.id}
-
-                  title="历史意见的优化处理说明 · 仍待人工确认"
-                  description={
-                    <Space direction="vertical" size={4}>
-                      <span className="preserve-lines">{note.note}</span>
-                      <Typography.Text type="secondary">
-                        来源修订 {note.sourceOpinionRevisionId.slice(0, 8)} →
-                        本修订 {note.targetRevisionId.slice(0, 8)}；原意见{' '}
-                        {note.opinionId.slice(0, 8)} 保留在原修订。
-                      </Typography.Text>
-                    </Space>
-                  }
-                />
+                <Space key={note.id} direction="vertical" size={4}>
+                  <strong>历史意见处理说明</strong>
+                  <span className="preserve-lines">{note.note}</span>
+                  <Typography.Text type="secondary">
+                    来源修订 {note.sourceOpinionRevisionId.slice(0, 8)} → 本修订{' '}
+                    {note.targetRevisionId.slice(0, 8)}；原意见{' '}
+                    {note.opinionId.slice(0, 8)} 保留在原修订。
+                  </Typography.Text>
+                </Space>
               ))}
             {!data.opinions.length && (
               <Typography.Text type="secondary">
@@ -299,9 +280,6 @@ export function AssetReviewPanel({
                       maxLength={10000}
                     />
                   </Form.Item>
-                  <Typography.Paragraph type="secondary">
-                    此入口登记已有处理说明，不在此发起模型调用。登记后仍需人工批准，不会自动通过。
-                  </Typography.Paragraph>
                   <Button htmlType="submit" loading={pending}>
                     登记处理说明
                   </Button>

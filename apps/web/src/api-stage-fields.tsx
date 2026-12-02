@@ -77,6 +77,7 @@ export function ApiStageFields({
       `/projects/${projectId}/api-catalog`,
       {
         method: 'POST',
+        readOnly: true,
         body: { op: 'list-database-reads', input: {} },
         signal: controller.signal,
       },

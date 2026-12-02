@@ -1,3 +1,4 @@
+import { useCopyFeedback } from './use-copy-feedback';
 import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -37,7 +38,7 @@ import { testConfigurationListSchema } from '../../../packages/contracts/src/tes
 import type { TestConfigurationView } from '../../../packages/contracts/src/test-configuration';
 import type { Project } from './types';
 import type { IssueNavigation } from './issue-context';
-import { api, describeError } from './api';
+import { api, ApiError, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { uiLayers } from './ui-layers';
 import { RecoveryBlock, RecoveryQueryForm } from './recovery-block';
@@ -97,7 +98,9 @@ function RetestReceiptLookup({
     } catch (failure) {
       if (epoch === generation.current)
         setError(
-          `${describeError(failure)}；未查到不表示未受理，保留原标识，不换ID自动重发。`,
+          failure instanceof ApiError && failure.status === 404
+            ? '暂未查到原提交，请稍后再用同一标识查询。'
+            : describeError(failure),
         );
     } finally {
       if (epoch === generation.current) setLoading(false);
@@ -156,7 +159,7 @@ export function RetestScopeView({
 }) {
   const [subsetConfirmed, setSubsetConfirmed] = useState(false);
   const [error, setError] = useState<string>();
-  const [copied, setCopied] = useState<string>();
+  const [copied, markCopied] = useCopyFeedback();
   const [preview, setPreview] = useState<z.infer<
     typeof apiRetestStartPreviewSchema
   > | null>(null);
@@ -175,7 +178,6 @@ export function RetestScopeView({
     setStartSession(null);
     setReceipt(null);
     setSubsetConfirmed(false);
-    setCopied(undefined);
     requestEpoch.current += 1;
   }, [preparation.preparationId, preparation.revisionId]);
   async function readPreview(groupId: string) {
@@ -192,6 +194,7 @@ export function RetestScopeView({
       setPreview(value);
       setStartSession(crypto.randomUUID());
       setOverlapConfirmed(false);
+      setSubsetConfirmed(false);
       setReceipt(null);
       setRecoveryStatus(undefined);
     } catch (failure) {
@@ -244,7 +247,11 @@ export function RetestScopeView({
       }
     } catch (failure) {
       if (epoch === requestEpoch.current)
-        command.setError(`${describeError(failure)}；保留原标识，不自动重发。`);
+        command.setError(
+          failure instanceof ApiError && failure.status === 404
+            ? '暂未查到原提交，请稍后再用同一标识查询。'
+            : describeError(failure),
+        );
     } finally {
       if (epoch === requestEpoch.current) setRecovering(false);
     }
@@ -276,14 +283,15 @@ export function RetestScopeView({
           { key: 'time', label: '创建时间', children: preparation.createdAt },
         ]}
       />
-      <InlineNotice
-        tone={hasGaps ? 'warning' : 'info'}
-
-        title={`实际固定 ${preparation.groups.length} 个分组；完整缺口 ${preparation.missingRequirements.length} 项`}
-        description="按原需求版本、类型、环境等分组；重复用例去重后保留多缺陷关联，不创建正式计划，不自动升级新需求版本。"
-      />
+      <p>
+        已准备 {preparation.groups.length} 个分组，范围缺口{' '}
+        {preparation.missingRequirements.length} 项。
+      </p>
       {hasGaps && (
-        <>
+        <details>
+          <summary>
+            查看 {preparation.missingRequirements.length} 项范围缺口
+          </summary>
           <Table
             rowKey={(row, index) => `${row.code}:${row.objectId}:${index}`}
             pagination={false}
@@ -294,13 +302,7 @@ export function RetestScopeView({
               { title: '说明', dataIndex: 'message' },
             ]}
           />
-          <Checkbox
-            checked={subsetConfirmed}
-            onChange={(event) => setSubsetConfirmed(event.target.checked)}
-          >
-            已核对全部缺口，后续仅明确使用下面实际固定的有效分组范围
-          </Checkbox>
-        </>
+        </details>
       )}
       {error && <Alert type="error" showIcon title={error} />}
       {!preparation.groups.length && (
@@ -348,32 +350,27 @@ export function RetestScopeView({
             {group.kind === 'UI' ? (
               <>
                 <Button
-                  disabled={!tester || (hasGaps && !subsetConfirmed)}
+                  disabled={!tester}
                   onClick={() => {
                     void navigator.clipboard
                       .writeText(
-                        `AITestHub本地UI复测固定范围\nprojectId=${project.id}\npreparationId=${preparation.preparationId}\ngroupId=${group.groupId}\nsourceType=retestPreparation\nsourceRevisionId=${group.groupId}\n固定用例=${group.items.map((row) => row.caseId).join(',')}\n缺口=${JSON.stringify(preparation.missingRequirements)}\n仅范围指引；四个Skill本轮未交付，不表示本地执行器已接入或任务已启动。`,
+                        `AITestHub 本地 UI 复测范围\nprojectId=${project.id}\npreparationId=${preparation.preparationId}\ngroupId=${group.groupId}\nsourceType=retestPreparation\nsourceRevisionId=${group.groupId}\n固定用例=${group.items.map((row) => row.caseId).join(',')}\n缺口=${JSON.stringify(preparation.missingRequirements)}`,
                       )
-                      .then(() => setCopied(group.groupId))
+                      .then(() => markCopied(group.groupId))
                       .catch((failure: unknown) =>
                         setError(describeError(failure)),
                       );
                   }}
                 >
-                  复制固定范围与本地发起指引
+                  {copied === group.groupId
+                    ? '已复制'
+                    : '复制固定范围与本地发起指引'}
                 </Button>
-                {copied === group.groupId && (
-                  <Typography.Text role="status">
-                    固定范围指引已复制；未启动执行。
-                  </Typography.Text>
-                )}
               </>
             ) : (
               <Button
                 type="primary"
-                disabled={
-                  !tester || (hasGaps && !subsetConfirmed) || previewLoading
-                }
+                disabled={!tester || previewLoading}
                 onClick={() => void readPreview(group.groupId)}
               >
                 读取此固定分组的开始前预览
@@ -383,6 +380,7 @@ export function RetestScopeView({
         </Card>
       ))}
       <CommandDialog
+        hasRecoveryControl
         open={preview !== null}
         zIndex={uiLayers.nestedDialog}
         title="接口直接复测 · 原固定分组开始确认"
@@ -423,6 +421,15 @@ export function RetestScopeView({
                 },
               ]}
             />
+            {hasGaps && !receipt && (
+              <Checkbox
+                checked={subsetConfirmed}
+                onChange={(event) => setSubsetConfirmed(event.target.checked)}
+              >
+                已核对 {preparation.missingRequirements.length}{' '}
+                项缺口，仅执行本分组内的有效用例
+              </Checkbox>
+            )}
             {!!preview.existingRunIds.length && (
               <>
                 <Alert
@@ -464,8 +471,7 @@ export function RetestScopeView({
             )}
             {receipt && (
               <InlineNotice
-                title={`原轮次 ${receipt.runId} · 初始回执 ${receipt.state}`}
-                description="prepared不表示请求已发出、测试通过或缺陷已关闭。"
+                title="已创建复测轮次"
 
                 action={
                   <a
@@ -476,13 +482,15 @@ export function RetestScopeView({
                 }
               />
             )}
-            <Typography.Paragraph>
-              <a
-                href={`/#issues?projectId=${project.id}&retestCommandId=${command.commandId}`}
-              >
-                保留此开始提交的只读找回链接
-              </a>
-            </Typography.Paragraph>
+            {command.uncertain && (
+              <Typography.Paragraph>
+                <a
+                  href={`/#issues?projectId=${project.id}&retestCommandId=${command.commandId}`}
+                >
+                  保留此回执查询链接
+                </a>
+              </Typography.Paragraph>
+            )}
           </Space>
         )}
       </CommandDialog>
@@ -511,6 +519,9 @@ export function RetestPreparationDialog({
     Record<string, (Asset | ApiProjectAsset)[]>
   >({});
   const [prepared, setPrepared] = useState<Preparation | null>(null);
+  const [initialChoices, setInitialChoices] = useState<Record<string, Choice>>(
+    {},
+  );
   const [version, setVersion] = useState(0);
   const command = useBusinessCommand(
     target ? `${target.session}:${version}` : null,
@@ -520,23 +531,23 @@ export function RetestPreparationDialog({
     setName('');
     setPrepared(null);
     setVersion(0);
-    setChoices(
-      Object.fromEntries(
-        target.issues.map((issue) => [
-          issue.id,
-          {
-            kind: 'UI',
-            level: 'case',
-            environmentId: null,
-            productBuild: '',
-            requirementVersionId: issue.requirementVersionId,
-            caseIds: [],
-            scenarioIds: [],
-            contextLabel: '',
-          },
-        ]),
-      ),
+    const initial: Record<string, Choice> = Object.fromEntries(
+      target.issues.map((issue) => [
+        issue.id,
+        {
+          kind: 'UI',
+          level: 'case',
+          environmentId: null,
+          productBuild: '',
+          requirementVersionId: issue.requirementVersionId,
+          caseIds: [],
+          scenarioIds: [],
+          contextLabel: '',
+        },
+      ]),
     );
+    setInitialChoices(initial);
+    setChoices(initial);
     const controller = new AbortController();
     setEnvironments([]);
     setMetadataError(undefined);
@@ -581,7 +592,7 @@ export function RetestPreparationDialog({
         if (kind === 'API') {
           const response = await api(
             '/projects/' + project.id + '/api-automation',
-            { method: 'POST', body: { op: 'list' }, signal },
+            { method: 'POST', readOnly: true, body: { op: 'list' }, signal },
             apiAutomationListSchema,
           );
           return {
@@ -667,7 +678,11 @@ export function RetestPreparationDialog({
       open={target !== null}
       title="直接准备场景/用例级复测 · 不先建正式计划"
       command={command}
-      dirty={!prepared}
+      dirty={
+        !prepared &&
+        (name !== '' ||
+          JSON.stringify(choices) !== JSON.stringify(initialChoices))
+      }
       onClose={onClose}
       onSave={() => void submit()}
       allowSave={!prepared}

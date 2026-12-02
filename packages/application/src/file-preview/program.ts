@@ -50,7 +50,6 @@ if fmt in ('csv','tsv'):
   cols=max(cols,len(values))
   if q['offset']<=n<q['offset']+q['limit']:rows.append({'index':n,'cells':[cell(i,v)for i,v in enumerate(values[:200])]})
   n+=1
- if cols>200:note('每行仅预览前200列。')
  workbook([{'index':0,'name':'数据','rowCount':n,'columnCount':cols}],0,rows,q['offset'],cols>200)
 elif fmt=='xlsx':
  z=package();z.close()
@@ -75,8 +74,6 @@ elif fmt=='xlsx':
     formula=c.value if c.data_type=='f'else None
     cells.append(cell(column,cc.value if formula else c.value,formula,cc.value is not None))
    rows.append({'index':index,'cells':cells})
- note('公式未重新计算；显示文件保存的缓存值，缺失缓存的公式不显示虚构结果。')
- if meta['columnCount']>200:note('每行仅预览前200列。')
  workbook(sheets,q['sheet'],rows,q['offset'],meta['columnCount']>200)
  book.close();cached.close()
 elif fmt=='ods':
@@ -107,8 +104,6 @@ elif fmt=='ods':
    count+=repeat
   sheets.append({'index':si,'name':table.get(T+'name','工作表')[:256],'rowCount':count,'columnCount':maxcol})
  if q['sheet']>=len(sheets):raise ValueError('PREVIEW_SHEET_NOT_FOUND')
- note('公式未重新计算；展示原文件保存的内容及公式。')
- if sheets[q['sheet']]['columnCount']>200:note('每行仅预览前200列。')
  workbook(sheets,q['sheet'],rows,q['offset'],sheets[q['sheet']]['columnCount']>200)
 else:
  if fmt not in ('docx','pptx','odt','odp'):raise ValueError('PREVIEW_UNSUPPORTED')
@@ -129,6 +124,5 @@ else:
  if len(pdf)>4*1024*1024:raise ValueError('PREVIEW_RESULT_LIMIT')
  import shutil
  source_path.unlink();shutil.rmtree(profile)
- note('此为原文件转换的只读预览，字体及复杂排版可能与原应用有差异。')
  finish({**base,'kind':'pdf','mediaType':'application/pdf','contentBase64':''})
 `;

@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -209,6 +208,7 @@ export function IssueEditor({
   const [form] = Form.useForm<IssueFields>();
   const command = useBusinessCommand(target?.session ?? null);
   const [dirty, setDirty] = useState(false);
+  const initial = useRef('');
   const [query, setQuery] = useState('');
   const [existing, setExisting] = useState<Issue[]>([]);
   const [chosen, setChosen] = useState<Issue | null>(null);
@@ -262,6 +262,7 @@ export function IssueEditor({
       target: 'new',
       reviewNote: '',
     });
+    initial.current = JSON.stringify(form.getFieldsValue(true));
   }, [target, form]);
   useEffect(() => {
     if (target?.kind !== 'confirm' || choice !== 'existing') return;
@@ -415,6 +416,7 @@ export function IssueEditor({
     });
   return (
     <CommandDialog
+      hasRecoveryControl={!!reportReview}
       open={target !== null}
       inline={!!reportReview}
       title={
@@ -458,7 +460,11 @@ export function IssueEditor({
         className={
           target?.kind === 'new' ? 'manual-issue-create-form' : undefined
         }
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={() =>
+          setDirty(
+            JSON.stringify(form.getFieldsValue(true)) !== initial.current,
+          )
+        }
         onFinish={(values) => void save(values)}
       >
         {target?.kind === 'confirm' && (
@@ -671,6 +677,7 @@ export function IssueActionEditor({
   const [form] = Form.useForm<IssueFields>();
   const command = useBusinessCommand(target?.session ?? null);
   const [dirty, setDirty] = useState(false);
+  const initial = useRef('');
   const [uploading, setUploading] = useState(false);
   const [handlingBasis, setHandlingBasis] = useState<Issue | null>(null);
   const [comparison, setComparison] = useState<Issue | null>(null);
@@ -706,6 +713,7 @@ export function IssueActionEditor({
       returnToInProgress: false,
       resolution: 'fixed',
     });
+    initial.current = JSON.stringify(form.getFieldsValue(true));
     return () => refreshController.current?.abort();
   }, [target, form]);
   async function refreshHandling() {
@@ -896,31 +904,27 @@ export function IssueActionEditor({
         />
       )}
       {!staleHandling && handlingBasis && (
-        <InlineNotice
-          className="section-alert"
-          title={`已采用最新基准 v${handlingBasis.rowVersion}，原负责人选择和说明草稿保留`}
-          description="请核对草稿后再次明确保存；期间若又有修改，仍按并发版本校验。"
-        />
+        <p className="caption">
+          已采用最新指派版本 v{handlingBasis.rowVersion}
+        </p>
       )}
-      <InlineNotice
-        title={
-          target?.kind === 'verification'
-            ? '复测记录与缺陷状态独立；通过不会自动关闭'
-            : target?.kind === 'close' || target?.kind === 'reopen'
-              ? '本操作只改变缺陷状态，不构造复测结果'
-              : '处理决定会保留历史记录'
-        }
-        description={
-          target
-            ? `对象 ${'issue' in target ? target.issue.number : target.problem.id}${target.kind === 'handling' ? '；负责人变化不会自动加入需求或授予业务角色。' : ''}`
-            : ''
-        }
-        className="section-alert"
-      />
+      {(target?.kind === 'verification' ||
+        target?.kind === 'close' ||
+        target?.kind === 'reopen') && (
+        <p className="caption">
+          {target.kind === 'verification'
+            ? '复测通过后可另行关闭缺陷。'
+            : '此次操作将更新缺陷状态。'}
+        </p>
+      )}
       <Form
         form={form}
         layout="vertical"
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={() =>
+          setDirty(
+            JSON.stringify(form.getFieldsValue(true)) !== initial.current,
+          )
+        }
         onFinish={(values) => void save(values)}
       >
         {target?.kind === 'handling' &&
@@ -945,15 +949,9 @@ export function IssueActionEditor({
           <>
             {target?.kind === 'verification' && (
               <>
-                <InlineNotice
-                  className="section-alert"
-                  title={
-                    target.issue.requirementVersionId
-                      ? `本次沿用该缺陷的需求版本 ${target.issue.requirementVersionId}`
-                      : '该缺陷未绑定具体需求版本，本次不会虚构版本。'
-                  }
-                  description="保存时冻结当前关联版本及下方本次复测范围；记录不会自动关闭缺陷。"
-                />
+                <p className="caption">
+                  需求版本：{target.issue.requirementVersionId ?? '未指定'}
+                </p>
                 <Form.Item
                   name="scopeDescription"
                   label="本次实际复测范围（可补充具体场景、用例或被测构建）"

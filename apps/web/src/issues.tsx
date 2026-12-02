@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -557,6 +556,17 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
           action={<Button onClick={() => void refresh()}>重新读取</Button>}
         />
       );
+    if (scope === 'mine' && (problemTab(tab) || tab === 'unassigned')) {
+      return (
+        <ResultListState
+          state="empty"
+          title={
+            problemTab(tab) ? '待确认问题尚无负责人' : '待认领缺陷尚无负责人'
+          }
+          action={<Button onClick={() => setScope('all')}>查看全部范围</Button>}
+        />
+      );
+    }
     const filtered =
       search.trim() ||
       (problemTab(tab)
@@ -741,7 +751,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
       <PageHeading
         primaryLayout
         title="缺陷管理"
-        description="按需求聚焦责任和处理状态，原始事实与最终结论分别保留。"
         actions={
           <>
             <Button
@@ -905,7 +914,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               </div>
               {scope === 'mine' && (
                 <p className="caption">
-                  待确认问题没有负责人；该数字按项目、所选需求、搜索和归档及问题决定筛选独立统计，不计入本人负责的正式缺陷。
+                  待确认问题按需求统计，不计入本人负责的正式缺陷。
                 </p>
               )}
               {aggregate.status === 'error' && (
@@ -1069,10 +1078,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               </ResultFilters>
               {problemTab(tab) ? (
                 <>
-                  {scope === 'mine' && (
-                    <InlineNotice title="待确认问题没有正式负责人；切到参与需求或全部范围查看问题。" />
-                  )}
-
                   <BulkActionBar
                     selected={chosenProblems.length}
                     onClear={() => setSelectedProblems([])}
@@ -1173,10 +1178,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                 </>
               ) : (
                 <>
-                  {scope === 'mine' && tab === 'unassigned' && (
-                    <InlineNotice title="待认领条目没有当前负责人，因此不属于我负责的范围。" />
-                  )}
-
                   <BulkActionBar
                     selected={chosenIssues.length}
                     onClear={() => setSelectedIssues([])}

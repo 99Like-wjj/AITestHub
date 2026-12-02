@@ -301,10 +301,7 @@ export function ApiDraftDebugger({
         setRestoredFromLocator(false);
       }
     } catch (failure) {
-      if (epoch.current === generation)
-        setError(
-          `${describeError(failure)}；只读查询尚未取得原回执不表示原操作未受理，不能更换提交标识重发。`,
-        );
+      if (epoch.current === generation) setError(describeError(failure));
     } finally {
       if (epoch.current === generation) setLoading(false);
     }
@@ -951,8 +948,8 @@ export function ApiDraftDebugger({
                 type="text"
                 size="small"
                 loading={loading}
-                title="只读刷新原诊断"
-                aria-label="只读刷新原诊断"
+                title="刷新诊断记录"
+                aria-label="刷新诊断记录"
                 icon={<AppIcon name="arrow" />}
                 onClick={() => void readTrace()}
               />
@@ -961,8 +958,8 @@ export function ApiDraftDebugger({
               <Button
                 type="text"
                 size="small"
-                aria-label="查询原诊断回执"
-                title="查询原诊断回执"
+                aria-label="查看诊断历史"
+                title="查看诊断历史"
                 icon={<AppIcon name="book" />}
                 onClick={onOpenHistory}
                 disabled={pending || savingQualification}
@@ -1062,12 +1059,16 @@ export function ApiDraftDebugger({
           </div>
         )}
         <div className="api-proto-scroll api-proof-scroll">
-          {!selecting && error && <Alert type="error" showIcon title={error} />}
+          {!selecting && !uncertain && error && (
+            <Alert type="error" showIcon title={error} />
+          )}
           {uncertain && (
             <RecoveryBlock
               variant="pending"
               title="核对调试回执"
-              description="用本次提交标识查询是否已受理。"
+              description={
+                error ?? (receiptStatus && `原提交状态：${receiptStatus}`)
+              }
               reference={commandId.current}
               actions={
                 <Button
@@ -1080,7 +1081,7 @@ export function ApiDraftDebugger({
               }
             />
           )}
-          {receiptStatus && (
+          {!uncertain && receiptStatus && (
             <p className="caption api-proof-receipt-status">
               原提交查询状态：{receiptStatus}
             </p>
@@ -1242,7 +1243,6 @@ export function ApiDiagnosticPage({ project }: { project: Project }) {
             type="warning"
             showIcon
             title="链接项目与当前项目不同，请先选择原项目。"
-            description="不会把同一轮次 ID 套到其他项目，也不会借链接授予项目权限。"
           />
         )}
         {error && <Alert type="error" title={error} showIcon />}

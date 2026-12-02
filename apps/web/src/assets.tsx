@@ -527,9 +527,6 @@ export function AssetsPage({
       await load();
     }
     if (editor?.checkpoint) setCoverage(true);
-    void message.success(
-      asset.targetType === 'scenario' ? '已保存场景' : '已保存待评审用例',
-    );
   }
   function canEditAsset(asset: Asset) {
     const owner = scopeOf(asset);
@@ -731,11 +728,7 @@ export function AssetsPage({
         </>
       )}
       <div hidden={immersive} className="ui-case-library">
-        <PageHeading
-          primaryLayout
-          title="UI 用例管理"
-          description="按需求和场景维护用例，逐条评审和批准。"
-        />
+        <PageHeading primaryLayout title="UI 用例管理" />
         {error && (
           <Alert
             type="error"
@@ -743,15 +736,6 @@ export function AssetsPage({
             title={error}
             className="section-alert"
             action={<Button onClick={() => void load()}>刷新范围</Button>}
-          />
-        )}
-        {!loading && !error && !scopeExists && (
-          <Alert
-            type="info"
-            showIcon
-            title="当前需求不在本次浏览范围"
-            description="可在需求目录开启“显示已归档需求”，或重新选择需求。"
-            className="section-alert"
           />
         )}
         <div className="asset-workspace live-asset-workspace requirement-directory-layout">
@@ -924,11 +908,6 @@ export function AssetsPage({
             if (sceneId === removeTarget.id)
               updateCaseLink((query) => query.delete('sceneId'), true);
             await load();
-            void message.success(
-              removeTarget.targetType === 'scenario'
-                ? '场景已移除'
-                : '用例已移除',
-            );
           }}
         />
       )}

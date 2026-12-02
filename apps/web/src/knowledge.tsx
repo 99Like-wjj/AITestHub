@@ -1,7 +1,7 @@
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { App, Modal, Tooltip } from 'antd';
+import { Modal, Tooltip } from 'antd';
 import { z } from 'zod';
 import {
   knowledgeSpacesResponseSchema,
@@ -19,7 +19,6 @@ import {
   type KnowledgeIndexItem,
   type KnowledgeComparisonItem,
 } from '../../../packages/contracts/src/knowledge';
-import { meSchema } from '../../../packages/contracts/src/identity';
 import { idSchema } from '../../../packages/contracts/src/base';
 import { api, ApiError, describeError } from './api';
 import { useBusinessCommand } from './business-command';
@@ -27,14 +26,12 @@ import { uiLayers } from './ui-layers';
 import { FilterToggle } from './filter-toggle';
 import { RecoveryBlock } from './recovery-block';
 import type { Project } from './types';
-import type { PreparedReference } from './workspace-references';
 import {
   emptyKnowledgeDraft,
   draftFromKnowledge,
   parseKnowledgeDraft,
   parseKnowledgeManifest,
   applyKnowledgeSelectionReceipt,
-  pinKnowledgeReference,
   type KnowledgeDraft,
 } from './knowledge-helpers';
 
@@ -212,19 +209,10 @@ function EditDialog({
           </>
         }
       >
-        {command.error && <Notice error>{command.error}</Notice>}
-        {command.uncertain && (
-          <Notice>
-            回执尚未确认，已停止重发。请用原提交标识只读查询；关闭编辑不会撤销可能已受理的操作。
-          </Notice>
+        {command.error && !command.uncertain && (
+          <Notice error>{command.error}</Notice>
         )}
         {children}
-        <details className="caption mt" open={command.uncertain}>
-          <summary>操作标识与核对</summary>
-          <p>
-            本次提交标识：<code>{command.commandId}</code>
-          </p>
-        </details>
       </Dialog>
       <Dialog
         open={discard}
@@ -250,7 +238,7 @@ function EditDialog({
           </>
         }
       >
-        <p>放弃只清除本地输入，不撤销已经受理的业务。</p>
+        {command.uncertain && <p>关闭编辑后，仍可查询原提交。</p>}
       </Dialog>
     </>
   );
@@ -276,6 +264,7 @@ function Recovery<T>({
       variant="pending"
       title="核对知识操作回执"
       reference={command.commandId}
+      description={status || command.error}
       actions={
         <Button
           disabled={checking}
@@ -295,15 +284,12 @@ function Recovery<T>({
                     );
                   command.confirmRecoveredReceipt();
                   onRecovered(checked.data);
-                } else
-                  setStatus(
-                    `原操作状态：${result.command.status}。尚不能确定结果，未重复提交。`,
-                  );
+                } else setStatus(`原操作状态：${result.command.status}`);
               })
               .catch((error) =>
                 setStatus(
                   error instanceof ApiError && error.status === 404
-                    ? '暂未检索到已提交回执，不代表原操作未发生；请继续只读核对。'
+                    ? '暂未查到原回执，可稍后再查。'
                     : describeError(error),
                 ),
               )
@@ -313,9 +299,7 @@ function Recovery<T>({
           查询原回执
         </Button>
       }
-    >
-      {status && <p role="status">{status}</p>}
-    </RecoveryBlock>
+    />
   );
 }
 function DraftFields({
@@ -392,8 +376,8 @@ function DraftFields({
           </label>
         </div>
         <p className="caption mt">
-          配置只填本项目 configurationId 与 description；来源可为
-          requirementVersion / file / url，不复制密码、Token、源码或本地目录。
+          配置填写本项目的 configurationId 与 description。来源类型为
+          requirementVersion、file 或 url。
         </p>
       </details>
     </>
@@ -622,9 +606,7 @@ function EntryEditor({
             }
           />
         </fieldset>
-        <p className="caption mt">
-          不保存秘密。知识维护及同步需明确提交，修改保留历史版本。
-        </p>
+        <p className="caption mt">请勿填写密码或令牌。</p>
         {stale && existing && (
           <Notice>
             平台内容已更新，本地正文仍保留。
@@ -696,6 +678,7 @@ function HistoryDialog({
   onClose: () => void;
   restoreMode?: boolean;
 }) {
+  const [restoredRevision, setRestoredRevision] = useState<number>();
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<EntryReply>();
   const [error, setError] = useState('');
@@ -753,10 +736,8 @@ function HistoryDialog({
         zIndex={uiLayers.detail}
       >
         <p className="caption mb">
-          {target.project.name} ·
-          历史正文固定保存，恢复生成新当前修订，不抹去后来历史。
-          {restoreMode &&
-            '请选择需要恢复的正文版本，再核对恢复影响；删除标记不可作为恢复正文。'}
+          {target.project.name}
+          {restoredRevision !== undefined && ` · 已恢复为 r${restoredRevision}`}
         </p>
         {error && <Notice error>{error}</Notice>}
         {loading && <p className="caption">正在读取…</p>}
@@ -777,13 +758,18 @@ function HistoryDialog({
                   <Button kind="small" onClick={() => read(revision.id)}>
                     查看正文
                   </Button>
-                  <Button
-                    kind="small"
-                    disabled={revision.deleted || loading}
-                    onClick={() => prepareRestore(revision.id)}
-                  >
-                    恢复此版本
-                  </Button>
+                  {history.entry.revisionId === revision.id &&
+                  !revision.deleted ? (
+                    <span className="badge">当前</span>
+                  ) : (
+                    <Button
+                      kind="small"
+                      disabled={revision.deleted || loading}
+                      onClick={() => prepareRestore(revision.id)}
+                    >
+                      恢复此版本
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -801,14 +787,14 @@ function HistoryDialog({
                   {selected.revision.content.body || '此修订没有正文。'}
                 </pre>
                 <p className="caption mt">
-                  当前条目{selected.entry.deleted ? '已显式删除' : '仍可访问'}
-                  ；此处只显示所选固定修订。
+                  {selected.entry.deleted
+                    ? '条目已删除'
+                    : `所选修订 r${selected.revision.revisionNo}`}
                 </p>
               </>
             ) : (
               <div className="empty">
                 <h2>选择一个修订</h2>
-                <p>按需读取正文，不默认加载所有历史全文。</p>
               </div>
             )}
           </section>
@@ -820,7 +806,8 @@ function HistoryDialog({
           entryId={entryId}
           preview={restore.preview}
           onClose={() => setRestore(undefined)}
-          onSaved={() => {
+          onSaved={(result) => {
+            setRestoredRevision(result.entry.revisionNo);
             setRestore(undefined);
             reload();
             setSelected(undefined);
@@ -841,7 +828,7 @@ function RestoreDialog({
   target: Target;
   entryId: string;
   preview: z.infer<typeof knowledgeRestorePreviewSchema>;
-  onSaved: () => void;
+  onSaved: (result: EntryReply) => void;
   onClose: () => void;
 }) {
   const command = useBusinessCommand(target.session);
@@ -861,7 +848,7 @@ function RestoreDialog({
         knowledgeEntryResponseSchema,
       ),
     );
-    if (result) onSaved();
+    if (result) onSaved(result);
   }
   return (
     <EditDialog
@@ -881,9 +868,6 @@ function RestoreDialog({
       </p>
       <h3 className="mt">{preview.source.content.title}</h3>
       <pre className="code mt">{preview.source.content.body}</pre>
-      <p className="caption mt">
-        基准在提交前变化会报冲突，不会悄悄覆盖新内容。恢复正文不暗改当前子库组织。
-      </p>
       <Recovery
         projectId={target.project.id}
         operation="knowledge.restore"
@@ -981,6 +965,7 @@ function CompareDialog({
   const [comparison, setComparison] = useState<Comparison | undefined>(
     initialComparison,
   );
+  const [showUnchanged, setShowUnchanged] = useState(false);
   const [round, setRound] = useState(0);
   const [choices, setChoices] = useState<
     Record<string, 'local' | 'remote' | 'merged'>
@@ -1049,6 +1034,7 @@ function CompareDialog({
     setText(next);
     setComparison(undefined);
     setReceipt(undefined);
+    setShowUnchanged(false);
     setChoices({});
     setSelectionHistory(undefined);
     setRound((value) => value + 1);
@@ -1189,11 +1175,18 @@ function CompareDialog({
       setCheckingHistory(false);
     }
   }
+  const unchangedCount =
+    comparison?.items.filter((item) => item.classification === 'unchanged')
+      .length ?? 0;
+  const receiptConflicts =
+    receipt?.results.filter((item) => item.status === 'conflict') ?? [];
+  const receiptSuccesses =
+    receipt?.results.filter((item) => item.status !== 'conflict') ?? [];
   return (
     <EditDialog
       title="导入并比较项目知识"
       command={activeCommand}
-      submitting={commitCommand.pending}
+      submitting={checkingHistory || commitCommand.pending}
       dirty={
         receipt
           ? receipt.results.some((item) => item.status === 'conflict')
@@ -1217,15 +1210,9 @@ function CompareDialog({
         。仅处理本次明确选择的子库/条目；未选项和清单缺席不代表删除。
       </p>
       {error && <Notice error>{error}</Notice>}
-      {checkingHistory && <Notice>正在核对本人已有选择回执…</Notice>}
       {historyError && (
         <Notice error>
           {historyError} 当前未确认已有回执，未开放再次提交。
-        </Notice>
-      )}
-      {initialComparison && (
-        <Notice>
-          已打开原比较范围。请核对两端内容并逐项选择；打开链接不会自动写入知识。
         </Notice>
       )}
       {compareCommand.error && comparison && (
@@ -1313,8 +1300,7 @@ function CompareDialog({
             明确作为新条目复制，不复用原项目条目身份（引用仍需核对）
           </label>
           <p className="caption mt">
-            支持知识导出包或 upsert / explicitDelete
-            清单，最多100项。已映射UUID须属于所选子库；同名/同哈希只提示候选，不自动合并。不上传源码、目录或凭据。
+            支持知识导出包或 upsert / explicitDelete 清单，最多 100 项。
           </p>
           <div className="row mt">
             <Button
@@ -1351,143 +1337,158 @@ function CompareDialog({
       )}
       {comparison && (
         <div className="stack mt">
-          {comparison.items.map((item) => (
-            <section key={item.changeId} className="card pad">
-              <div className="between">
-                <h3>
-                  {item.localContent?.title ??
-                    item.remoteIndex?.title ??
-                    item.localId}
-                </h3>
-                <span
-                  className={`badge ${item.classification === 'conflict' ? 'amber' : item.classification === 'explicitDelete' ? 'red' : ''}`}
-                >
-                  {classify[item.classification]}
-                </span>
-              </div>
-              <p className="caption mt">{item.reason}</p>
-              {item.matchCandidates.length > 0 && (
-                <div className="notice mt">
-                  发现可能同名的正式条目；不会自动当作同一身份。
-                  <div className="row wrap mt">
-                    {item.matchCandidates.map((candidate) => (
-                      <Button
-                        key={candidate.id}
-                        kind="small"
-                        disabled={
-                          locked ||
-                          Boolean(receipt) ||
-                          hasPriorSelection ||
-                          Boolean(initialComparison)
-                        }
-                        onClick={() => mapCandidate(item, candidate.id)}
-                      >
-                        明确映射 {candidate.title} · {candidate.id.slice(0, 8)}
-                      </Button>
-                    ))}
-                  </div>
+          {unchangedCount > 0 && (
+            <Button
+              kind="small"
+              onClick={() => setShowUnchanged(!showUnchanged)}
+            >
+              {showUnchanged ? '收起' : '查看'}未变化条目（{unchangedCount}）
+            </Button>
+          )}
+          {comparison.items
+            .filter(
+              (item) => item.classification !== 'unchanged' || showUnchanged,
+            )
+            .map((item) => (
+              <section key={item.changeId} className="card pad">
+                <div className="between">
+                  <h3>
+                    {item.localContent?.title ??
+                      item.remoteIndex?.title ??
+                      item.localId}
+                  </h3>
+                  <span
+                    className={`badge ${item.classification === 'conflict' ? 'amber' : item.classification === 'explicitDelete' ? 'red' : ''}`}
+                  >
+                    {classify[item.classification]}
+                  </span>
                 </div>
-              )}
-              {item.localOperation !== null &&
-                item.classification !== 'unchanged' && (
-                  <>
-                    <div className="two mt">
-                      <div>
-                        <span className="caption">本地提出的内容</span>
-                        <pre className="code">
-                          {item.localContent?.body ??
-                            '明确删除此条目的当前入口，保留历史。'}
-                        </pre>
-                      </div>
-                      <div>
-                        <span className="caption">
-                          平台比较时内容
-                          {item.remoteIndex
-                            ? ` · r${item.remoteIndex.revisionNo}`
-                            : ''}
-                          {item.remoteDeleted ? ' · 已删除' : ''}
-                        </span>
-                        <pre className="code">
-                          {item.remoteContent?.body ?? '平台没有已映射条目。'}
-                        </pre>
-                      </div>
-                    </div>
-                    <fieldset
-                      disabled={locked || Boolean(receipt) || hasPriorSelection}
-                      style={{ border: 0, padding: 0, margin: 0 }}
-                    >
-                      <div className="row wrap mt">
-                        {(
-                          [
-                            'local',
-                            'remote',
-                            ...(item.localOperation === 'upsert'
-                              ? ['merged']
-                              : []),
-                          ] as ('local' | 'remote' | 'merged')[]
-                        ).map((choice) => (
-                          <label className="row" key={choice}>
-                            <input
-                              type="radio"
-                              name={`knowledge-choice-${item.changeId}`}
-                              checked={choices[item.changeId] === choice}
-                              onChange={() => {
-                                setChoices((values) => ({
-                                  ...values,
-                                  [item.changeId]: choice,
-                                }));
-                                if (choice === 'merged' && item.localContent)
-                                  setMerged((values) => ({
-                                    ...values,
-                                    [mergeKey(item)]:
-                                      values[mergeKey(item)] ??
-                                      draftFromKnowledge(item.localContent!),
-                                  }));
-                              }}
-                            />
-                            {choice === 'local'
-                              ? item.localOperation === 'explicitDelete'
-                                ? '明确删除'
-                                : '保留本地内容'
-                              : choice === 'remote'
-                                ? '保留平台内容'
-                                : '人工编辑合并内容'}
-                          </label>
-                        ))}
+                <p className="caption mt">{item.reason}</p>
+                {item.matchCandidates.length > 0 && (
+                  <div className="notice mt">
+                    发现可能同名的正式条目；不会自动当作同一身份。
+                    <div className="row wrap mt">
+                      {item.matchCandidates.map((candidate) => (
                         <Button
+                          key={candidate.id}
                           kind="small"
-                          onClick={() =>
-                            setChoices((values) => {
-                              const next = { ...values };
-                              delete next[item.changeId];
-                              return next;
-                            })
+                          disabled={
+                            locked ||
+                            Boolean(receipt) ||
+                            hasPriorSelection ||
+                            Boolean(initialComparison)
                           }
+                          onClick={() => mapCandidate(item, candidate.id)}
                         >
-                          本轮不提交
+                          明确映射 {candidate.title} ·{' '}
+                          {candidate.id.slice(0, 8)}
                         </Button>
-                      </div>
-                      {choices[item.changeId] === 'merged' && (
-                        <div className="mt">
-                          <DraftFields
-                            value={
-                              merged[mergeKey(item)] ??
-                              draftFromKnowledge(item.localContent!)
-                            }
-                            onChange={(draft) =>
-                              setMerged((values) => ({
-                                ...values,
-                                [mergeKey(item)]: draft,
-                              }))
-                            }
-                          />
-                        </div>
-                      )}
-                    </fieldset>
-                  </>
+                      ))}
+                    </div>
+                  </div>
                 )}
-            </section>
-          ))}
+                {item.localOperation !== null &&
+                  item.classification !== 'unchanged' && (
+                    <>
+                      <div className="two mt">
+                        <div>
+                          <span className="caption">本地提出的内容</span>
+                          <pre className="code">
+                            {item.localContent?.body ??
+                              '明确删除此条目的当前入口，保留历史。'}
+                          </pre>
+                        </div>
+                        <div>
+                          <span className="caption">
+                            平台比较时内容
+                            {item.remoteIndex
+                              ? ` · r${item.remoteIndex.revisionNo}`
+                              : ''}
+                            {item.remoteDeleted ? ' · 已删除' : ''}
+                          </span>
+                          <pre className="code">
+                            {item.remoteContent?.body ?? '平台没有已映射条目。'}
+                          </pre>
+                        </div>
+                      </div>
+                      <fieldset
+                        disabled={
+                          locked || Boolean(receipt) || hasPriorSelection
+                        }
+                        style={{ border: 0, padding: 0, margin: 0 }}
+                      >
+                        <div className="row wrap mt">
+                          {(
+                            [
+                              'local',
+                              'remote',
+                              ...(item.localOperation === 'upsert'
+                                ? ['merged']
+                                : []),
+                            ] as ('local' | 'remote' | 'merged')[]
+                          ).map((choice) => (
+                            <label className="row" key={choice}>
+                              <input
+                                type="radio"
+                                name={`knowledge-choice-${item.changeId}`}
+                                checked={choices[item.changeId] === choice}
+                                onChange={() => {
+                                  setChoices((values) => ({
+                                    ...values,
+                                    [item.changeId]: choice,
+                                  }));
+                                  if (choice === 'merged' && item.localContent)
+                                    setMerged((values) => ({
+                                      ...values,
+                                      [mergeKey(item)]:
+                                        values[mergeKey(item)] ??
+                                        draftFromKnowledge(item.localContent!),
+                                    }));
+                                }}
+                              />
+                              {choice === 'local'
+                                ? item.localOperation === 'explicitDelete'
+                                  ? '明确删除'
+                                  : '保留本地内容'
+                                : choice === 'remote'
+                                  ? '保留平台内容'
+                                  : '人工编辑合并内容'}
+                            </label>
+                          ))}
+                          <Button
+                            kind="small"
+                            onClick={() =>
+                              setChoices((values) => {
+                                const next = { ...values };
+                                delete next[item.changeId];
+                                return next;
+                              })
+                            }
+                          >
+                            本轮不提交
+                          </Button>
+                        </div>
+                        {choices[item.changeId] === 'merged' && (
+                          <div className="mt">
+                            <DraftFields
+                              value={
+                                merged[mergeKey(item)] ??
+                                draftFromKnowledge(item.localContent!)
+                              }
+                              onChange={(draft) =>
+                                setMerged((values) => ({
+                                  ...values,
+                                  [mergeKey(item)]: draft,
+                                }))
+                              }
+                            />
+                          </div>
+                        )}
+                      </fieldset>
+                    </>
+                  )}
+              </section>
+            ))}
         </div>
       )}
       {hasPriorSelection && (
@@ -1546,51 +1547,65 @@ function CompareDialog({
         <Notice
           error={receipt.results.some((item) => item.status === 'conflict')}
         >
-          已处理 {receipt.results.length} 项，其中冲突{' '}
-          {receipt.results.filter((item) => item.status === 'conflict').length}{' '}
-          项。
-          {receipt.results.map((item) => {
-            const compared = comparison?.items.find(
-              (candidate) => candidate.changeId === item.changeId,
-            );
-            const title =
-              compared?.remoteIndex?.title ??
-              compared?.localContent?.title ??
-              compared?.localId ??
-              item.entryId ??
-              item.changeId;
-            return (
-              <p key={item.changeId}>
-                <strong>{title}</strong>：
-                {
-                  (
-                    {
-                      created: '已新建',
-                      updated: '已保存',
-                      deleted: '已删除当前入口',
-                      keptRemote: '保留平台，未写入',
-                      unchanged: '内容未变',
-                      conflict: '冲突，未覆盖',
-                    } as const
-                  )[item.status]
-                }
-                {item.code === 'STALE_BASE_REVISION'
-                  ? '：比较后的平台内容已变化'
-                  : item.code
-                    ? `：需核对前置条件（${item.code}）`
-                    : ''}
-                {item.status === 'conflict' && item.remoteCurrent && (
-                  <>
-                    {' '}
-                    （比较基准 r{compared?.remoteIndex?.revisionNo ?? '—'}
-                    {' → '}回执时平台 r{item.remoteCurrent.revisionNo}；
-                    本地输入保留，平台当前内容未覆盖）
-                  </>
-                )}
-              </p>
+          已处理 {receipt.results.length} 项
+          {receiptConflicts.length > 0 &&
+            `，其中冲突 ${receiptConflicts.length} 项`}
+          。
+          {[receiptConflicts, receiptSuccesses].map((items, group) => {
+            if (!items.length) return null;
+            const rows = items.map((item) => {
+              const compared = comparison?.items.find(
+                (candidate) => candidate.changeId === item.changeId,
+              );
+              const title =
+                compared?.remoteIndex?.title ??
+                compared?.localContent?.title ??
+                compared?.localId ??
+                item.entryId ??
+                item.changeId;
+              return (
+                <p key={item.changeId}>
+                  <strong>{title}</strong>：
+                  {
+                    (
+                      {
+                        created: '已新建',
+                        updated: '已保存',
+                        deleted: '已删除当前入口',
+                        keptRemote: '保留平台，未写入',
+                        unchanged: '内容未变',
+                        conflict: '冲突，未覆盖',
+                      } as const
+                    )[item.status]
+                  }
+                  {item.code === 'STALE_BASE_REVISION'
+                    ? '：比较后的平台内容已变化'
+                    : item.code
+                      ? `：需核对前置条件（${item.code}）`
+                      : ''}
+                  {item.status === 'conflict' && item.remoteCurrent && (
+                    <>
+                      {' '}
+                      （比较基准 r{compared?.remoteIndex?.revisionNo ?? '—'}
+                      {' → '}回执时平台 r{item.remoteCurrent.revisionNo}；
+                      本地输入保留，平台当前内容未覆盖）
+                    </>
+                  )}
+                </p>
+              );
+            });
+            return group === 0 ? (
+              <section key="conflicts">
+                {rows}
+                <p>冲突项保留本地输入，可重新比较。</p>
+              </section>
+            ) : (
+              <details key="saved">
+                <summary>查看已处理的 {items.length} 项</summary>
+                {rows}
+              </details>
             );
           })}
-          冲突条目的本地输入与平台当前修订均保留。可保持本地输入重新比较。
         </Notice>
       )}
       {comparison && (
@@ -1681,8 +1696,7 @@ function ExportDialog({
       }
     >
       <p className="caption">
-        {project.name} ·
-        明确选择本次导出条目，固定所选内容修订；不将当前页默当完整项目。每包最多20项，更多条目可分批导出。
+        {project.name} · 导出所选条目的固定修订，每包最多 20 项。
       </p>
       {error && <Notice error>{error}</Notice>}
       <div className="stack mt">
@@ -1722,7 +1736,6 @@ function ExportDialog({
 }
 
 export function KnowledgePage({ project }: { project: Project }) {
-  const { message } = App.useApp();
   const [spaces, setSpaces] = useState<KSpace[]>([]);
   const [spaceId, setSpaceId] = useState('');
   const [query, setQuery] = useState('');
@@ -1890,9 +1903,8 @@ export function KnowledgePage({ project }: { project: Project }) {
         if (generation.current === epoch) setLoading(false);
       });
   }
-  function changed(target: Project, description = '已确认保存知识资料') {
+  function changed(target: Project) {
     if (currentProject.current === target.id) setRefresh((value) => value + 1);
-    void message.success(`项目“${target.name}”：${description}。`);
   }
   function edit(entry: KnowledgeIndexItem) {
     const target = { project, session: crypto.randomUUID() };
@@ -1943,7 +1955,6 @@ export function KnowledgePage({ project }: { project: Project }) {
         <div>
           <div className="eyebrow">PROJECT KNOWLEDGE</div>
           <h1>项目知识</h1>
-          <p>轻索引与独立条目，按需读取；所有项目成员可维护。</p>
         </div>
         <div className="row wrap">
           <Button
@@ -2005,10 +2016,7 @@ export function KnowledgePage({ project }: { project: Project }) {
           />
         </label>
         <div className="row wrap knowledge-filter-actions">
-          <Tooltip
-            title="开启后，列表一并显示已删除的知识条目。可查看它们的版本历史，也可选择历史正文恢复条目。"
-            trigger={['hover', 'focus']}
-          >
+          <Tooltip title="显示已删除的条目" trigger={['hover', 'focus']}>
             <span>
               <FilterToggle
                 label="显示已删除条目"
@@ -2134,7 +2142,7 @@ export function KnowledgePage({ project }: { project: Project }) {
       )}
       <div className="between mt">
         <span className="caption">
-          已加载 {entries.length} 条轻索引{hasMore ? '，仍有更多条目' : ''}。
+          已加载 {entries.length} 条{hasMore ? '，仍有更多条目' : ''}。
         </span>
         {hasMore && (
           <Button disabled={loading} onClick={more}>
@@ -2186,7 +2194,7 @@ export function KnowledgePage({ project }: { project: Project }) {
           {...remove}
           onClose={() => setRemove(undefined)}
           onSaved={() => {
-            changed(remove.target.project, '已删除当前入口，历史保留');
+            changed(remove.target.project);
             setRemove(undefined);
           }}
         />
@@ -2230,180 +2238,6 @@ export function KnowledgePage({ project }: { project: Project }) {
           onClose={() => setExporting(undefined)}
         />
       )}
-    </div>
-  );
-}
-
-export function KnowledgeReferenceCandidates({
-  projectId,
-  remaining,
-  onAdd,
-}: {
-  projectId: string | null;
-  remaining: number;
-  onAdd: (reference: PreparedReference) => void;
-}) {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [sourceProject, setSourceProject] = useState(projectId ?? '');
-  const [entries, setEntries] = useState<KnowledgeIndexItem[]>([]);
-  const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const generation = useRef(0);
-  useEffect(() => {
-    const abort = new AbortController();
-    void api('/me', { signal: abort.signal }, meSchema)
-      .then((result) => {
-        setProjects(result.projects);
-        if (!sourceProject && result.projects[0])
-          setSourceProject(result.projects[0].id);
-      })
-      .catch((failure) => {
-        if (!abort.signal.aborted) setError(describeError(failure));
-      });
-    return () => abort.abort();
-  }, []);
-  useEffect(() => {
-    if (!sourceProject) return;
-    const abort = new AbortController();
-    generation.current++;
-    setSelected([]);
-    setEntries([]);
-    setLoading(true);
-    setError('');
-    const params = new URLSearchParams({ query, limit: '30' });
-    void api(
-      `${base(sourceProject)}/entries?${params}`,
-      { signal: abort.signal },
-      knowledgeIndexResponseSchema,
-    )
-      .then((result) => {
-        if (!abort.signal.aborted) {
-          setEntries(result.entries);
-          setCursor(result.nextCursor);
-        }
-      })
-      .catch((failure) => {
-        if (!abort.signal.aborted) setError(describeError(failure));
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
-      });
-    return () => abort.abort();
-  }, [sourceProject, query]);
-  function more() {
-    if (!cursor || loading) return;
-    const epoch = generation.current;
-    setLoading(true);
-    const params = new URLSearchParams({ query, limit: '30', afterId: cursor });
-    void api(
-      `${base(sourceProject)}/entries?${params}`,
-      {},
-      knowledgeIndexResponseSchema,
-    )
-      .then((result) => {
-        if (epoch === generation.current) {
-          setEntries((items) => [...items, ...result.entries]);
-          setCursor(result.nextCursor);
-        }
-      })
-      .catch((failure) => {
-        if (epoch === generation.current) setError(describeError(failure));
-      })
-      .finally(() => {
-        if (epoch === generation.current) setLoading(false);
-      });
-  }
-  return (
-    <div className="knowledge-page">
-      <div className="formgrid">
-        <label className="field-label">
-          明确来源项目
-          <select
-            value={sourceProject}
-            onChange={(event) => setSourceProject(event.target.value)}
-          >
-            <option value="">请选择来源项目</option>
-            {projects.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field-label">
-          查找知识索引
-          <input
-            className="field"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="标题、标签或正文关键词"
-          />
-        </label>
-      </div>
-      <p className="caption mt">
-        这里仅展示轻索引。添加的是固定修订引用，尚未读取正文；来源与写入目标分开，发送时重新检查权限。
-      </p>
-      {error && <Notice error>{error}</Notice>}
-      {loading && <p className="caption mt">正在检索索引…</p>}
-      <div className="stack mt">
-        {entries.map((entry) => (
-          <label className="row" key={entry.id}>
-            <input
-              type="checkbox"
-              checked={selected.includes(entry.id)}
-              disabled={
-                remaining <= 0 ||
-                (selected.length >= remaining && !selected.includes(entry.id))
-              }
-              onChange={(event) =>
-                setSelected((items) =>
-                  event.target.checked
-                    ? [...items, entry.id]
-                    : items.filter((id) => id !== entry.id),
-                )
-              }
-            />
-            <span className="grow">
-              <strong>{entry.title}</strong>
-              <span className="caption">
-                {' '}
-                · r{entry.revisionNo}
-                <br />
-                {entry.summary}
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
-      {!loading && !error && sourceProject && !entries.length && (
-        <p className="caption mt">没有可引用条目。</p>
-      )}
-      <div className="row wrap mt">
-        {cursor && (
-          <Button disabled={loading} onClick={more}>
-            加载更多索引
-          </Button>
-        )}
-        <Button
-          kind="primary"
-          disabled={!selected.length || selected.length > remaining || loading}
-          onClick={() => {
-            const projectName =
-              projects.find((item) => item.id === sourceProject)?.name ??
-              '来源项目';
-            for (const entry of entries.filter((item) =>
-              selected.includes(item.id),
-            ))
-              onAdd(pinKnowledgeReference(entry, projectName));
-            setSelected([]);
-          }}
-        >
-          添加所选固定引用
-        </Button>
-      </div>
     </div>
   );
 }

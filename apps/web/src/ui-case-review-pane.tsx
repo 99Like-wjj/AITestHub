@@ -196,7 +196,7 @@ export function UiCaseReviewPane({
               disabled={saving || approvalReasons?.length !== 0}
               onClick={onApprove}
             >
-              审批通过
+              {draft ? '放弃草稿并通过' : '审批通过'}
             </Button>
           </Space>
         </div>

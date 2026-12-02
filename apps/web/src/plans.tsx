@@ -1,4 +1,4 @@
-import { InlineNotice } from './inline-notice';
+import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -141,27 +141,17 @@ function PlanNameEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [name, setName] = useState('');
   const [form] = Form.useForm<{ name: string }>();
-  const { modal } = App.useApp();
   const command = usePlanningCommand(
     projectId,
     plan ? `${projectId}:${plan.id}:name` : null,
   );
   useEffect(() => {
-    setName(plan?.name ?? '');
     form.setFieldsValue({ name: plan?.name ?? '' });
   }, [plan, form]);
   const close = () => {
     if (command.pending) return;
-    if (plan && name !== plan.name && !command.uncertain)
-      modal.confirm({
-        title: '放弃尚未保存的名称修改？',
-        okText: '放弃修改',
-        cancelText: '继续编辑',
-        onOk: onClose,
-      });
-    else onClose();
+    onClose();
   };
   return (
     <Modal
@@ -189,9 +179,6 @@ function PlanNameEditor({
       <Form
         form={form}
         layout="vertical"
-        onValuesChange={(values: { name?: string }) =>
-          setName(values.name ?? '')
-        }
         onFinish={async (values: { name: string }) => {
           if (!plan) return;
           const receipt = await command.run(
@@ -288,7 +275,8 @@ function PlanEditor({
     locked = pending || command.uncertain;
   const [error, setError] = useState<string>();
   const [discard, setDiscard] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const initialFields = useRef('');
+  const initialCaseIds = useRef<string[]>([]);
   const selectedVersion: string | undefined = Form.useWatch(
     'requirementVersionId',
     form,
@@ -298,7 +286,6 @@ function PlanEditor({
     const controller = new AbortController();
     form.resetFields();
     setError(undefined);
-    setDirty(false);
     setDiscard(false);
     setLoading(true);
     setExcludedHandoffCount(0);
@@ -312,7 +299,9 @@ function PlanEditor({
         ? { requirementVersionId: plan.requirementVersionId }
         : {}),
     });
-    setCaseIds(plan?.items.map((item) => item.caseId) ?? []);
+    initialFields.current = JSON.stringify(form.getFieldsValue(true));
+    initialCaseIds.current = plan?.items.map((item) => item.caseId) ?? [];
+    setCaseIds(initialCaseIds.current);
     void Promise.all([
       kind === 'UI'
         ? api(
@@ -322,7 +311,12 @@ function PlanEditor({
           ).then((result) => result.assets)
         : api(
             `/projects/${projectId}/api-automation`,
-            { method: 'POST', body: { op: 'list' }, signal: controller.signal },
+            {
+              method: 'POST',
+              readOnly: true,
+              body: { op: 'list' },
+              signal: controller.signal,
+            },
             apiAutomationListSchema,
           ).then((result) => [...result.scenarios, ...result.cases]),
       api(
@@ -390,7 +384,9 @@ function PlanEditor({
                     (entry) => entry.caseId === item.id,
                   ),
             );
-            setCaseIds(selected.map((item) => item.id));
+            initialCaseIds.current = selected.map((item) => item.id);
+            initialFields.current = JSON.stringify(form.getFieldsValue(true));
+            setCaseIds(initialCaseIds.current);
             setExcludedHandoffCount(handoff.caseIds.length - selected.length);
           }
         }
@@ -405,7 +401,13 @@ function PlanEditor({
   }, [open, plan, handoff, projectId, kind, form]);
   function requestClose() {
     if (pending) return;
-    if (dirty) setDiscard(true);
+    if (
+      refreshCaseIds.length ||
+      JSON.stringify(form.getFieldsValue(true)) !== initialFields.current ||
+      caseIds.length !== initialCaseIds.current.length ||
+      caseIds.some((id) => !initialCaseIds.current.includes(id))
+    )
+      setDiscard(true);
     else onClose();
   }
   async function save(values: {
@@ -465,7 +467,6 @@ function PlanEditor({
       },
     );
     if (receipt) {
-      setDirty(false);
       await onSaved();
       onClose();
     }
@@ -566,19 +567,6 @@ function PlanEditor({
         }
         destroyOnHidden
       >
-        <InlineNotice
-          title={
-            kind === 'UI'
-              ? 'UI 计划保存时固定已审快照，不会随草稿或新需求版本漂移。'
-              : '接口计划关联用例，真正开始时锁定最新有效的可回归修订。'
-          }
-          description={
-            kind === 'UI'
-              ? '同一需求下可逐条选入。切换资料时会重新核对已选范围，同版修改可逐条刷新用例修订。'
-              : '可选择本项目各需求的接口用例。开始预览显示试跑资格和目标环境缺口。'
-          }
-          className="section-alert"
-        />
         {invalidSelection && !loading && (
           <Alert
             type="warning"
@@ -608,7 +596,6 @@ function PlanEditor({
           command={command}
           schema={planReceiptSchema}
           onRecovered={() => {
-            setDirty(false);
             void onSaved().then(onClose);
           }}
         />
@@ -616,7 +603,6 @@ function PlanEditor({
           form={form}
           layout="vertical"
           onValuesChange={(changed: Partial<PlanFields>) => {
-            setDirty(true);
             if ('requirementVersionId' in changed) {
               setRefreshCaseIds([]);
               if (!plan) setCaseIds([]);
@@ -703,12 +689,11 @@ function PlanEditor({
             此计划引用旧资料。选择当前资料后，从原已选用例中核对并保存新范围。
           </p>
         )}
-        <Typography.Paragraph>
-          已明确选择 {caseIds.length} 条。
-          {kind === 'UI'
-            ? '新增或换版时使用当前已批准的用例。'
-            : '开始前会展示全部缺口，手动有效子集须再次明确选择。'}
-        </Typography.Paragraph>
+        <p>
+          已选择 {caseIds.length} 条用例。
+          {refreshCaseIds.length > 0 &&
+            `其中 ${refreshCaseIds.length} 条将更新到当前批准修订。`}
+        </p>
         <div className="mt" aria-busy={loading}>
           {loading && (
             <p className="caption" role="status">
@@ -745,7 +730,6 @@ function PlanEditor({
                         setRefreshCaseIds((current) =>
                           current.filter((id) => id !== asset.id),
                         );
-                      setDirty(true);
                     }}
                   />
                   <span className="grow">
@@ -816,7 +800,6 @@ function PlanEditor({
                             ? [...ids, asset.id]
                             : ids.filter((id) => id !== asset.id),
                         );
-                        setDirty(true);
                       }}
                     >
                       将 {asset.title} 更新到当前已批准修订
@@ -851,7 +834,6 @@ function PlanEditor({
                 disabled={locked}
                 onChange={() => {
                   setCaseIds(caseIds.filter((item) => item !== id));
-                  setDirty(true);
                 }}
               />
               <span>
@@ -901,11 +883,7 @@ function PlanEditor({
             </Button>
           </Space>
         }
-      >
-        <Typography.Paragraph>
-          只有保存才生成新计划修订；现有固定历史不被本地草稿改变。
-        </Typography.Paragraph>
-      </Modal>
+      />
     </>
   );
 }
@@ -965,7 +943,7 @@ export function PlansPage({
   const [detailLoading, setDetailLoading] = useState(false);
   const [uiScope, setUiScope] = useState<UiScope | null>(null);
   const [scopeError, setScopeError] = useState<string>();
-  const [scopeDownloadNotice, setScopeDownloadNotice] = useState<string>();
+  const [copied, markCopied] = useCopyFeedback();
   const [preview, setPreview] = useState<StartPreview | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [overlapConfirmed, setOverlapConfirmed] = useState(false);
@@ -1103,7 +1081,6 @@ export function PlansPage({
     setDetail(null);
     setDetailLoading(true);
     setScopeError(undefined);
-    setScopeDownloadNotice(undefined);
     setUiScope(null);
     try {
       const result = await api(
@@ -1198,7 +1175,6 @@ export function PlansPage({
       link.download = `AITestHub-UI-plan-${current.plan.planRevisionId}.json`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setScopeDownloadNotice('固定范围文件已交给浏览器下载。');
     } catch (error) {
       if (generation === detailGeneration.current)
         setScopeError(describeError(error));
@@ -1272,7 +1248,6 @@ export function PlansPage({
       <PageHeading
         primaryLayout
         title="测试计划"
-        description="UI 固定已审范围；接口每轮开始采用所引用用例的最新已审修订。"
         actions={
           <Button
             type="primary"
@@ -1623,11 +1598,6 @@ export function PlansPage({
             )}
             {uiScope && (
               <>
-                <InlineNotice
-                  title="固定范围已读取"
-                  description="由你在本地 AI 中配置官方 MCP、UI 执行 Skill 与 Ego 后发起。此处仅提供范围与指引，不代表浏览器执行已开始。"
-                  className="section-alert"
-                />
                 <Descriptions
                   column={1}
                   items={[
@@ -1665,13 +1635,15 @@ export function PlansPage({
                       .writeText(
                         `AITestHub 本地 UI 执行范围\n平台：${window.location.origin}\n项目：${project.id}\n计划：${current.plan.id}\n固定计划修订：${current.plan.planRevisionId}\n请通过官方 MCP 当前权限领取此固定范围，核对环境后由本地 UI 执行 Skill 与 Ego 执行并回传。保留真实观察与证据；未知副作用先核实，不重复提交。`,
                       )
-                      .then(() => message.success('已复制固定范围指引'))
+                      .then(() => markCopied(current.plan.planRevisionId))
                       .catch(() =>
                         message.error('剪贴板不可用，请手动复制修订 ID'),
                       );
                   }}
                 >
-                  复制本地范围指引
+                  {copied === uiScope.plan.planRevisionId
+                    ? '已复制'
+                    : '复制本地范围指引'}
                 </Button>
                 <Button
                   className="section-alert"
@@ -1681,11 +1653,6 @@ export function PlansPage({
                 >
                   导出固定范围
                 </Button>
-                {scopeDownloadNotice && (
-                  <span className="caption" role="status">
-                    {scopeDownloadNotice}
-                  </span>
-                )}
               </>
             )}
           </>
@@ -1734,9 +1701,6 @@ export function PlansPage({
         }
         destroyOnHidden
       >
-        <Typography.Paragraph>
-          逐条展示当前资格。手动执行子集时请确认范围。实际开始时锁定最新可回归修订并校验目标环境。
-        </Typography.Paragraph>
         {(queueError || queueCommand.error) && (
           <Alert
             type="error"
@@ -1848,10 +1812,16 @@ export function PlansPage({
                       请求 {queue.request.id}；runId：
                       {queue.request.runId ?? '尚未产生'}
                     </Typography.Text>
-                    <Typography.Text>
-                      {queue.request.reasonCode ?? '尚无补充原因'}
-                      。排队不代表真实测试已开始或完成。
-                    </Typography.Text>
+                    {queue.request.reasonCode && (
+                      <Typography.Text>
+                        {queue.request.reasonCode}
+                      </Typography.Text>
+                    )}
+                    {queue.request.state === 'queued' && (
+                      <Typography.Text>
+                        正在排队，尚未开始执行。
+                      </Typography.Text>
+                    )}
                     <Button onClick={() => void refreshRequest()}>
                       刷新原请求状态
                     </Button>

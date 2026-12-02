@@ -55,12 +55,14 @@ export function ApiCatalogImportDialog({
   const [previewing, setPreviewing] = useState(false);
   const [fileError, setFileError] = useState<string>();
   const [materialOpen, setMaterialOpen] = useState(false);
+  const [showUnchanged, setShowUnchanged] = useState(false);
   const [basis, setBasis] = useState<ImportBasis>();
   const command = useBusinessCommand(session);
   const busy = command.pending || previewing || command.uncertain;
 
   function resetPreview(change: () => void) {
     change();
+    setShowUnchanged(false);
     setPreview(undefined);
     setSelection([]);
     command.setError(undefined);
@@ -79,7 +81,11 @@ export function ApiCatalogImportDialog({
         command.setError(undefined);
         const result = await api(
           path,
-          { method: 'POST', body: { op: 'preview-import', input } },
+          {
+            method: 'POST',
+            readOnly: true,
+            body: { op: 'preview-import', input },
+          },
           apiCatalogImportPreviewResultSchema,
         );
         setPreview(result);
@@ -253,7 +259,24 @@ export function ApiCatalogImportDialog({
             {preview.candidates.length === 0 && (
               <p className="caption">没有可导入的定义。</p>
             )}
+            {preview.candidates.some(
+              (candidate) => candidate.operation === 'skip',
+            ) && (
+              <Button
+                type="link"
+                onClick={() => setShowUnchanged(!showUnchanged)}
+              >
+                {showUnchanged ? '收起' : '查看'}无变化接口（
+                {
+                  preview.candidates.filter(
+                    (candidate) => candidate.operation === 'skip',
+                  ).length
+                }
+                ）
+              </Button>
+            )}
             {preview.candidates.map((candidate, index) => {
+              if (candidate.operation === 'skip' && !showUnchanged) return null;
               const selected = selection.find((item) => item.index === index);
               return (
                 <div className="api-catalog-definition-group" key={index}>

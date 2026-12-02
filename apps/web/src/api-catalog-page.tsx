@@ -233,9 +233,12 @@ export function ApiCatalogPage({
   const [dialog, setDialog] = useState<Dialog>();
   const [history, setHistory] = useState(false);
   const [draft, setDraft] = useState(() => makeCatalogDraft());
-  const [dirty, setDirty] = useState(false);
+  const [savedDraft, setSavedDraft] = useState(draft);
   const [restoredFrom, setRestoredFrom] =
     useState<NonNullable<ApiCatalogGetResult['revision']>>();
+  const dirty =
+    Boolean(restoredFrom) ||
+    JSON.stringify(draft) !== JSON.stringify(savedDraft);
   const [cloning, setCloning] = useState(false);
   const revision = details?.revision;
   const selected = nodes.find((node) => node.id === route.id) ?? details?.node;
@@ -304,7 +307,6 @@ export function ApiCatalogPage({
   useEffect(() => {
     setDetails(undefined);
     setDetailError(undefined);
-    setDirty(false);
     setRestoredFrom(undefined);
     if (!route.id) return;
     const controller = new AbortController();
@@ -319,7 +321,9 @@ export function ApiCatalogPage({
       (result) => {
         if (!controller.signal.aborted) {
           setDetails(result);
-          setDraft(makeCatalogDraft(result.revision?.definition));
+          const loadedDraft = makeCatalogDraft(result.revision?.definition);
+          setDraft(loadedDraft);
+          setSavedDraft(loadedDraft);
         }
       },
       (failure: unknown) => {
@@ -367,7 +371,7 @@ export function ApiCatalogPage({
     });
   }
   function changed(node?: ApiCatalogNode) {
-    setDirty(false);
+    setSavedDraft(draft);
     setRestoredFrom(undefined);
     setDialog(undefined);
     setReload((count) => count + 1);
@@ -396,7 +400,6 @@ export function ApiCatalogPage({
       ),
     );
     if (result) {
-      void message.success('已保存接口修订 r' + result.revisionNumber);
       changed(result);
     }
   }
@@ -422,7 +425,6 @@ export function ApiCatalogPage({
       setRestoredFrom(source);
       setDraft(makeCatalogDraft(source.definition));
       changeTab('edit');
-      setDirty(true);
     });
   }
   function openRequestDebugger() {
@@ -478,13 +480,13 @@ export function ApiCatalogPage({
   );
   const tab = route.tab;
   useEffect(() => {
-    if (allowed && route.runId && route.attemptId)
+    if (allowed && !loading && folders.length && route.runId && route.attemptId)
       setDialog({
         session: crypto.randomUUID(),
         kind: 'diagnostic',
         origin: { runId: route.runId, attemptId: route.attemptId },
       });
-  }, [allowed, route.runId, route.attemptId]);
+  }, [allowed, loading, Boolean(folders.length), route.runId, route.attemptId]);
   function closeDiagnostic() {
     const location = query();
     location.delete('diagnosticRunId');
@@ -514,7 +516,11 @@ export function ApiCatalogPage({
       openSourceDraft(
         await api(
           base,
-          { method: 'POST', body: { op: 'preview-clone', input } },
+          {
+            method: 'POST',
+            readOnly: true,
+            body: { op: 'preview-clone', input },
+          },
           apiCatalogSourceDraftSchema,
         ),
       );
@@ -529,7 +535,6 @@ export function ApiCatalogPage({
       <PageHeading
         primaryLayout
         title="接口管理"
-        description="按产品模块管理接口契约、调试与引用。"
         actions={
           <>
             <Button type="text" onClick={() => setHistory(true)}>
@@ -614,13 +619,16 @@ export function ApiCatalogPage({
           )}
           {error && <Alert type="error" title={error} showIcon />}
           {detailError && <Alert type="error" title={detailError} showIcon />}
-          {!allowed && route.runId && route.attemptId && (
-            <Alert
-              type="warning"
-              title="当前角色只能查看原诊断，创建接口需要项目测试角色。"
-              showIcon
-            />
-          )}
+          {route.runId &&
+            route.attemptId &&
+            !loading &&
+            (!allowed || !folders.length) && (
+              <p className="caption">
+                {!allowed
+                  ? '创建接口需要项目测试角色。'
+                  : '请先创建目标功能目录。'}
+              </p>
+            )}
           {isInterface ? (
             details && revision ? (
               <section className="card api-catalog-detail">
@@ -714,13 +722,14 @@ export function ApiCatalogPage({
                       label: '定义编辑',
                       children: (
                         <>
-                          {save.error && (
+                          {save.error && !save.uncertain && (
                             <Alert type="error" title={save.error} showIcon />
                           )}
                           {save.uncertain && (
                             <Alert
                               type="warning"
                               title={'原命令待核对 ' + save.commandId}
+                              description={save.error}
                               showIcon
                             />
                           )}
@@ -733,7 +742,7 @@ export function ApiCatalogPage({
                                     '恢复草稿来自 r' +
                                     restoredFrom.revisionNumber
                                   }
-                                  description="检查当前目录的继承规则，确认后保存为新修订。历史修订继续保留。"
+                                  description="保存后生成新修订。"
                                 />
                               )}
                               <ApiCatalogDefinitionEditor
@@ -750,7 +759,6 @@ export function ApiCatalogPage({
                                 }
                                 onChange={(value) => {
                                   setDraft(value);
-                                  setDirty(true);
                                 }}
                               />
                             </>
@@ -765,9 +773,6 @@ export function ApiCatalogPage({
                       label: '请求调试',
                       children: (
                         <div className="api-catalog-stack">
-                          <p>
-                            从当前接口修订建立请求诊断。在自动化工作台选择环境和输入后发送。
-                          </p>
                           <div>
                             <Button
                               disabled={
@@ -776,7 +781,7 @@ export function ApiCatalogPage({
                               type="primary"
                               onClick={openRequestDebugger}
                             >
-                              打开请求调试
+                              配置并调试
                             </Button>
                           </div>
                         </div>
@@ -1041,7 +1046,6 @@ export function ApiCatalogPage({
           key={dialog.session}
           base={base}
           origin={dialog.origin}
-          hasFolder={folders.length > 0}
           onClose={closeDiagnostic}
           onDraft={openSourceDraft}
         />
@@ -1283,9 +1287,7 @@ function DefinitionDocument({
 }) {
   return (
     <div className="api-catalog-stack">
-      <div className="api-catalog-summary">
-        {definition.description || '暂无接口说明'}
-      </div>
+      <div className="api-catalog-summary">{definition.description || '—'}</div>
       <div className="api-catalog-form-grid">
         <div className="api-catalog-stack">
           <h3>请求定义</h3>
@@ -1457,13 +1459,11 @@ function UsageList({
 function CatalogDiagnosticSourceDialog({
   base,
   origin,
-  hasFolder,
   onClose,
   onDraft,
 }: {
   base: string;
   origin: DiagnosticOrigin;
-  hasFolder: boolean;
   onClose: () => void;
   onDraft: (draft: ApiCatalogSourceDraft) => void;
 }) {
@@ -1480,7 +1480,11 @@ function CatalogDiagnosticSourceDialog({
       });
       const draft = await api(
         base,
-        { method: 'POST', body: { op: 'preview-diagnostic', input } },
+        {
+          method: 'POST',
+          readOnly: true,
+          body: { op: 'preview-diagnostic', input },
+        },
         apiCatalogSourceDraftSchema,
       );
       onDraft(draft);
@@ -1500,13 +1504,10 @@ function CatalogDiagnosticSourceDialog({
       confirmLoading={pending}
       closable={!pending}
       maskClosable={!pending}
-      okButtonProps={{ disabled: !serviceKey.trim() || !hasFolder }}
+      okButtonProps={{ disabled: !serviceKey.trim() }}
     >
       <div className="api-catalog-stack">
         {error && <Alert type="error" title={error} showIcon />}
-        {!hasFolder && (
-          <Alert type="info" title="请先创建产品模块和功能目录。" showIcon />
-        )}
         <p className="caption">
           诊断 {origin.runId.slice(0, 8)} · 步骤事实{' '}
           {origin.attemptId.slice(0, 8)}
@@ -1623,14 +1624,17 @@ function CatalogNodeDialog({
       saveLabel={node ? '保存目录变更' : '创建'}
     >
       <div className="api-catalog-stack">
-        {source && (
-          <InlineNotice
-            title="来源已固定，请核对后创建"
-            description={source.warnings.map((warning) => (
-              <p key={warning}>{warning}</p>
-            ))}
-          />
-        )}
+        {source &&
+          (source.warnings.length ? (
+            <InlineNotice
+              title="请核对来源差异"
+              description={source.warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            />
+          ) : (
+            <small>来源修订已固定</small>
+          ))}
         <label className="api-catalog-form-field">
           <span>{nodeTitle(nodeKind)}名称</span>
           <Input
@@ -1754,6 +1758,7 @@ function CatalogMock({
         base,
         {
           method: 'POST',
+          readOnly: true,
           body: { op: 'preview-mock', id: details.node.id, input },
         },
         apiCatalogMockResultSchema,

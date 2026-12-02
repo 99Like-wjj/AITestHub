@@ -364,7 +364,7 @@ export function ProjectSettings({
   const content = (
     <>
       <Typography.Paragraph type="secondary">
-        {project.name} · 管理身份与业务角色独立，变更按当前权限校验。
+        {project.name}
       </Typography.Paragraph>
       {error && (
         <Alert
@@ -679,9 +679,6 @@ export function PlatformProjects({
           </Button>
         }
       >
-        <Typography.Paragraph type="secondary">
-          平台管理员可以管理所有启用项目。项目成员身份和测试审批权限按项目授予。
-        </Typography.Paragraph>
         {error && (
           <Alert
             type="error"

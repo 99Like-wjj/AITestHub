@@ -1,3 +1,4 @@
+import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Form, Input, Select, Space, Tag } from 'antd';
 import type { z } from 'zod';
@@ -12,7 +13,6 @@ import {
   problemConfirmationReceiptSchema,
 } from '../../../packages/contracts/src/issues';
 import type {
-  Issue,
   Problem,
   ReportProblemReviewScope,
 } from '../../../packages/contracts/src/issues';
@@ -116,7 +116,6 @@ export function ReportReviewPanel({
   readOnly,
   snapshot,
   onChanged,
-  onConfirmed,
   onPreview,
 }: {
   project: Project;
@@ -128,12 +127,12 @@ export function ReportReviewPanel({
   readOnly: boolean;
   snapshot: boolean;
   onChanged: () => Promise<void>;
-  onConfirmed: (issue: Issue) => void;
   onPreview: (item: EvidenceGalleryItem) => void;
 }) {
   const [projection, setProjection] = useState<Detail>();
   const [readError, setReadError] = useState<string>();
   const [copyMessage, setCopyMessage] = useState<string>();
+  const [copied, markCopied] = useCopyFeedback();
   const [form, setForm] = useState<{
     kind: 'confirm' | 'dismiss' | 'retest';
     session: string;
@@ -211,7 +210,8 @@ export function ReportReviewPanel({
   async function copy() {
     try {
       await navigator.clipboard.writeText(retestContext(facts, item, scope));
-      setCopyMessage('复测资料已复制');
+      markCopied(candidate.id);
+      setCopyMessage(undefined);
     } catch {
       setCopyMessage('无法复制，请从报告读取复测依据。');
     }
@@ -308,7 +308,17 @@ export function ReportReviewPanel({
               size="small"
               type="primary"
               disabled={!canConfirm}
-              title={canConfirm ? undefined : '当前复测尚未复现或事实已变化'}
+              title={
+                canConfirm
+                  ? undefined
+                  : !projection
+                    ? '正在读取候选信息'
+                    : !candidateCurrent
+                      ? '候选记录已更新，请刷新'
+                      : latest?.outcome !== 'reproduced'
+                        ? '当前复测未复现问题'
+                        : '复测针对其他结果修订'
+              }
               onClick={() => open('confirm')}
             >
               {candidate.state === 'dismissed' ? '重新确认缺陷' : '确认缺陷'}
@@ -318,7 +328,7 @@ export function ReportReviewPanel({
             <>
               {facts.kind === 'UI' ? (
                 <Button size="small" onClick={() => void copy()}>
-                  复制本地复测资料
+                  {copied === candidate.id ? '已复制' : '复制本地复测资料'}
                 </Button>
               ) : (
                 <Button size="small" href="#api-regression">
@@ -358,7 +368,6 @@ export function ReportReviewPanel({
                 problemConfirmationReceiptSchema,
                 async (receipt) => {
                   acceptCandidateReceipt(receipt);
-                  onConfirmed(receipt.issue);
                   await onChanged();
                 },
                 () => undefined,
@@ -402,8 +411,7 @@ export function ReportReviewPanel({
           members={members}
           reportReview={form.scope}
           onClose={() => setForm(null)}
-          onSaved={async (issue) => {
-            onConfirmed(issue);
+          onSaved={async () => {
             await onChanged();
           }}
         />
@@ -561,6 +569,7 @@ function ReviewDisposition({
   );
   return (
     <CommandDialog
+      hasRecoveryControl
       inline
       open
       title={target.kind === 'retest' ? '登记候选复测' : '排除候选'}

@@ -311,9 +311,6 @@ export function ArchivedConversationsPanel() {
           }
         />
       )}
-      <Typography.Text type="secondary">
-        恢复单个会话会同时显示其需求分组；不会恢复其他手工归档的会话。
-      </Typography.Text>
       {groups.length > 0 && (
         <Table
           rowKey={(group) => `${group.projectId}:${group.requirementId}`}
@@ -376,6 +373,15 @@ export function ArchivedConversationsPanel() {
               <Space>
                 <Button
                   disabled={loading}
+                  title={
+                    groups.some(
+                      (group) =>
+                        group.projectId === conversation.projectId &&
+                        group.requirementId === conversation.requirementId,
+                    )
+                      ? '同时恢复所属需求分组到侧栏'
+                      : undefined
+                  }
                   onClick={() => void restore(conversation)}
                 >
                   恢复到侧栏
@@ -468,7 +474,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Typography.Paragraph type="secondary">
-        仅本人个人资源。元数据字节校验与正文解析分开；正式资料和复用副本按实际引用保留。
+        仅展示本人的资源。
       </Typography.Paragraph>
       <Space wrap>
         <Input
@@ -675,7 +681,7 @@ export function AiPreferencePanel() {
             />
           </Form.Item>
           <Typography.Paragraph type="secondary">
-            需求行的新对话仍明确归于该需求。最近需求已失效时，服务会建立个人对话并提示重新核对目标。
+            从需求列表发起的新对话归入该需求。
           </Typography.Paragraph>
           <Button type="primary" htmlType="submit" loading={loading}>
             保存默认归属

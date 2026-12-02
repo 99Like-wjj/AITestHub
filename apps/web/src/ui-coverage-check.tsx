@@ -355,7 +355,6 @@ export function UiCoverageCheck({
         !error && <Skeleton active />
       ) : (
         <div className="ui-case-coverage-controls">
-          <p>按已确认的需求验收点核对用例关联。</p>
           <Space wrap>
             {entries.length > 0 && (
               <>
@@ -386,7 +385,7 @@ export function UiCoverageCheck({
             )}
           </Space>
           {!entries.length ? (
-            <Empty description="当前范围暂无可核对的已确认验收点。已有用例仍可在列表查看。" />
+            <Empty description="当前范围暂无已确认验收点。" />
           ) : !rows.length ? (
             <Empty description="当前范围没有待补用例的验收点。" />
           ) : (

@@ -15,7 +15,6 @@ import {
   Modal,
   Skeleton,
   Space,
-  Table,
   Tag,
   Typography,
 } from 'antd';
@@ -205,13 +204,6 @@ export function UiCaseWorkbench({
     () => setDrafts(readSuggestionDrafts(draftNamespace)),
     [draftNamespace],
   );
-  const [approvalPrompt, setApprovalPrompt] = useState<{
-    asset: Asset;
-    draft: CaseSuggestionDraft;
-    preview: z.infer<typeof precisePreviewSchema>;
-  }>();
-  const [remainingPrompt, setRemainingPrompt] =
-    useState<z.infer<typeof precisePreviewSchema>>();
   const reopenFocus = useRef<string | undefined>(undefined);
   const [approving, setApproving] = useState(false);
   const approvalInFlight = useRef(false);
@@ -219,7 +211,7 @@ export function UiCaseWorkbench({
     'aitesthub:asset-approval:' + userId + ':' + scope.projectId + ':UI';
   const [recovery, setRecovery] = useState<ApprovalRecovery>();
   const [approvalError, setApprovalError] = useState<string>();
-  const [receipt, setReceipt] = useState<ApprovalReceipt>();
+  const [approvalIssues, setApprovalIssues] = useState<string[]>([]);
   useEffect(() => {
     try {
       setRecovery(readApprovalRecovery(approvalKey) ?? undefined);
@@ -236,6 +228,7 @@ export function UiCaseWorkbench({
     message: string;
   }>();
   const [readError, setReadError] = useState<string>();
+  const [readAttempt, setReadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [scopePlan, setScopePlan] = useState(false);
   const [planItems, setPlanItems] = useState<UiPlanEligibility[]>();
@@ -304,6 +297,7 @@ export function UiCaseWorkbench({
   }, [
     needsLinkedRead,
     requestedCase,
+    readAttempt,
     scope.projectId,
     scope.requirementId,
     scope.requirementVersionId,
@@ -397,7 +391,7 @@ export function UiCaseWorkbench({
         if (!controller.signal.aborted) setReadError(describeError(failure));
       });
     return () => controller.abort();
-  }, [activeId, activeRowVersion, available, scope.projectId]);
+  }, [activeId, activeRowVersion, available, scope.projectId, readAttempt]);
   useEffect(() => {
     if (linkedRemoved || !activeId || !activeRevision || !available) return;
     const controller = new AbortController();
@@ -432,6 +426,7 @@ export function UiCaseWorkbench({
     return () => controller.abort();
   }, [
     linkedRemoved,
+    readAttempt,
     activeId,
     activeRevision,
     activeRowVersion,
@@ -532,8 +527,6 @@ export function UiCaseWorkbench({
   const selectedOutsideFilter = selected.filter(
     (asset) => !displayedRows.some((row) => row.id === asset.id),
   ).length;
-  const approvedCount =
-    receipt?.results.filter((row) => row.status === 'approved').length ?? 0;
   const eligibility = new Map(planItems?.map((item) => [item.caseId, item]));
   const eligible = planCases.flatMap((asset) => {
     const approvalSnapshotId = matchingApproval(
@@ -590,6 +583,7 @@ export function UiCaseWorkbench({
   async function acceptReceipt(
     record: ApprovalRecovery,
     result: ApprovalReceipt,
+    omitted: string[] = [],
   ) {
     assertApprovalReceipt(record, result);
     if (
@@ -601,106 +595,112 @@ export function UiCaseWorkbench({
       updateDraft(record.discard.key, undefined, record.discard.body);
     forgetApproval(approvalKey);
     setRecovery(undefined);
-    setReceipt(result);
+    const issues = result.results.flatMap((item) => {
+      if (item.status === 'approved') return [];
+      const title =
+        cases.find((asset) => asset.id === item.id)?.title ?? item.id;
+      const reason =
+        item.status === 'conflict'
+          ? '用例或评审信息已更新，请重新核对。'
+          : item.reasons.join(' ');
+      return [title + ' · ' + reason];
+    });
+    setApprovalIssues([...omitted, ...issues]);
     setSelectedCases([]);
     await onChanged();
   }
 
-  async function previewRemaining() {
-    if (!writable || busy || recovery || approvalInFlight.current) return;
-    approvalInFlight.current = true;
-    setApproving(true);
-    setApprovalError(undefined);
-    try {
-      const preview = await api(
-        '/projects/' + scope.projectId + '/assets/remaining-approval-preview',
-        {
-          method: 'POST',
-          body: {
-            commandId: crypto.randomUUID(),
-            requirementId: scope.requirementId,
-            requirementVersionId: scope.requirementVersionId,
-            excludeUnsavedCaseIds: cases
-              .filter((asset) => drafts[draftKey(asset)])
-              .map((asset) => asset.id),
-          },
-        },
-        precisePreviewSchema,
-      );
-      setRemainingPrompt(preview);
-    } catch (failure: unknown) {
-      setApprovalError(describeError(failure));
-    } finally {
-      approvalInFlight.current = false;
-      setApproving(false);
-    }
-  }
-
   async function approveCases(
     targets: Asset[],
-    confirmed?: NonNullable<typeof approvalPrompt>,
-    remaining?: z.infer<typeof precisePreviewSchema>,
+    mode: 'selected' | 'remaining' | 'single' = 'selected',
   ) {
     if (
       approvalInFlight.current ||
       !writable ||
       busy ||
       recovery ||
-      (!targets.length && !remaining?.items.some((row) => row.eligible))
+      !targets.length
     )
       return;
     approvalInFlight.current = true;
     setApproving(true);
     setApprovalError(undefined);
-    setReceipt(undefined);
+    setApprovalIssues([]);
     try {
       const pending = readApprovalRecovery(approvalKey);
       if (pending) {
         setRecovery(pending);
         return;
       }
-      const objectIds = remaining
-        ? remaining.items.map((item) => item.id)
-        : targets.map((asset) => asset.id);
-      const basis = targets.map((asset) => ({
+      const baselines = targets.map((asset) => ({
         id: asset.id,
         revisionId: asset.revisionId,
         rowVersion: asset.rowVersion,
       }));
-      const preview =
-        remaining ??
-        confirmed?.preview ??
-        (await api(
-          `/projects/${scope.projectId}/assets/approval-previews`,
-          {
-            method: 'POST',
-            body: {
-              commandId: crypto.randomUUID(),
-              kind: 'UI',
-              objectIds,
-              baselines: basis,
-            },
-          },
-          precisePreviewSchema,
-        ));
-      const target = targets.length === 1 ? targets[0] : undefined;
-      const draft = target && drafts[draftKey(target)];
-      if (target && draft && !confirmed) {
-        setApprovalPrompt({ asset: target, draft, preview });
+      const remaining = mode === 'remaining';
+      const commandId = crypto.randomUUID();
+      const preview = await api(
+        '/projects/' +
+          scope.projectId +
+          '/assets/' +
+          (remaining ? 'remaining-approval-preview' : 'approval-previews'),
+        {
+          method: 'POST',
+          body: remaining
+            ? {
+                commandId,
+                requirementId: scope.requirementId,
+                requirementVersionId: scope.requirementVersionId,
+                baselines,
+              }
+            : {
+                commandId,
+                kind: 'UI',
+                objectIds: targets.map((asset) => asset.id),
+                baselines,
+              },
+        },
+        precisePreviewSchema,
+      );
+      const requested = new Map(targets.map((asset) => [asset.id, asset]));
+      const objectIds = preview.items.map((item) => item.id);
+      const included = new Set(objectIds);
+      if (
+        included.size !== objectIds.length ||
+        (!remaining && included.size !== requested.size) ||
+        preview.items.some((item) => {
+          const source = requested.get(item.id);
+          return (
+            !source ||
+            (remaining &&
+              (!item.eligible ||
+                item.requirementVersionId !== scope.requirementVersionId ||
+                item.revisionId !== source.revisionId ||
+                item.rowVersion !== source.rowVersion))
+          );
+        })
+      )
+        throw new Error('审批范围已变化，请重新选择用例。');
+      const omitted = targets
+        .filter((asset) => !included.has(asset.id))
+        .map((asset) => asset.title + ' · 当前状态或修订已变化，请重新核对。');
+      if (!objectIds.length) {
+        setApprovalIssues(omitted);
+        await onChanged();
         return;
       }
-      setApprovalPrompt(undefined);
-      setRemainingPrompt(undefined);
+      const target = mode === 'single' ? targets[0] : undefined;
+      const draft = target && drafts[draftKey(target)];
       const record = {
         commandId: crypto.randomUUID(),
         scopeDigest: preview.scopeDigest,
         objectIds,
-        ...(confirmed
+        ...(target && draft
           ? {
               discard: {
-                id: confirmed.asset.id,
-                key: draftKey(confirmed.asset),
-                body: confirmed.draft.body,
+                id: target.id,
+                key: draftKey(target),
+                body: draft.body,
               },
             }
           : {}),
@@ -727,7 +727,7 @@ export function UiCaseWorkbench({
         throw failure;
       }
       setRecovery(record);
-      await acceptReceipt(record, result);
+      await acceptReceipt(record, result, omitted);
     } catch (failure: unknown) {
       setApprovalError(describeError(failure));
     } finally {
@@ -808,7 +808,9 @@ export function UiCaseWorkbench({
                 disabled={
                   !eligibleForReview.length || busy || approving || !!recovery
                 }
-                onClick={() => void previewRemaining()}
+                onClick={() =>
+                  void approveCases(eligibleForReview, 'remaining')
+                }
               >
                 评审通过剩余用例（{eligibleForReview.length}）
               </Button>
@@ -904,50 +906,61 @@ export function UiCaseWorkbench({
             }
           />
         )}
-        {receipt && (
+        {approvalIssues.length > 0 && (
           <Alert
-            type={
-              approvedCount === receipt.results.length ? 'success' : 'warning'
-            }
+            type="warning"
             showIcon
             closable
-            onClose={() => setReceipt(undefined)}
-            title={`已审批通过 ${approvedCount} 条${approvedCount !== receipt.results.length ? '，跳过 ' + (receipt.results.length - approvedCount) + ' 条' : ''}`}
+            onClose={() => setApprovalIssues([])}
+            title="以下用例未能通过本次审批"
             description={
-              receipt.results.some((row) => row.status !== 'approved') ? (
-                <ul className="ui-case-approval-skips">
-                  {receipt.results
-                    .filter((row) => row.status !== 'approved')
-                    .map((row) => (
-                      <li key={row.id}>
-                        {cases.find((asset) => asset.id === row.id)?.title ??
-                          '已退出当前列表的用例'}{' '}
-                        ·{' '}
-                        {row.status === 'conflict'
-                          ? '用例内容或评审信息已更新。'
-                          : row.status === 'skipped'
-                            ? row.reasons.join(' ')
-                            : ''}
-                      </li>
-                    ))}
-                </ul>
-              ) : undefined
+              <ul className="ui-case-approval-skips">
+                {approvalIssues.map((issue, index) => (
+                  <li key={index}>{issue}</li>
+                ))}
+              </ul>
             }
           />
         )}
         {(error || readError) && (
-          <Alert type="error" showIcon title={error ?? readError} />
+          <Alert
+            type="error"
+            showIcon
+            title={error ?? readError}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setReadError(undefined);
+                  setReadAttempt((value) => value + 1);
+                  void onChanged().catch((failure: unknown) =>
+                    setReadError(describeError(failure)),
+                  );
+                }}
+              >
+                重试读取
+              </Button>
+            }
+          />
         )}
-        {!loading && !available && (
+        {!loading && !available && !error && !readError && (
           <Alert
             type="info"
             showIcon
             title="此需求不在当前浏览范围。"
-            description="返回 UI 用例管理，确认当前项目和归档筛选。"
+            action={
+              <Button size="small" onClick={onBack}>
+                返回 UI 用例管理
+              </Button>
+            }
           />
         )}
         {loading && !cases.length ? (
           <Skeleton active />
+        ) : available && !activeScene && !requestedCase && !cases.length ? (
+          error || readError ? null : (
+            <Empty description="此需求暂无 UI 用例。" />
+          )
         ) : (
           available && (
             <>
@@ -1318,14 +1331,20 @@ export function UiCaseWorkbench({
                           <Skeleton active />
                         )}
                       </>
-                    ) : (
+                    ) : error || readError ? null : (
                       <Empty
                         description={
                           requestedCase
                             ? '所选用例不在此范围。'
                             : '此需求版本暂无 UI 用例。'
                         }
-                      />
+                      >
+                        {requestedCase && (
+                          <Button size="small" onClick={onBack}>
+                            返回 UI 用例管理
+                          </Button>
+                        )}
+                      </Empty>
                     )}
                   </div>
                 </section>
@@ -1380,7 +1399,9 @@ export function UiCaseWorkbench({
                           updateDraft(draftKey(currentAsset), value)
                         }
                         onBusy={setBusy}
-                        onApprove={() => void approveCases([currentAsset])}
+                        onApprove={() =>
+                          void approveCases([currentAsset], 'single')
+                        }
                         onReopened={async () => {
                           reopenFocus.current = currentAsset.id;
                           await onChanged();
@@ -1401,84 +1422,6 @@ export function UiCaseWorkbench({
           )
         )}
       </div>
-      {remainingPrompt && (
-        <Modal
-          open
-          width={680}
-          title="评审通过剩余用例"
-          cancelText="取消"
-          okText="确认审批"
-          confirmLoading={approving}
-          okButtonProps={{
-            disabled: !remainingPrompt.items.some((item) => item.eligible),
-          }}
-          onCancel={() => setRemainingPrompt(undefined)}
-          onOk={() => void approveCases([], undefined, remainingPrompt)}
-        >
-          <p className="caption">
-            {scope.title} · 资料 v{scope.versionNo} · 可审批{' '}
-            {remainingPrompt.items.filter((item) => item.eligible).length} 条
-          </p>
-          <Table
-            size="small"
-            rowKey="id"
-            pagination={{ pageSize: 8, showSizeChanger: false }}
-            dataSource={remainingPrompt.items}
-            columns={[
-              {
-                title: '用例',
-                dataIndex: 'title',
-                render: (title: string, row) => (
-                  <div>
-                    {title}
-                    <div className="caption">
-                      {cases.find((asset) => asset.id === row.id)?.revisionNo
-                        ? 'r' +
-                          cases.find((asset) => asset.id === row.id)?.revisionNo
-                        : row.revisionId}
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                title: '审批确认',
-                render: (_, row) =>
-                  row.eligible ? '将审批通过' : row.reasons.join(' '),
-              },
-            ]}
-          />
-        </Modal>
-      )}
-      {approvalPrompt && (
-        <Modal
-          open
-          title="确认审批并放弃未保存修改"
-          cancelText="继续编辑"
-          okText="放弃修改并确认审批"
-          onCancel={() => setApprovalPrompt(undefined)}
-          okButtonProps={{
-            disabled: !approvalPrompt.preview.items.every(
-              (item) => item.eligible,
-            ),
-          }}
-          onOk={() => void approveCases([approvalPrompt.asset], approvalPrompt)}
-        >
-          <p>
-            <strong>{approvalPrompt.asset.title}</strong> · r
-            {approvalPrompt.asset.revisionNo}
-          </p>
-          <p className="caption">{approvalPrompt.asset.id}</p>
-          {approvalPrompt.preview.items
-            .flatMap((item) => item.reasons)
-            .map((reason) => (
-              <p key={reason}>{reason}</p>
-            ))}
-          <p>本次未保存的修改</p>
-          <p className="preserve-lines ui-case-approval-draft">
-            {approvalPrompt.draft.body || '清空建议正文'}
-          </p>
-        </Modal>
-      )}
       <Modal
         title="预览 UI 计划执行范围"
         open={scopePlan}
@@ -1529,7 +1472,7 @@ export function UiCaseWorkbench({
               <p>当前范围暂无可带入计划的批准修订。</p>
             )}
             {blocked && blocked.length > 0 && (
-              <details open className="ui-case-diff">
+              <details className="ui-case-diff">
                 <summary>暂无计划资格 · {blocked.length} 条</summary>
                 {blocked.map((asset) => (
                   <article key={asset.id}>

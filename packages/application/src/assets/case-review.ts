@@ -34,7 +34,7 @@ export async function caseReviewRows(
   tx: SqlExecutor,
   projectId: string,
   scope:
-    | { requirementId: string }
+    | { requirementId: string; selectedIds?: string[] | undefined }
     | { requirementVersionId: string }
     | { caseIds: string[] },
 ) {
@@ -45,6 +45,7 @@ export async function caseReviewRows(
         ? (['v.id=$2', scope.requirementVersionId] as const)
         : (['a.id=ANY($2::uuid[])', scope.caseIds] as const);
   const visibility = 'caseIds' in scope ? '' : 'AND a.removed_at IS NULL';
+  const selectedIds = 'requirementId' in scope ? scope.selectedIds : undefined;
   return (
     await tx.query<CaseReviewRow>(
       `SELECT a.id,a.current_revision_id revision_id,a.row_version,a.review_state,
@@ -68,8 +69,11 @@ export async function caseReviewRows(
       FROM app.review_opinions o WHERE o.asset_id=a.id AND o.removed_at IS NULL AND o.resolved_approval_id IS NULL
     ) suggestions ON true
     WHERE a.project_id=$1 AND a.kind='UI' AND a.target_type='case' AND ${filter[0]} ${visibility}
+    ${selectedIds ? 'AND a.id=ANY($3::uuid[])' : ''}
     ORDER BY a.created_at,a.id LIMIT 10000`,
-      [projectId, filter[1]],
+      selectedIds
+        ? [projectId, filter[1], selectedIds]
+        : [projectId, filter[1]],
     )
   ).rows;
 }

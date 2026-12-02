@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ModelDataScope } from '../../../packages/contracts/src/configuration';
 import {
   knowledgeContentSchema,
   knowledgeLocalManifestItemSchema,
@@ -187,18 +188,13 @@ export function applyKnowledgeSelectionReceipt(
   });
 }
 export function pinKnowledgeReference(
-  entry: { id: string; title: string; revisionId: string; revisionNo: number },
-  projectName: string,
+  entry: { id: string; revisionId: string },
+  dataScope: ModelDataScope,
 ) {
   return {
-    id: `knowledge:${entry.id}:${entry.revisionId}`,
-    label: `${entry.title} · r${entry.revisionNo}`,
-    reference: {
-      kind: 'knowledge' as const,
-      entryId: entry.id,
-      revisionId: entry.revisionId,
-      dataScope: 'syntheticPublicOnly' as const,
-    },
-    note: `${projectName} · 已选择轻索引与固定修订；尚未读取正文，发送时重新检查权限。`,
+    kind: 'knowledge' as const,
+    entryId: entry.id,
+    revisionId: entry.revisionId,
+    dataScope,
   };
 }

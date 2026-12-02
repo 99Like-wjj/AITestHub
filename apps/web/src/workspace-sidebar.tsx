@@ -176,6 +176,7 @@ export function ConversationMenu({
 
 function ConversationRow({
   personalBadge = false,
+  error,
   conversation,
   selected,
   pending,
@@ -184,6 +185,7 @@ function ConversationRow({
   projects,
 }: {
   personalBadge?: boolean;
+  error?: string | undefined;
   conversation: Conversation;
   selected: boolean;
   pending: boolean;
@@ -251,6 +253,7 @@ function ConversationRow({
         </span>
       )}
       <span className="sidebar-row-actions">
+        {error && <small role="alert">{error}</small>}
         <ConversationMenu
           conversation={conversation}
           onAction={onAction}
@@ -341,6 +344,8 @@ export function WorkspaceSidebar({
   sidebar,
   loading,
   error,
+  sortFeedback,
+  actionError,
   pending,
   selectedId,
   onCreate,
@@ -361,6 +366,8 @@ export function WorkspaceSidebar({
   sidebar: ConversationSidebar | null;
   loading: boolean;
   error: string | undefined;
+  sortFeedback?: ReactNode;
+  actionError?: { id: string; text: string } | undefined;
   pending: boolean;
   selectedId: string | null;
   onCreate: (group?: RequirementGroup) => void;
@@ -401,10 +408,10 @@ export function WorkspaceSidebar({
         新聊天
       </Button>
       <div className="workspace-side-scroll chat-groups">
-        {loading ? (
+        {error && <Alert type="error" showIcon title={error} />}
+        {sortFeedback}
+        {loading && !sidebar ? (
           <Skeleton active paragraph={{ rows: 5 }} />
-        ) : error ? (
-          <Alert type="error" showIcon title={error} />
         ) : (
           sidebar && (
             <>
@@ -416,6 +423,11 @@ export function WorkspaceSidebar({
                   </div>
                   {sidebar.pinned.map((conversation) => (
                     <ConversationRow
+                      error={
+                        actionError?.id === conversation.id
+                          ? actionError.text
+                          : undefined
+                      }
                       personalBadge
                       key={conversation.id}
                       conversation={conversation}
@@ -545,10 +557,18 @@ export function WorkspaceSidebar({
                           </Tooltip>
                         </span>
                       </div>
+                      {actionError?.id === group.requirementId && (
+                        <small role="alert">{actionError.text}</small>
+                      )}
                       {group.expanded && (
                         <div className="requirement-chat-conversations req-children">
                           {group.conversations.map((conversation) => (
                             <ConversationRow
+                              error={
+                                actionError?.id === conversation.id
+                                  ? actionError.text
+                                  : undefined
+                              }
                               key={conversation.id}
                               conversation={conversation}
                               projects={projects}
@@ -589,6 +609,11 @@ export function WorkspaceSidebar({
                 <div className="group-heading">最近</div>
                 {sidebar.recent.map((conversation) => (
                   <ConversationRow
+                    error={
+                      actionError?.id === conversation.id
+                        ? actionError.text
+                        : undefined
+                    }
                     key={conversation.id}
                     conversation={conversation}
                     projects={projects}

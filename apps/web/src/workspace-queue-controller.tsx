@@ -228,12 +228,19 @@ export function WorkspacePendingMessages({
       className="workspace-pending-messages workspace-queue-drawer"
       aria-label={`待发送消息队列，共 ${state.items.length} 条`}
     >
-      {actionError && <Alert type="warning" showIcon title={actionError} />}
+      {actionError && !state.paused && (
+        <Alert type="warning" showIcon title={actionError} />
+      )}
       {state.paused && (
         <Alert
           type="warning"
           showIcon
           title={state.paused}
+          description={
+            actionError && actionError !== state.paused
+              ? actionError
+              : undefined
+          }
           action={
             state.items[0]?.state !== 'failed' && (
               <Button

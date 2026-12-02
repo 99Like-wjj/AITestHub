@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -34,6 +33,7 @@ import {
 import {
   apiDraftFromContent,
   composeDraftFlow,
+  fullDiagnosticBlock,
   emptyApiDraft,
   serializeApiDraft,
   type ApiDraft,
@@ -133,7 +133,8 @@ export function ApiAutomationEditor({
         ? 'scenario'
         : 'single',
   );
-  const [dirty, setDirty] = useState(false);
+  const [savedDraft, setSavedDraft] = useState(draft);
+  const dirty = JSON.stringify(savedDraft) !== JSON.stringify(draft);
   const [diagnostic, setDiagnostic] = useState<DiagnosticDraft | null>(null);
   const [diagnosticBase, setDiagnosticBase] = useState<ApiDraft>();
   const [restore, setRestore] = useState<DiagnosticRestoration | null>(
@@ -151,7 +152,7 @@ export function ApiAutomationEditor({
   const [previewEnvironmentId, setPreviewEnvironmentId] = useState<string>();
   const [ruleFocus, setRuleFocus] = useState<{
     stepId: string;
-    tab: 'extractors' | 'assertions';
+    tab: 'parameters' | 'extractors' | 'assertions';
     nonce: string;
   }>();
   const [qualifications, setQualifications] = useState<Qualification[]>([]);
@@ -178,9 +179,10 @@ export function ApiAutomationEditor({
     draft.base.dataRows.every((row) => row.enabled === false),
   );
   const authoredFlow = composeDraftFlow(draft.base.flow, draft.requests);
-  const noEnabledSteps =
-    authoredFlow.length > 0 &&
-    authoredFlow.every((node) => node.enabled === false);
+  const diagnosticBlock = fullDiagnosticBlock(
+    draft.base.dataRows,
+    authoredFlow,
+  );
   const disabled =
     !writable || diagnosticBusy || command.pending || command.uncertain;
   const diagnosticMatch = !diagnostic || diagnosticBase === draft;
@@ -257,7 +259,6 @@ export function ApiAutomationEditor({
 
   function change(value: ApiDraft) {
     setDraft(value);
-    setDirty(true);
   }
   function validContent() {
     if (kind === 'scenario' && !draft.base.scenarioId)
@@ -270,10 +271,9 @@ export function ApiAutomationEditor({
       saveCase(validContent(), commandId),
     );
     if (result) {
-      setDirty(false);
+      setSavedDraft(draft);
       setSession(crypto.randomUUID());
       onSaved(result);
-      void message.success('已保存草稿修订 r' + result.revisionNo);
     }
   }
   function run(stepId?: string) {
@@ -281,8 +281,7 @@ export function ApiAutomationEditor({
     setDiagError(undefined);
     try {
       if (noEnabledRows) throw new Error('当前用例没有已启用的数据行。');
-      if (!stepId && noEnabledSteps)
-        throw new Error('当前用例没有已启用的编排节点。');
+      if (!stepId && diagnosticBlock) throw new Error(diagnosticBlock);
       const content = validContent();
       setRestore(null);
       setDiagnosticBase(draft);
@@ -332,7 +331,13 @@ export function ApiAutomationEditor({
               {draft.base.title ||
                 (diagnosticOnly ? '请求调试' : '新建接口用例')}
             </h2>
-            {asset && <StatusTag tone="neutral">r{asset.revisionNo}</StatusTag>}
+            {asset && (
+              <StatusTag tone="neutral">
+                r{asset.revisionNo}
+                {!writable && ' · 只读'}
+              </StatusTag>
+            )}
+            {dirty && <small>草稿有未保存的修改</small>}
             <RequirementBasisTag basis={asset?.requirementBasis} />
             {activeQualification && (
               <StatusTag tone="success">
@@ -359,16 +364,16 @@ export function ApiAutomationEditor({
               <Button
                 type="primary"
                 icon={<PlayCircleOutlined />}
-                disabled={disabled || noEnabledRows || noEnabledSteps}
+                disabled={disabled || Boolean(diagnosticBlock)}
                 onClick={() => run()}
               >
                 运行调试
               </Button>
             )}
+            {canDiagnose && diagnosticBlock && <small>{diagnosticBlock}</small>}
           </Space>
         )}
       </header>
-      {!writable && asset && <InlineNotice title="当前修订为只读。" />}
       {asset ? (
         <RequirementBasisNotice
           projectId={projectId}
@@ -388,22 +393,18 @@ export function ApiAutomationEditor({
           </Button>
         </div>
       ) : null}
-      {command.error && <Alert showIcon type="error" title={command.error} />}
+      {command.error && !command.uncertain && (
+        <Alert showIcon type="error" title={command.error} />
+      )}
       {command.uncertain && (
         <Alert
           showIcon
           type="warning"
           title={'保存回执待核对 · ' + command.commandId}
+          description={command.error}
         />
       )}
       {diagError && <Alert showIcon type="error" title={diagError} />}
-      {noEnabledRows && (
-        <Alert
-          showIcon
-          type="info"
-          title="当前用例没有已启用的数据行，启用后可调试。"
-        />
-      )}
       <div className="api-automation-toolbar row wrap">
         {!diagnosticOnly && (
           <Button size="small" onClick={() => setMetadata(true)}>
@@ -435,13 +436,6 @@ export function ApiAutomationEditor({
         )}
         <div ref={setEnvironmentHost} />
       </div>
-      {noEnabledSteps && (
-        <Alert
-          showIcon
-          type="info"
-          title="当前编排节点均已停用。可重新启用或对明确选择的请求做单步诊断。"
-        />
-      )}
       <div className="api-workbench-split api-automation-split">
         <div className="api-workbench-editor stack">
           <ApiCaseFields
@@ -834,6 +828,13 @@ export function ApiAutomationEditor({
           disabled={disabled}
           allowStructure={kind === 'scenario'}
           onChange={change}
+          onEditRequest={(stepId) =>
+            setRuleFocus({
+              stepId,
+              tab: 'parameters',
+              nonce: crypto.randomUUID(),
+            })
+          }
           onClose={() => setFlowOpen(false)}
         />
       )}

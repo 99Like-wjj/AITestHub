@@ -178,6 +178,7 @@ export function ReportBatchActions({
     }
   }
 
+  const excluded = preview?.items.filter((row) => row.reason !== null) ?? [];
   const results = new Map(receipt?.results.map((row) => [row.problemId, row]));
   function resultText(row: Receipt['results'][number]) {
     return row.issue ? (
@@ -291,7 +292,7 @@ export function ReportBatchActions({
               size="small"
               rowKey="resultId"
               pagination={{ pageSize: 8, showSizeChanger: false }}
-              dataSource={preview.items}
+              dataSource={preview.items.filter((row) => row.reason === null)}
               columns={[
                 {
                   title: '执行结果',
@@ -315,6 +316,18 @@ export function ReportBatchActions({
                 },
               ]}
             />
+            {!receipt && excluded.length > 0 && (
+              <details>
+                <summary>查看未纳入的 {excluded.length} 项</summary>
+                <ul>
+                  {excluded.map((row) => (
+                    <li key={row.resultId}>
+                      {row.title} · {row.reason}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </>
         )}
         {receipt && !preview && (

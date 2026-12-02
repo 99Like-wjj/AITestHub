@@ -28,7 +28,6 @@ export function projectAvailabilityTitle(
 
 export function ProjectRequiredPage({
   title,
-  description,
   availability,
   readError,
   refreshing,
@@ -38,7 +37,6 @@ export function ProjectRequiredPage({
   onWorkspace,
 }: {
   title: string;
-  description?: string;
   availability: ReturnType<typeof projectAvailability>;
   readError: string | undefined;
   refreshing: boolean;
@@ -75,7 +73,7 @@ export function ProjectRequiredPage({
   }[availability];
   return (
     <>
-      <PageHeading primaryLayout title={title} description={description} />
+      <PageHeading primaryLayout title={title} />
       <Card
         className="project-availability-card"
         styles={{ body: { padding: 0 } }}

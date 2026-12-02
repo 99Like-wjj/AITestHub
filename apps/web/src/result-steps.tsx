@@ -173,7 +173,7 @@ function BusinessAssertions({
                 refs.has(item.manifest.localEvidenceId),
               )}
               onOpen={onOpen}
-              emptyText="该断言没有关联原件"
+              emptyText={null}
             />
             <EvidenceGapList gaps={gaps} />
           </article>
@@ -188,7 +188,7 @@ function BusinessAssertions({
               entry.evidenceRefs?.includes(item.manifest.localEvidenceId),
             )}
             onOpen={onOpen}
-            emptyText="该观察没有关联原件"
+            emptyText={null}
           />
         </article>
       ))}
@@ -384,18 +384,26 @@ export function ResultUiSteps({
                     {!uniqueActual.length && <p>该步骤未单独记录实际观察。</p>}
                   </div>
                 </div>
-                <h3>步骤证据</h3>
-                <div
-                  className={imageReading ? 'result-step-evidence' : undefined}
-                >
-                  <EvidenceGallery
-                    items={evidence.filter((item) =>
-                      refs.has(item.manifest.localEvidenceId),
-                    )}
-                    onOpen={onOpen}
-                    emptyText="该步骤没有关联文件"
-                  />
-                </div>
+                {evidence.some((item) =>
+                  refs.has(item.manifest.localEvidenceId),
+                ) && (
+                  <>
+                    <h3>步骤证据</h3>
+                    <div
+                      className={
+                        imageReading ? 'result-step-evidence' : undefined
+                      }
+                    >
+                      <EvidenceGallery
+                        items={evidence.filter((item) =>
+                          refs.has(item.manifest.localEvidenceId),
+                        )}
+                        onOpen={onOpen}
+                        emptyText="该步骤没有关联文件"
+                      />
+                    </div>
+                  </>
+                )}
                 <EvidenceGapList
                   gaps={(content.evidenceGaps ?? []).filter((gap) =>
                     byAction

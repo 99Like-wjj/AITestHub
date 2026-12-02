@@ -162,16 +162,53 @@ const progressLabels = {
 const contextNotices = {
   'authorization-changed':
     '历史运行上下文曾按当时范围重新整理；旧记录未区分具体原因。',
-  'authorization-scope-changed':
-    '来源资料或授权范围已变化，已按当前权限重新整理可用历史。',
-  'access-mode-changed': '访问模式已切换，已按当前模式整理可用上下文。',
-  'source-context-changed':
-    '引用资料状态已变化，已按当前权限重新整理可用上下文。',
+  'authorization-scope-changed': '资料或权限已变化，本轮使用当前可访问的历史。',
+  'access-mode-changed': '本轮已使用新访问模式。',
+  'source-context-changed': '引用资料已变化，本轮使用当前可读的内容。',
   'run-recovery':
     '上一轮未完整结束，已恢复当前授权下可用的历史；原操作以原回执为准。',
   'context-rebuilt':
     '运行上下文已重建，已恢复当前授权下可用的历史；原操作以原回执为准。',
 } satisfies Record<AiContextResetReason, string>;
+
+export function WorkspaceMessageCopy({
+  text,
+  label,
+}: {
+  text: string;
+  label: string;
+}) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => setState('idle'), [text]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+  }
+  return (
+    <div className="workspace-turn-footer">
+      <button
+        type="button"
+        className="workspace-turn-link workspace-copy-reply"
+        onClick={() => void copy()}
+        aria-label={label}
+        title={label}
+      >
+        {state === 'copied' ? <CheckOutlined /> : <CopyOutlined />}
+      </button>
+      <span role="status">
+        {state === 'copied'
+          ? '已复制'
+          : state === 'failed'
+            ? '复制失败，请选择文本复制'
+            : ''}
+      </span>
+    </div>
+  );
+}
 
 export function WorkspaceTurn({
   taskId,
@@ -203,9 +240,6 @@ export function WorkspaceTurn({
   const [expanded, setExpanded] = useState(false);
   const foldedTask = useRef<string | null>(null);
   const [now, setNow] = useState(Date.now);
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
-    'idle',
-  );
   const processId = useId();
   const running = Boolean(
     task && ['accepted', 'running', 'cancelling'].includes(task.status),
@@ -213,7 +247,6 @@ export function WorkspaceTurn({
   const readRequested = current || requestedHistory === taskId;
 
   useEffect(() => {
-    setCopyState('idle');
     foldedTask.current = null;
     setExpanded(false);
   }, [taskId, current]);
@@ -261,18 +294,6 @@ export function WorkspaceTurn({
     if (!current) setRequestedHistory(taskId);
     setExpanded(true);
   }
-  function copyMarkdown() {
-    try {
-      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-      void navigator.clipboard.writeText(projection.markdown).then(
-        () => setCopyState('copied'),
-        () => setCopyState('failed'),
-      );
-    } catch {
-      setCopyState('failed');
-    }
-  }
-
   const activeTool = tools.findLast((tool) => tool.state === 'started');
   const modelRunning = task?.presentation?.segments.some(
     (segment) => segment.state === 'streaming',
@@ -334,6 +355,10 @@ export function WorkspaceTurn({
     : taskNotices?.hasContextReset
       ? '此任务的运行上下文已重新整理；展开过程可核对原记录。'
       : null;
+  const historicalContextNotice =
+    !contextReset ||
+    contextReset.payload.reason === 'authorization-changed' ||
+    contextReset.payload.reason === 'context-rebuilt';
   const hasUnknownToolEffects =
     failedTools.some((tool) => tool.unknownEffect) ||
     taskNotices?.hasUnknownToolEffects === true;
@@ -488,9 +513,7 @@ export function WorkspaceTurn({
               </ol>
             )}
             {legacyProjection && (
-              <p className="caption">
-                此任务没有完整的分段标记，保留原正文，不推测哪些文字属于过程说明。
-              </p>
+              <p className="caption">此记录未分段，以下为原文。</p>
             )}
             {!!guidance.length && (
               <details className="workspace-guidance-detail">
@@ -507,6 +530,15 @@ export function WorkspaceTurn({
             <details className="workspace-technical-detail">
               <summary>模型、任务与读取详情</summary>
               {caption}
+              {historicalContextNotice && contextNotice && (
+                <p>{contextNotice}</p>
+              )}
+              {task?.errorDetails && (
+                <p>
+                  供应商状态：{task.errorDetails.httpStatus ?? '未取得'}{' '}
+                  {task.errorDetails.providerCode}
+                </p>
+              )}
               <dl>
                 <dt>任务</dt>
                 <dd>{taskId}</dd>
@@ -604,14 +636,6 @@ export function WorkspaceTurn({
                   ? '本轮回复未完成。当前步骤的工具未派发。'
                   : '本轮回复未完成。'}
           </span>
-          {task?.errorDetails && (
-            <span className="caption">
-              供应商状态：{task.errorDetails.httpStatus ?? '未取得'}
-              {task.errorDetails.providerCode
-                ? ` · ${task.errorDetails.providerCode}`
-                : ''}
-            </span>
-          )}
           <span className="workspace-turn-actions">
             <button
               type="button"
@@ -667,7 +691,7 @@ export function WorkspaceTurn({
       )}
       {!!decisions.length && (
         <div className="row wrap caption workspace-turn-status" role="status">
-          <span>工具提案 · {decisions.length} 项（当前决定见原回执）</span>
+          <span>工具提案 · {decisions.length} 项</span>
           <button
             type="button"
             className="workspace-turn-link"
@@ -677,7 +701,7 @@ export function WorkspaceTurn({
           </button>
         </div>
       )}
-      {contextNotice && (
+      {!historicalContextNotice && contextNotice && (
         <p className="caption workspace-turn-status" role="status">
           {contextNotice}
         </p>
@@ -693,24 +717,11 @@ export function WorkspaceTurn({
         <WorkspaceMarkdown text={projection.legacyText} />
       )}
       {projection.markdown && (
-        <div className="workspace-turn-footer">
-          <button
-            type="button"
-            className="workspace-turn-link workspace-copy-reply"
-            onClick={copyMarkdown}
-            aria-label="复制 AI 回复内容"
-            title="复制 AI 回复内容"
-          >
-            {copyState === 'copied' ? <CheckOutlined /> : <CopyOutlined />}
-          </button>
-          <span role="status">
-            {copyState === 'copied'
-              ? '已复制'
-              : copyState === 'failed'
-                ? '复制失败，请选择文本复制'
-                : ''}
-          </span>
-        </div>
+        <WorkspaceMessageCopy
+          key={taskId}
+          text={projection.markdown}
+          label="复制 AI 回复内容"
+        />
       )}
     </div>
   );

@@ -126,7 +126,6 @@ export function UiDeliveryPanel({
     [data, setData] = useState<Status>(),
     [items, setItems] = useState<Row[]>([]),
     [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false),
     [refresh, setRefresh] = useState(0);
   const epoch = useRef(0),
@@ -201,7 +200,6 @@ export function UiDeliveryPanel({
         value.missingFileCount !== base.missingFileCount ||
         value.deliveryStatus !== base.deliveryStatus
       ) {
-        setNotice('接收记录已更新，已重新读取当前范围。');
         setRefresh((value) => value + 1);
         return;
       }
@@ -243,15 +241,6 @@ export function UiDeliveryPanel({
     >
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         {error && <Alert type="error" showIcon title={error} />}
-        {notice && (
-          <Alert
-            type="info"
-            showIcon
-            title={notice}
-            closable
-            onClose={() => setNotice('')}
-          />
-        )}
         {data && (
           <>
             <Space wrap>
@@ -290,17 +279,17 @@ export function UiDeliveryPanel({
                 },
               ]}
             />
-            <Typography.Text type="secondary">
-              接收数据、执行结束和交付完整性分别记录。这里读取当前记录，历史报告保存时的状态保持原样。需要补传时在原本地
-              AI 执行中继续；平台不会远程启动浏览器。
-            </Typography.Text>
+            {data.missingFileCount > 0 && (
+              <Typography.Text type="secondary">
+                请从原本地执行补传缺失文件。
+              </Typography.Text>
+            )}
             <Segmented
               size="small"
               value={kind}
               options={tabs}
               onChange={(value) => {
                 setKind(value);
-                setNotice('');
               }}
             />
             <Table<Row>

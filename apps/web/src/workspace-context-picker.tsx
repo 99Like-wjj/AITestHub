@@ -133,8 +133,10 @@ export function WorkspaceContextPicker({
                 </button>
               ))
             )}
-            {!loading && !visible.length && (
-              <p className="workspace-context-empty">{emptyText}</p>
+            {!loading && !error && !visible.length && (
+              <p className="workspace-context-empty">
+                {query.trim() ? '没有匹配的选项' : emptyText}
+              </p>
             )}
           </div>
           {error && (

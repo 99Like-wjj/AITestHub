@@ -33,11 +33,19 @@ export const reopenCaseReviewReceiptSchema = z.strictObject({
   stage: z.literal('pending'),
   event: caseReopenEventSchema,
 });
+export const caseApprovalBaselineSchema = z.strictObject({
+  id: idSchema,
+  revisionId: idSchema,
+  rowVersion: persistedRowVersionSchema,
+});
 export const remainingCaseApprovalInputSchema = z.strictObject({
   commandId: commandIdSchema,
   requirementId: idSchema,
   requirementVersionId: idSchema,
   excludeUnsavedCaseIds: z.array(idSchema).max(10000).optional(),
+  baselines: z.array(caseApprovalBaselineSchema).min(1).max(10000)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length, '目标不可重复')
+    .optional(),
 });
 
 const caseSuggestionSchema=z.strictObject({id:idSchema,sourceRevisionId:idSchema,

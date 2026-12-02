@@ -433,7 +433,10 @@ export function createBusinessRegistry(
     'preview-approve-remaining',
     shape(
       'preview-approve-remaining',
-      remainingCaseApprovalInputSchema.omit({ excludeUnsavedCaseIds: true }),
+      remainingCaseApprovalInputSchema.omit({
+        excludeUnsavedCaseIds: true,
+        baselines: true,
+      }),
     ),
     'read',
     (a, i) => reviews.previewRemaining(a, i.projectId, i.input),

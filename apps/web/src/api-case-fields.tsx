@@ -1,4 +1,3 @@
-import { InlineNotice } from './inline-notice';
 import {
   Alert,
   Button,
@@ -6,7 +5,6 @@ import {
   Checkbox,
   Collapse,
   Dropdown,
-  Popconfirm,
   Input,
   InputNumber,
   Modal,
@@ -202,7 +200,7 @@ function NamedValues({
       </table>
       {!values.length && (
         <p className="caption" style={{ padding: '10px 8px' }}>
-          尚未配置{label}参数，保存时保持为空。
+          暂无{label}参数。
         </p>
       )}
       <Button
@@ -296,7 +294,24 @@ export function ApiCaseFields({
 
   const [curlOpen, setCurlOpen] = useState(false);
   const [curlText, setCurlText] = useState('');
-  const [curlPreview, setCurlPreview] = useState<DraftRequest>();
+  const curlPreview = useMemo(() => {
+    if (!curlOpen || !curlText.trim()) return undefined;
+    try {
+      return parseCurlDraft(curlText);
+    } catch {
+      return undefined;
+    }
+  }, [curlOpen, curlText]);
+  const [removedStep, setRemovedStep] = useState<{
+    request: DraftRequest;
+    index: number;
+    flow: ApiDraft['base']['flow'];
+  }>();
+  const [queryUndo, setQueryUndo] = useState<{
+    stepId: string;
+    before: DraftRequest['query'];
+    after: DraftRequest['query'];
+  }>();
   const [curlError, setCurlError] = useState<string>();
   const [requestPreview, setRequestPreview] = useState<{
     text?: string;
@@ -305,7 +320,6 @@ export function ApiCaseFields({
   const [queryImport, setQueryImport] = useState<{
     stepId: string;
     source: string;
-    preview?: DraftRequest['query'];
     error?: string;
   }>();
   const [graphParts, setGraphParts] = useState<
@@ -472,18 +486,13 @@ export function ApiCaseFields({
   }
   function confirmCurl() {
     if (disabled || value.requests.length >= maxRequests) return;
-    if (curlPreview) {
-      onChange({ ...value, requests: [...value.requests, curlPreview] });
-      setActiveStep(curlPreview.stepId);
+    try {
+      const request = curlPreview ?? parseCurlDraft(curlText);
+      onChange({ ...value, requests: [...value.requests, request] });
+      setActiveStep(request.stepId);
       setActivePane('request');
       setCurlText('');
-      setCurlPreview(undefined);
       setCurlOpen(false);
-      setCurlError(undefined);
-      return;
-    }
-    try {
-      setCurlPreview(parseCurlDraft(curlText));
       setCurlError(undefined);
     } catch (failure) {
       setCurlError(describeError(failure));
@@ -512,15 +521,17 @@ export function ApiCaseFields({
     const request = value.requests[position];
     if (!request) return;
     try {
-      const fields = queryImport.preview ?? parseQueryPaste(queryImport.source);
+      const fields = parseQueryPaste(queryImport.source);
       if (fields.length + request.query.length > 200)
         throw Error('追加后启用的查询参数超过 200 项。');
-      if (queryImport.preview) {
-        update(position, { query: [...request.query, ...fields] });
-        setQueryImport(undefined);
-      } else {
-        setQueryImport({ ...queryImport, preview: fields });
-      }
+      const query = [...request.query, ...fields];
+      setQueryUndo({
+        stepId: request.stepId,
+        before: request.query,
+        after: query,
+      });
+      update(position, { query });
+      setQueryImport(undefined);
     } catch (failure) {
       setQueryImport({ ...queryImport, error: describeError(failure) });
     }
@@ -775,27 +786,24 @@ export function ApiCaseFields({
               disabled={disabled || index === value.requests.length - 1}
               onClick={() => move(index, 1)}
             />
-            <Popconfirm
-              title="移除此请求步骤？"
-              okText="移除"
-              cancelText="取消"
-              onConfirm={() =>
+            <Button
+              size="small"
+              type="text"
+              danger
+              aria-label="删除此步骤"
+              title="删除此步骤"
+              icon={<DeleteOutlined />}
+              disabled={disabled || value.requests.length === 1}
+              onClick={() => {
+                setRemovedStep({ request, index, flow: value.base.flow });
                 onChange({
                   ...value,
-                  requests: value.requests.filter((_, at) => at !== index),
-                })
-              }
-            >
-              <Button
-                size="small"
-                type="text"
-                danger
-                aria-label="删除此步骤"
-                title="删除此步骤"
-                icon={<DeleteOutlined />}
-                disabled={disabled || value.requests.length === 1}
-              />
-            </Popconfirm>
+                  requests: value.requests.filter(
+                    (entry) => entry.stepId !== request.stepId,
+                  ),
+                });
+              }}
+            />
           </div>
         )}
         <Space.Compact
@@ -990,13 +998,9 @@ export function ApiCaseFields({
                       }
                     />
                     <Typography.Text type="secondary">
-                      100～120000；不自动重试。
+                      100～120000 毫秒
                     </Typography.Text>
                   </Space>
-                  <p className="caption">
-                    TLS 验证、目标范围与业务请求重试遵循当前项目执行规则。GET 和
-                    HEAD 不支持请求体。
-                  </p>
                   {onValidate && (
                     <Button size="small" onClick={onValidate}>
                       结构检查
@@ -1030,11 +1034,7 @@ export function ApiCaseFields({
               children: (
                 <div className="stack">
                   <strong>Path</strong>
-                  {!references.length && (
-                    <p className="caption">
-                      未引用路径变量。可在上方 URL 插入当前可用的变量。
-                    </p>
-                  )}
+                  {!references.length && <small>无路径变量</small>}
                   {references.length > 0 && (
                     <table className="kv">
                       <thead>
@@ -1854,6 +1854,27 @@ export function ApiCaseFields({
               />
             </Dropdown>
           </div>
+          {removedStep &&
+            !disabled &&
+            value.requests.length < maxRequests &&
+            value.base.flow === removedStep.flow &&
+            !value.requests.some(
+              (entry) => entry.stepId === removedStep.request.stepId,
+            ) && (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  const requests = [...value.requests];
+                  requests.splice(removedStep.index, 0, removedStep.request);
+                  onChange({ ...value, requests });
+                  setActiveStep(removedStep.request.stepId);
+                  setRemovedStep(undefined);
+                }}
+              >
+                撤销移除步骤
+              </Button>
+            )}
           <div className="api-proto-scroll api-sequence-scroll">
             <div className="api-proto-small-label">
               请求步骤 · {value.requests.length}
@@ -1920,6 +1941,27 @@ export function ApiCaseFields({
           <div className="api-proto-scroll api-request-scroll">
             {activePane === 'request' && (
               <>
+                {queryUndo &&
+                  queryUndo.stepId === currentStep &&
+                  !disabled &&
+                  value.requests.some(
+                    (request) =>
+                      request.stepId === currentStep &&
+                      request.query === queryUndo.after,
+                  ) && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        const at = value.requests.findIndex(
+                          (entry) => entry.stepId === currentStep,
+                        );
+                        if (at >= 0) update(at, { query: queryUndo.before });
+                        setQueryUndo(undefined);
+                      }}
+                    >
+                      撤销追加参数
+                    </Button>
+                  )}
                 {warningFields}
                 {requests}
                 {!value.requests.length && (
@@ -1944,22 +1986,32 @@ export function ApiCaseFields({
         </section>
         <Modal
           zIndex={uiLayers.dialog}
-          title={curlPreview ? '预览 cURL 字段映射' : '导入 cURL 配置'}
+          title="导入 cURL 配置"
           open={curlOpen}
           onCancel={() => {
             setCurlOpen(false);
-            setCurlPreview(undefined);
             setCurlError(undefined);
             setCurlText('');
           }}
           onOk={confirmCurl}
-          okText={curlPreview ? '添加为请求草稿' : '预览导入'}
+          okText="添加到请求草稿"
           destroyOnHidden
         >
           <Space orientation="vertical" style={{ width: '100%' }}>
-            {curlPreview ? (
-              <>
-                <InlineNotice title="采用相对路径。实际执行仍使用当前项目认可的环境；多基址时在步骤中明确引用。" />
+            <Input.TextArea
+              rows={6}
+              spellCheck={false}
+              maxLength={12000}
+              aria-label="cURL 文本"
+              value={curlText}
+              onChange={(event) => {
+                setCurlText(event.target.value);
+                setCurlError(undefined);
+              }}
+            />
+            {curlPreview && (
+              <details>
+                <summary>导入预览 · 目标采用相对路径 {curlPreview.url}</summary>
                 <pre className="message-code">
                   {JSON.stringify(
                     {
@@ -1973,25 +2025,7 @@ export function ApiCaseFields({
                     2,
                   )}
                 </pre>
-                <Button onClick={() => setCurlPreview(undefined)}>
-                  返回修改
-                </Button>
-              </>
-            ) : (
-              <>
-                <Input.TextArea
-                  rows={6}
-                  spellCheck={false}
-                  maxLength={12000}
-                  aria-label="cURL 文本"
-                  value={curlText}
-                  onChange={(event) => setCurlText(event.target.value)}
-                />
-                <p className="caption">
-                  带入方法、相对路径、查询、普通头及内联 JSON 或 URL
-                  编码表单。项目认证和目标环境独立配置。
-                </p>
-              </>
+              </details>
             )}
             {curlError && <Alert type="error" showIcon title={curlError} />}
           </Space>
@@ -2018,33 +2052,26 @@ export function ApiCaseFields({
           open={Boolean(queryImport)}
           onCancel={() => setQueryImport(undefined)}
           onOk={importQuery}
-          okText={queryImport?.preview ? '追加到请求草稿' : '预览查询参数'}
+          okText="追加到请求草稿"
           destroyOnHidden
         >
           <div className="stack">
-            {queryImport?.preview ? (
-              <pre className="message-code">
-                {JSON.stringify(queryImport.preview, null, 2)}
-              </pre>
-            ) : (
-              <Input.TextArea
-                aria-label="批量查询参数"
-                rows={5}
-                maxLength={12000}
-                placeholder="name=value"
-                value={queryImport?.source ?? ''}
-                onChange={(event) =>
-                  queryImport &&
-                  setQueryImport({
-                    stepId: queryImport.stepId,
-                    source: event.target.value,
-                  })
-                }
-              />
-            )}
+            <Input.TextArea
+              aria-label="批量查询参数"
+              rows={5}
+              maxLength={12000}
+              placeholder="name=value"
+              value={queryImport?.source ?? ''}
+              onChange={(event) =>
+                queryImport &&
+                setQueryImport({
+                  stepId: queryImport.stepId,
+                  source: event.target.value,
+                })
+              }
+            />
             <p className="caption">
-              接受每行 name=value 或一段 URL
-              编码的查询参数。确认时按输入次序追加，原参数保留。
+              每行输入 name=value，或粘贴 URL 编码的查询参数。
             </p>
             {queryImport?.error && (
               <Alert type="error" showIcon title={queryImport.error} />

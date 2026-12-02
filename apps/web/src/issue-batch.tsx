@@ -64,37 +64,38 @@ export function IssueLifecycleBatch({
   useEffect(() => {
     setPreview(null);
     setReceipt(null);
+    if (target) void readPreview();
   }, [target]);
-  async function submit() {
-    if (!target || receipt) return;
-    if (!preview) {
-      const response = await previewCommand.run(async (commandId) => {
-        const value = await api(
-          `/projects/${projectId}/issues/lifecycle-previews`,
-          {
-            method: 'POST',
-            body: lifecyclePreviewInputSchema.parse({
-              commandId,
-              action: target.action,
-              objectIds: target.issues.map((row) => row.id),
-            }),
-          },
-          issueLifecyclePreviewSchema,
+  async function readPreview() {
+    if (!target) return;
+    const response = await previewCommand.run(async (commandId) => {
+      const value = await api(
+        `/projects/${projectId}/issues/lifecycle-previews`,
+        {
+          method: 'POST',
+          body: lifecyclePreviewInputSchema.parse({
+            commandId,
+            action: target.action,
+            objectIds: target.issues.map((row) => row.id),
+          }),
+        },
+        issueLifecyclePreviewSchema,
+      );
+      if (
+        JSON.stringify(value.items.map((row) => row.id).sort()) !==
+        JSON.stringify(target.issues.map((row) => row.id).sort())
+      )
+        throw new ApiError(
+          '预览范围与明确选择不一致，未提交状态改变。',
+          502,
+          'PREVIEW_SCOPE_MISMATCH',
         );
-        if (
-          JSON.stringify(value.items.map((row) => row.id).sort()) !==
-          JSON.stringify(target.issues.map((row) => row.id).sort())
-        )
-          throw new ApiError(
-            '预览范围与明确选择不一致，未提交状态改变。',
-            502,
-            'PREVIEW_SCOPE_MISMATCH',
-          );
-        return value;
-      });
-      if (response) setPreview(response);
-      return;
-    }
+      return value;
+    });
+    if (response) setPreview(response);
+  }
+  async function submit() {
+    if (!target || !preview || receipt) return;
     const response = await commitCommand.run((commandId) =>
       api(
         `/projects/${projectId}/issues/lifecycle-commit`,
@@ -123,27 +124,36 @@ export function IssueLifecycleBatch({
       command={command}
       dirty={false}
       onClose={onClose}
-      onSave={() => void submit()}
+      onSave={() => void (preview ? submit() : readPreview())}
       saveLabel={
         receipt
           ? '已取得逐项回执'
           : preview
             ? '明确执行此预览范围'
-            : '生成服务端精确预览'
+            : previewCommand.error
+              ? '重新读取预览'
+              : '正在读取预览'
       }
       allowSave={
-        !receipt && (!preview || preview.items.some((row) => row.eligible))
+        !receipt &&
+        (preview
+          ? preview.items.some((row) => row.eligible)
+          : !!previewCommand.error)
       }
       width={1000}
     >
       {preview ? (
         <>
           <Typography.Paragraph>
-            预览 {preview.previewId} · 摘要 {preview.scopeDigest}
+            本次可处理 {preview.items.filter((row) => row.eligible).length} 条
           </Typography.Paragraph>
           <Table
             rowKey="id"
-            dataSource={preview.items}
+            dataSource={
+              receipt
+                ? preview.items
+                : preview.items.filter((row) => row.eligible)
+            }
             pagination={false}
             scroll={{ x: 850 }}
             columns={[
@@ -169,21 +179,25 @@ export function IssueLifecycleBatch({
               },
             ]}
           />
+          {!receipt && preview.items.some((row) => !row.eligible) && (
+            <details>
+              <summary>查看未纳入的缺陷</summary>
+              <ul>
+                {preview.items
+                  .filter((row) => !row.eligible)
+                  .map((row) => (
+                    <li key={row.id}>
+                      {row.title} · {row.reason}
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
         </>
       ) : (
-        <Table
-          rowKey="id"
-          pagination={false}
-          dataSource={target?.issues ?? []}
-          columns={[
-            {
-              title: '本次明确选择',
-              render: (_, row) => `${row.number} ${row.title}`,
-            },
-            { title: 'ID', dataIndex: 'id' },
-            { title: '读取基准', dataIndex: 'rowVersion' },
-          ]}
-        />
+        <p role="status">
+          {previewCommand.error ? '预览未取得' : '正在读取缺陷状态…'}
+        </p>
       )}
     </CommandDialog>
   );
@@ -274,18 +288,13 @@ export function IssueMergeDialog({
       allowSave={target?.kind === 'unmerge' || Boolean(master)}
       width={900}
     >
-      <Alert
-        type="warning"
-        showIcon
-        title="仅维护人工主从关系，不推断根因、删除记录或构造复测"
-        description="撤销保留主项后来新增的内容和各条原记录；不会回滚主项为合并前副本。"
-        className="section-alert"
-      />
+      {target?.kind === 'unmerge' && (
+        <p>解除当前主从关系，保留各自的处理记录。</p>
+      )}
       {target?.kind === 'merge' ? (
         <>
           <Typography.Paragraph>
-            本次固定 {target.issues.length}{' '}
-            项，各ID/基准如下；未选中的对象不受影响。
+            已选 {target.issues.length} 条缺陷，请选择主项。
           </Typography.Paragraph>
           <Select
             aria-label="明确主缺陷"
@@ -312,12 +321,18 @@ export function IssueMergeDialog({
                 title: '正式缺陷',
                 render: (_, row) => `${row.number} ${row.title}`,
               },
-              {
-                title: 'ID / 基准',
-                render: (_, row) => `${row.id} / ${row.rowVersion}`,
-              },
             ]}
           />
+          <details>
+            <summary>查看所选缺陷标识和版本</summary>
+            <ul>
+              {target.issues.map((row) => (
+                <li key={row.id}>
+                  {row.number} · {row.id} · v{row.rowVersion}
+                </li>
+              ))}
+            </ul>
+          </details>
         </>
       ) : (
         target && (
@@ -362,6 +377,9 @@ export function ProblemConfirmationBatch({
   onSaved: () => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, DecisionDraft>>({});
+  const [initialDrafts, setInitialDrafts] = useState<
+    Record<string, DecisionDraft>
+  >({});
   const [preview, setPreview] = useState<z.infer<
     typeof problemBatchPreviewSchema
   > | null>(null);
@@ -385,24 +403,24 @@ export function ProblemConfirmationBatch({
     setPreviewVersion(0);
     setQuery('');
     setCandidates([]);
-    setDrafts(
-      Object.fromEntries(
-        target.problems.map((problem) => [
-          problem.id,
-          {
-            target: 'new',
-            title: problem.title,
-            description: problem.description,
-            severity: problem.suggestedSeverity,
-            requirementId: problem.requirementId,
-            requirementVersionId: problem.requirementVersionId,
-            assigneeId: null,
-            issueId: null,
-            issueRowVersion: null,
-          },
-        ]),
-      ),
+    const initial: Record<string, DecisionDraft> = Object.fromEntries(
+      target.problems.map((problem) => [
+        problem.id,
+        {
+          target: 'new',
+          title: problem.title,
+          description: problem.description,
+          severity: problem.suggestedSeverity,
+          requirementId: problem.requirementId,
+          requirementVersionId: problem.requirementVersionId,
+          assigneeId: null,
+          issueId: null,
+          issueRowVersion: null,
+        },
+      ]),
     );
+    setInitialDrafts(initial);
+    setDrafts(initial);
   }, [target]);
   useEffect(() => {
     if (!target || preview) return;
@@ -540,7 +558,9 @@ export function ProblemConfirmationBatch({
       open={target !== null}
       title="问题批量确认 · 精确新建/关联"
       command={command}
-      dirty={!preview}
+      dirty={
+        !preview && JSON.stringify(drafts) !== JSON.stringify(initialDrafts)
+      }
       onClose={onClose}
       onSave={() => void submit()}
       allowSave={

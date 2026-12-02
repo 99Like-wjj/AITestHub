@@ -315,6 +315,7 @@ export function ExecutionRecords({
                     (row) =>
                       row.kind === 'UI' &&
                       row.source !== 'uiArchive' &&
+                      !row.progressClosedAt &&
                       !blockedRuns.has(row.runId),
                   )
                 }
@@ -325,6 +326,7 @@ export function ExecutionRecords({
                       if (
                         row.kind === 'UI' &&
                         row.source !== 'uiArchive' &&
+                        !row.progressClosedAt &&
                         !blockedRuns.has(row.runId) &&
                         next.size < 200
                       )
@@ -428,6 +430,7 @@ export function ExecutionRecords({
                     aria-label={`选择 UI 轮次 ${row.name}`}
                     checked={selected.has(row.runId)}
                     disabled={
+                      (!selected.has(row.runId) && !!row.progressClosedAt) ||
                       blockedRuns.has(row.runId) ||
                       (!selected.has(row.runId) && selected.size >= 200)
                     }
@@ -519,7 +522,7 @@ export function ExecutionRecords({
                     )}
                 </>
               ) : (
-                <span className="caption">尚未提交结果，进度不作为结论。</span>
+                <span className="caption">尚未提交结果</span>
               )}
               <span className="grow" />
               <DeliveryStatusTag status={row.deliveryStatus} />
@@ -530,7 +533,6 @@ export function ExecutionRecords({
               <p className="caption mt">
                 平台进度展示已关闭 ·{' '}
                 <BeijingTime value={row.progressClosedAt} detail />
-                。本地 AI 未因此停止，结果与后续上报仍保留。
               </p>
             ) : (
               <div

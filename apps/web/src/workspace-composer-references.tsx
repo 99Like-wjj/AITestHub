@@ -139,15 +139,22 @@ export function WorkspaceComposerReferences({
   uploading,
   disabled,
   accessMode,
+  hasInlineReferences = false,
   onRemove,
 }: {
   refs: readonly PreparedReference[];
   uploading: readonly WorkspaceComposerUpload[];
   disabled: boolean;
   accessMode: WorkspaceAccessMode;
+  hasInlineReferences?: boolean;
   onRemove: (reference: PreparedReference) => void;
 }) {
-  if (!refs.length && !uploading.length) return null;
+  if (
+    !refs.length &&
+    !uploading.length &&
+    !(accessMode === 'restricted' && hasInlineReferences)
+  )
+    return null;
   const files = refs.filter(
     (reference) => reference.reference.kind === 'resource',
   );
@@ -230,7 +237,7 @@ export function WorkspaceComposerReferences({
               <WorkspaceReferenceChip
                 kind={reference.reference.kind}
                 label={reference.label}
-                title={`${reference.note}；${accessMode === 'restricted' ? '受限访问不发送' : '发送时按当前权限读取'}`}
+                title={reference.note}
                 trailing={
                   <RemoveReference
                     reference={reference}
