@@ -60,6 +60,7 @@
 
 .notification-group-summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   gap: 2px;
 }
@@ -72,6 +73,7 @@
 
 .notification-group-title strong,
 .notification-group-context {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,6 +82,7 @@
 .notification-group-title .beijing-time {
   flex: none;
   margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .notification-unread-dot {
