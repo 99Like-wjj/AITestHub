@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Select } from 'antd';
+import { Alert, Button, Select, Typography } from 'antd';
 import { z } from 'zod';
 import {
   executionRecordListSchema,
@@ -274,17 +274,17 @@ export function ExecutionRecords({
             }))}
             style={{ minWidth: 150 }}
           />
-          <span className="caption">结果口径</span>
+          <span className="caption">结果视角</span>
           <Select
-            aria-label="执行列表结果口径"
+            aria-label="执行列表结果视角"
             value={mode}
             onChange={setMode}
             style={{ width: 160 }}
             options={[
-              { value: 'original', label: '首次原始判断' },
-              { value: 'reported', label: '当前采集判断' },
+              { value: 'original', label: '执行原判' },
+              { value: 'reported', label: '当前上报' },
               { value: 'final', label: '人工最终结论' },
-              { value: 'effective', label: '当前有效口径' },
+              { value: 'effective', label: '当前有效结论' },
             ]}
           />
         </ResultFilters>
@@ -453,10 +453,16 @@ export function ExecutionRecords({
               <div className="grow">
                 <h2>{row.name}</h2>
                 <p className="caption">
-                  {row.runId} · {source[row.source]} ·{' '}
+                  {source[row.source]} ·{' '}
                   <BeijingTime value={row.startedAt ?? row.createdAt} /> ·{' '}
                   {row.environment.name}
                 </p>
+                <details className="caption">
+                  <summary>执行编号</summary>
+                  <Typography.Text copyable code>
+                    {row.runId}
+                  </Typography.Text>
+                </details>
               </div>
               <div className="row wrap">
                 <ExecutionStateTag state={row.state} />
@@ -522,7 +528,7 @@ export function ExecutionRecords({
                     )}
                 </>
               ) : (
-                <span className="caption">尚未提交结果</span>
+                <span className="caption">暂无可查看结果</span>
               )}
               <span className="grow" />
               <DeliveryStatusTag status={row.deliveryStatus} />
@@ -546,6 +552,21 @@ export function ExecutionRecords({
                 <span style={{ width: `${progress(row)}%` }} />
               </div>
             )}
+            {row.kind === 'UI' &&
+              row.source !== 'uiArchive' &&
+              !row.progressClosedAt &&
+              row.state === 'running' && (
+                <p className="caption mt">
+                  {row.lastProgressAt ? (
+                    <>
+                      最近上报：
+                      <BeijingTime value={row.lastProgressAt} />
+                    </>
+                  ) : (
+                    '尚未收到进度'
+                  )}
+                </p>
+              )}
             <div className="row wrap mt">
               <span className="caption">
                 创建人 {row.createdBy.name}

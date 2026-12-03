@@ -3,6 +3,7 @@ import {
   Alert,
   App,
   Button,
+  Dropdown,
   Modal,
   Select,
   Skeleton,
@@ -13,6 +14,7 @@ import {
 } from 'antd';
 import {
   DownloadOutlined,
+  EllipsisOutlined,
   EyeOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -38,7 +40,13 @@ import type {
   RequirementDetail,
   RequirementListItem,
 } from '../../../packages/contracts/src/requirements';
-import { api, ApiError, describeError, isClosedOperationReceipt } from './api';
+import {
+  api,
+  ApiError,
+  describeError,
+  isClosedOperationReceipt,
+  isUncertainMutationError,
+} from './api';
 import {
   identityCommandSettled,
   pendingIdentityCommands,
@@ -159,6 +167,17 @@ export function RequirementsPage({
   const [detail, setDetail] = useState<RequirementDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();
+  const [archiveFeedback, setArchiveFeedback] = useState<{
+    archived: boolean;
+    refreshed: boolean;
+  }>();
+  const [archiveUncertain, setArchiveUncertain] = useState<string>();
+  const [requirementFeedback, setRequirementFeedback] = useState<{
+    id: string;
+    text: string;
+    retry?: true;
+    area: 'participants' | 'materials';
+  }>();
   const [historicalVersionId, setHistoricalVersionId] = useState<string>();
   const [historicalMaterials, setHistoricalMaterials] =
     useState<RequirementDetail['currentVersion']>();
@@ -221,7 +240,7 @@ export function RequirementsPage({
     ? historicalMaterials
     : detail?.currentVersion;
 
-  async function load(signal?: AbortSignal) {
+  async function load(signal?: AbortSignal, afterWrite = false) {
     const epoch = ++listEpoch.current;
     setLoading(true);
     try {
@@ -240,21 +259,26 @@ export function RequirementsPage({
         )
           setPage(Math.max(1, Math.ceil(response.total / response.pageSize)));
         setError(undefined);
+        return true;
       }
     } catch (err) {
       if (!signal?.aborted && epoch === listEpoch.current) {
-        setRequirements([]);
-        setTotal(0);
-        setError(describeError(err));
+        if (!afterWrite) {
+          setRequirements([]);
+          setTotal(0);
+          setError(describeError(err));
+        }
       }
     } finally {
       if (!signal?.aborted && epoch === listEpoch.current) setLoading(false);
     }
+    return false;
   }
   async function loadDetail(
     id: string,
     pinnedVersionId = historicalVersionId,
     signal?: AbortSignal,
+    afterWrite = false,
   ) {
     const epoch = ++detailEpoch.current;
     setDetailLoading(true);
@@ -295,16 +319,20 @@ export function RequirementsPage({
           (!dirtyRef.current && !uncertainRef.current)
         )
           syncCollaboration(response);
+        return !pinnedVersionId || Boolean(pinned);
       }
     } catch (err) {
       if (!signal?.aborted && epoch === detailEpoch.current) {
-        setDetail(null);
-        setDetailError(describeError(err));
+        if (!afterWrite) {
+          setDetail(null);
+          setDetailError(describeError(err));
+        }
       }
     } finally {
       if (!signal?.aborted && epoch === detailEpoch.current)
         setDetailLoading(false);
     }
+    return false;
   }
   useEffect(() => {
     setSelectedId(null);
@@ -315,6 +343,9 @@ export function RequirementsPage({
     setComposerOpen(false);
     setCollaborationBase(null);
     setError(undefined);
+    setArchiveFeedback(undefined);
+    setArchiveUncertain(undefined);
+    setRequirementFeedback(undefined);
     setRequirements([]);
     setTotal(0);
     setLoadedProjectId(null);
@@ -397,6 +428,7 @@ export function RequirementsPage({
     setPage(1);
   }
   function openCurrent(id: string) {
+    setArchiveFeedback(undefined);
     const url = new URLSearchParams(window.location.hash.split('?')[1]);
     if (project && url.has('requirementVersionId')) {
       url.delete('requirementVersionId');
@@ -407,14 +439,34 @@ export function RequirementsPage({
     setHistoricalVersionId(undefined);
     setSelectedId(id);
   }
-  async function saved(id: string) {
-    await load();
+  async function saved(id: string, versionNo?: number) {
+    const refreshed = await load(undefined, Boolean(versionNo));
     if (selectedId !== id || historicalVersionId) openCurrent(id);
-    else await loadDetail(id);
+    else {
+      const detailRefreshed = await loadDetail(
+        id,
+        undefined,
+        undefined,
+        Boolean(versionNo),
+      );
+      if (versionNo) {
+        setRequirementFeedback({
+          id,
+          text:
+            refreshed && detailRefreshed
+              ? `资料已更新至 v${versionNo}`
+              : '资料已保存，页面暂未刷新。',
+          ...(!refreshed || !detailRefreshed ? { retry: true } : {}),
+          area: 'materials',
+        });
+      }
+    }
   }
   async function refreshSelected() {
-    await load();
-    if (selectedId) await loadDetail(selectedId);
+    const listRefreshed = await load(undefined, true);
+    const detailRefreshed =
+      selectedId && (await loadDetail(selectedId, undefined, undefined, true));
+    return Boolean(listRefreshed && detailRefreshed);
   }
   function syncCollaboration(value: RequirementDetail) {
     const ids = value.participants.map((person) => person.id);
@@ -441,6 +493,7 @@ export function RequirementsPage({
       userIds: draftParticipants,
       lifecycle: collaborationBase.lifecycle,
     };
+    setRequirementFeedback(undefined);
     const saved = await collaboration.run((commandId) =>
       api(
         `/projects/${project.id}/requirements/${detail.requirement.id}/collaboration`,
@@ -455,7 +508,15 @@ export function RequirementsPage({
         userIds: input.userIds,
         lifecycle: input.lifecycle,
       });
-      await refreshSelected();
+      const refreshed = await refreshSelected();
+      setRequirementFeedback({
+        id: detail.requirement.id,
+        text: refreshed
+          ? `参与名单已保存 · ${input.userIds.length} 人`
+          : '参与名单已保存，页面暂未刷新。',
+        ...(!refreshed ? { retry: true } : {}),
+        area: 'participants',
+      });
     }
   }
   async function recoverCollaboration() {
@@ -493,8 +554,13 @@ export function RequirementsPage({
               }
             : current,
         );
-        await refreshSelected();
-        void message.success('已核对原保存回执');
+        const refreshed = await refreshSelected();
+        setRequirementFeedback({
+          id: selectedId,
+          text: refreshed ? '参与名单已保存' : '参与名单已保存，页面暂未刷新。',
+          ...(!refreshed ? { retry: true } : {}),
+          area: 'participants',
+        });
       } else if (value.status === 'failed') {
         settleBrowserRecord();
         collaboration.closeRecoveredReceipt(commandId);
@@ -534,9 +600,18 @@ export function RequirementsPage({
     return () => window.removeEventListener(identityCommandSettled, settle);
   }, [me.user.id, project.id, selectedId, collaboration.commandId]);
   async function archiveRequirement() {
-    if (!detail || deletionPendingForSelected) return;
+    if (
+      !detail ||
+      deletionPendingForSelected ||
+      mutating ||
+      archiveUncertain === detail.requirement.id
+    )
+      return;
+    const origin = deletionContext;
+    const nextArchived = !detail.requirement.archivedAt;
     setMutating(true);
     setDetailError(undefined);
+    setArchiveFeedback(undefined);
     try {
       await api(
         `/projects/${project.id}/requirements/${detail.requirement.id}/archive`,
@@ -545,17 +620,61 @@ export function RequirementsPage({
           body: {
             commandId: crypto.randomUUID(),
             rowVersion: detail.requirement.rowVersion,
-            archived: !detail.requirement.archivedAt,
+            archived: nextArchived,
           },
         },
         requirementMutationReceiptSchema,
       );
-      await refreshSelected();
+      if (deletionContextRef.current !== origin) return;
+      const refreshed = await load(undefined, true);
+      if (deletionContextRef.current !== origin) return;
+      setArchiveFeedback({ archived: nextArchived, refreshed });
+      if (nextArchived !== archived) {
+        setSelectedId(null);
+        setDetail(null);
+        setCollaborationBase(null);
+        const query = new URLSearchParams(window.location.hash.split('?')[1]);
+        if (query.get('requirementId') === detail.requirement.id) {
+          query.delete('requirementId');
+          query.delete('requirementVersionId');
+          window.history.replaceState(null, '', `#requirements?${query}`);
+        }
+      } else if (selectedId) {
+        await loadDetail(selectedId);
+      }
     } catch (err) {
-      setDetailError(describeError(err));
+      if (deletionContextRef.current !== origin) return;
+      if (isUncertainMutationError(err))
+        setArchiveUncertain(detail.requirement.id);
+      else setDetailError(describeError(err));
     } finally {
       setMutating(false);
     }
+  }
+  function writeFeedback(area: 'participants' | 'materials') {
+    if (
+      requirementFeedback?.id !== selectedId ||
+      requirementFeedback.area !== area
+    )
+      return null;
+    return (
+      <Space wrap>
+        <span role="status">{requirementFeedback.text}</span>
+        {requirementFeedback.retry && (
+          <Button
+            size="small"
+            type="link"
+            onClick={() =>
+              void refreshSelected().then((read) => {
+                if (read) setRequirementFeedback(undefined);
+              })
+            }
+          >
+            刷新页面数据
+          </Button>
+        )}
+      </Space>
+    );
   }
   function cases(
     requirement: Requirement,
@@ -592,20 +711,61 @@ export function RequirementsPage({
           primaryLayout
           title="需求管理"
           actions={
-            <Button
-              className="btn primary"
-              type="primary"
-              icon={<PlusOutlined />}
-              disabled={!canEdit}
-              onClick={() => {
-                setComposerRequirement(undefined);
-                setComposerOpen(true);
-              }}
-            >
-              新增需求
-            </Button>
+            canEdit && (
+              <Button
+                className="btn primary"
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setComposerRequirement(undefined);
+                  setComposerOpen(true);
+                }}
+              >
+                新增需求
+              </Button>
+            )
           }
         />
+        {archiveFeedback && (
+          <Space wrap className="section-alert">
+            <span role="status">
+              {archiveFeedback.refreshed
+                ? archiveFeedback.archived
+                  ? '已归档'
+                  : '已恢复至当前需求'
+                : '操作已保存，列表暂未刷新。'}
+            </span>
+            {archiveFeedback.refreshed && archiveFeedback.archived ? (
+              <Button
+                type="link"
+                onClick={() => {
+                  setStatus('archived');
+                  setPage(1);
+                  setArchiveFeedback(undefined);
+                }}
+              >
+                查看已归档
+              </Button>
+            ) : (
+              !archiveFeedback.refreshed && (
+                <Button
+                  type="link"
+                  onClick={() =>
+                    void load(undefined, true).then((read) => {
+                      if (read)
+                        setArchiveFeedback({
+                          ...archiveFeedback,
+                          refreshed: true,
+                        });
+                    })
+                  }
+                >
+                  刷新列表
+                </Button>
+              )
+            )}
+          </Space>
+        )}
         {tester && pendingDeletions.error && (
           <Alert
             type="warning"
@@ -874,7 +1034,9 @@ export function RequirementsPage({
                             description={
                               participation === 'mine'
                                 ? '可切换需求范围查看其他有权限的需求。'
-                                : '新增需求后可上传资料并设计用例。已归档需求可通过状态筛选查看。'
+                                : canEdit
+                                  ? '新增需求后可上传资料并设计用例。'
+                                  : undefined
                             }
                           />
                         )}
@@ -938,6 +1100,35 @@ export function RequirementsPage({
             showIcon
             title={detailError}
             className="section-alert"
+          />
+        )}
+        {selectedId && archiveUncertain === selectedId && (
+          <Alert
+            type="warning"
+            showIcon
+            title="归档操作的结果待核对。"
+            className="section-alert"
+            action={
+              <Button
+                size="small"
+                loading={detailLoading}
+                onClick={() => {
+                  void loadDetail(
+                    selectedId,
+                    historicalVersionId,
+                    undefined,
+                    true,
+                  ).then((read) => {
+                    if (read)
+                      setArchiveUncertain((prior) =>
+                        prior === selectedId ? undefined : prior,
+                      );
+                  });
+                }}
+              >
+                刷新需求状态
+              </Button>
+            }
           />
         )}
         {detail && detail.requirement.projectId === project.id && (
@@ -1028,6 +1219,7 @@ export function RequirementsPage({
                   </Button>
                 </div>
                 <h3>需求参与人</h3>
+                {writeFeedback('participants')}
                 {collaborationDirty && (
                   <p className="caption">参与名单不影响项目角色和缺陷分配。</p>
                 )}
@@ -1046,13 +1238,14 @@ export function RequirementsPage({
                           collaboration.uncertain ||
                           deletionPendingForSelected
                         }
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setRequirementFeedback(undefined);
                           setDraftParticipants((current) =>
                             e.target.checked
                               ? [...current, person.id]
                               : current.filter((id) => id !== person.id),
-                          )
-                        }
+                          );
+                        }}
                       />
                       {person.displayName}
                     </label>
@@ -1064,6 +1257,7 @@ export function RequirementsPage({
             <div className="requirement-version-toolbar">
               <Space wrap>
                 <h3>{historicalVersionId ? '资料快照' : '需求资料'}</h3>
+                {!historicalVersionId && writeFeedback('materials')}
                 {historicalVersionId ? (
                   <Button onClick={() => openCurrent(detail.requirement.id)}>
                     查看当前资料
@@ -1138,7 +1332,8 @@ export function RequirementsPage({
                     collaborationDirty ||
                     collaboration.pending ||
                     collaboration.uncertain ||
-                    deletionPendingForSelected
+                    deletionPendingForSelected ||
+                    archiveUncertain === detail.requirement.id
                   }
                   onClick={() => void archiveRequirement()}
                 >
@@ -1146,25 +1341,27 @@ export function RequirementsPage({
                     ? '恢复至当前需求'
                     : '归档需求'}
                 </Button>
-                <Button
-                  className="btn small"
-                  size="small"
-                  danger
+                <Dropdown
+                  trigger={['click']}
                   disabled={
                     deletionBlocked ||
                     deletionPendingForSelected ||
                     detailLoading
                   }
-                  onClick={() =>
-                    setDeletionTarget({
-                      requirementId: detail.requirement.id,
-                      name: detail.requirement.title,
-                      session: crypto.randomUUID(),
-                    })
-                  }
+                  menu={{
+                    items: [{ key: 'delete', label: '永久删除', danger: true }],
+                    onClick: () =>
+                      setDeletionTarget({
+                        requirementId: detail.requirement.id,
+                        name: detail.requirement.title,
+                        session: crypto.randomUUID(),
+                      }),
+                  }}
                 >
-                  检查永久删除条件
-                </Button>
+                  <Button size="small" icon={<EllipsisOutlined />}>
+                    更多
+                  </Button>
+                </Dropdown>
               </div>
             )}
             {selectedVersion && (
@@ -1323,6 +1520,15 @@ export function RequirementsPage({
           blocked={deletionBlocked}
           target={deletionTarget}
           onClose={() => setDeletionTarget(null)}
+          {...(detail?.requirement.id === deletionTarget.requirementId &&
+          !detail.requirement.archivedAt
+            ? {
+                onArchive: () => {
+                  setDeletionTarget(null);
+                  void archiveRequirement();
+                },
+              }
+            : {})}
           onDeleted={(id) => {
             if (deletionContextRef.current !== deletionContext) return;
             setSelectedId((current) => (current === id ? null : current));

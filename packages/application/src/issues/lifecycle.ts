@@ -88,6 +88,7 @@ export class IssueLifecycleService {
     projectId: string,
     id: string,
     raw: unknown,
+    expectedVerificationId?: string,
   ) {
     assertSafeResultContent(raw);
     const input = singleIssueLifecycleInputSchema.parse(raw);
@@ -95,7 +96,12 @@ export class IssueLifecycleService {
       actor,
       'issues.lifecycle',
       input.commandId,
-      { projectId, id, ...input },
+      {
+        projectId,
+        id,
+        ...input,
+        ...(expectedVerificationId && { expectedVerificationId }),
+      },
       async (tx) => {
         await requireProject(tx, actor, projectId, 'issues.lifecycle');
         await lockIssueProject(tx, projectId);
@@ -109,6 +115,15 @@ export class IssueLifecycleService {
             : null;
         if (basis && !basis.eligible)
           throw new DomainError('PRECONDITIONS_MISSING', basis.reason, 422);
+        if (
+          expectedVerificationId &&
+          basis?.verificationId !== expectedVerificationId
+        )
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '本次修复的复测依据已变化，请核对后重新提交。',
+            412,
+          );
         return {
           issue: await this.change(
             tx,

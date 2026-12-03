@@ -7,6 +7,8 @@ import {
   agentScheduleStateChangeSchema,
   agentScheduleSchema,
   agentScheduleOccurrenceSchema,
+  agentScheduleListQuerySchema,
+  agentScheduleListSchema,
   scheduledTaskTemplateSchema,
   type ScheduledTaskTemplate,
 } from '../../../contracts/src/agent-schedules.js';
@@ -218,16 +220,46 @@ export class AgentScheduleService {
       lateToleranceSeconds: 60 as const,
     };
   }
-  async list(actor: ActorContext) {
+  async list(actor: ActorContext, raw: unknown = {}) {
+    const { page, pageSize, state } = agentScheduleListQuerySchema.parse(raw);
     return this.db.transaction(async (tx) => {
       await this.personal(tx, actor);
-      const rows = await tx.query<ScheduleRow>(
-        'SELECT * FROM app.agent_schedules WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT 200',
-        [actor.userId],
+      const { rows } = await tx.query<
+        {
+          total: string;
+        } & (ScheduleRow | { id: null })
+      >(
+        `WITH matched AS NOT MATERIALIZED (
+          SELECT * FROM app.agent_schedules WHERE owner_id=$1 AND ($2='all' OR state=$2)
+        ), counted AS (SELECT count(*)::text total FROM matched)
+        SELECT counted.total,p.* FROM counted LEFT JOIN (
+          SELECT * FROM matched ORDER BY created_at DESC,id LIMIT $3 OFFSET $4
+        ) p ON true ORDER BY p.created_at DESC,p.id`,
+        [actor.userId, state, pageSize, (page - 1) * pageSize],
       );
       const schedules = [];
-      for (const row of rows.rows)
-        schedules.push(await this.view(tx, actor, row));
+      for (const row of rows) {
+        if (row.id !== null) schedules.push(await this.view(tx, actor, row));
+      }
+      return agentScheduleListSchema.parse({
+        schedules,
+        page,
+        pageSize,
+        total: Number(rows[0]?.total ?? 0),
+      });
+    });
+  }
+  async listForConversation(actor: ActorContext, conversationId: string) {
+    return this.db.transaction(async (tx) => {
+      await this.personal(tx, actor);
+      await conversationRow(tx, actor, conversationId, false, true);
+      const { rows } = await tx.query<ScheduleRow>(
+        `SELECT * FROM app.agent_schedules WHERE owner_id=$1 AND conversation_id=$2
+         ORDER BY created_at DESC,id LIMIT 200`,
+        [actor.userId, conversationId],
+      );
+      const schedules = [];
+      for (const row of rows) schedules.push(await this.view(tx, actor, row));
       return { schedules };
     });
   }

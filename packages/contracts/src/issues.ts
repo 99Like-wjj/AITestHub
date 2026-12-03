@@ -261,6 +261,12 @@ export const singleIssueLifecycleInputSchema = z.strictObject({
   path: ['note'],
   message: '按非缺陷或无法复现关闭时，请填写实际依据。',
 });
+export const webSingleIssueLifecycleInputSchema = singleIssueLifecycleInputSchema.safeExtend({
+  expectedVerificationId: idSchema.optional(),
+}).refine((input) => input.expectedVerificationId === undefined || (input.action === 'close' && input.resolution === 'fixed'), {
+  path: ['expectedVerificationId'],
+  message: '只有按已修复关闭时才可指定复测依据。',
+});
 export const mergeIssuesInputSchema = z.strictObject({
   commandId: commandIdSchema,
   masterId: idSchema,

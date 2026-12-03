@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Alert,
   Button,
@@ -20,6 +20,8 @@ import {
   agentScheduleListSchema,
   agentSchedulePreviewSchema,
   agentScheduleReceiptSchema,
+  agentScheduleStateFilterSchema,
+  agentScheduleStateSchema,
   type AgentSchedule,
 } from '../../../packages/contracts/src/agent-schedules';
 import { conversationListSchema } from '../../../packages/contracts/src/conversations';
@@ -31,6 +33,9 @@ import {
   availableModelV2ListSchema,
   type AvailableModelV2,
 } from '../../../packages/contracts/src/model-configuration-v2';
+import { useConfirmation } from './confirmation';
+import { QueryPagination } from './result-list';
+import { usePersonalList } from './use-personal-list';
 
 const resourcesSchema = z.object({
   resources: z.array(
@@ -64,13 +69,17 @@ type PendingCommand = {
 };
 
 export function AgentSchedules() {
+  const confirm = useConfirmation();
   const [form] = Form.useForm<FormValues>();
   const kind = Form.useWatch('kind', form);
   const accessMode = Form.useWatch('accessMode', form);
-  const [rows, setRows] = useState<AgentSchedule[]>([]),
-    [loading, setLoading] = useState(true),
-    [busy, setBusy] = useState(false),
+  const list = usePersonalList<
+    z.infer<typeof agentScheduleStateFilterSchema>,
+    z.infer<typeof agentScheduleListSchema>
+  >('/me/agent-schedules', agentScheduleListSchema, 'all');
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState<string>();
+  const [savedStatus, setSavedStatus] = useState<string>();
   const [open, setOpen] = useState(false),
     [editing, setEditing] = useState<AgentSchedule>(),
     [detail, setDetail] = useState<z.infer<typeof agentScheduleDetailSchema>>();
@@ -84,29 +93,6 @@ export function AgentSchedules() {
   const [preview, setPreview] =
       useState<z.infer<typeof agentSchedulePreviewSchema>>(),
     [pending, setPending] = useState<PendingCommand>();
-  async function load(signal?: AbortSignal) {
-    setLoading(true);
-    try {
-      const options = signal ? { signal } : {};
-      const result = await api(
-        '/me/agent-schedules',
-        options,
-        agentScheduleListSchema,
-      );
-      if (signal?.aborted) return;
-      setRows(result.schedules);
-      setError(undefined);
-    } catch (reason: unknown) {
-      if (!signal?.aborted) setError(describeError(reason));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }
-  useEffect(() => {
-    const abort = new AbortController();
-    void load(abort.signal);
-    return () => abort.abort();
-  }, []);
   async function editor(row?: AgentSchedule) {
     setBusy(true);
     setError(undefined);
@@ -272,7 +258,8 @@ export function AgentSchedules() {
       );
       setOpen(false);
       setEditing(undefined);
-      await load();
+      if (editing) list.refresh();
+      else list.setState(list.state === 'all' ? 'all' : 'active');
     } catch (reason: unknown) {
       if (isUncertainMutationError(reason)) setPending(command);
       setError(describeError(reason));
@@ -287,12 +274,13 @@ export function AgentSchedules() {
     if (pending) return;
     setBusy(true);
     setError(undefined);
+    setSavedStatus(undefined);
     const command: PendingCommand = {
       operation: action,
       key: crypto.randomUUID(),
     };
     try {
-      await api(
+      const { schedule } = await api(
         `/me/agent-schedules/${row.id}/${action}`,
         {
           method: 'POST',
@@ -300,26 +288,48 @@ export function AgentSchedules() {
         },
         agentScheduleReceiptSchema,
       );
-      await load();
+      if (list.state !== 'all' && list.state !== schedule.state)
+        setSavedStatus(`${schedule.title} · ${labels[schedule.state]}`);
+      list.refresh();
     } catch (reason: unknown) {
-      if (isUncertainMutationError(reason)) setPending(command);
-      setError(describeError(reason));
+      if (isUncertainMutationError(reason)) {
+        setPending(command);
+        setError(describeError(reason));
+      } else if (action === 'cancel') {
+        throw reason;
+      } else {
+        setError(describeError(reason));
+      }
     } finally {
       setBusy(false);
     }
   }
+  function cancel(row: AgentSchedule) {
+    confirm({
+      title: `取消「${row.title}」？`,
+      content: '取消后将停止后续触发，无法恢复此计划。',
+      okText: '取消定时任务',
+      cancelText: '返回',
+      danger: true,
+      onOk: () => state(row, 'cancel'),
+    });
+  }
   async function receipt() {
     if (!pending) return;
     setBusy(true);
+    setError(undefined);
+    setSavedStatus(undefined);
     try {
-      await api(
+      const { schedule } = await api(
         `/me/agent-schedules/receipt?operation=${pending.operation}&key=${encodeURIComponent(pending.key)}`,
         {},
         agentScheduleReceiptSchema,
       );
       setPending(undefined);
       setOpen(false);
-      await load();
+      if (list.state !== 'all' && list.state !== schedule.state)
+        setSavedStatus(`${schedule.title} · ${labels[schedule.state]}`);
+      list.refresh();
     } catch (reason: unknown) {
       setError(describeError(reason));
     } finally {
@@ -372,15 +382,38 @@ export function AgentSchedules() {
           >
             新建提醒或定时任务
           </Button>
-          <Button loading={loading} disabled={busy} onClick={() => void load()}>
-            读取当前计划
+          <Select
+            aria-label="定时任务状态"
+            value={list.state}
+            popupMatchSelectWidth={false}
+            options={[
+              { label: '全部状态', value: 'all' },
+              ...agentScheduleStateSchema.options.map((value) => ({
+                label: labels[value],
+                value,
+              })),
+            ]}
+            onChange={(value) => {
+              setSavedStatus(undefined);
+              list.setState(value);
+            }}
+          />
+          <Button loading={list.loading} disabled={busy} onClick={list.refresh}>
+            重新读取
           </Button>
         </Space>
+        {savedStatus && (
+          <Typography.Text type="secondary" role="status">
+            {savedStatus}
+          </Typography.Text>
+        )}
+        {list.error && <Alert type="error" showIcon title={list.error} />}
         <Table
           rowKey="id"
           size="small"
-          loading={loading}
-          dataSource={rows}
+          loading={list.loading}
+          dataSource={list.result?.schedules ?? []}
+          pagination={false}
           scroll={{ x: 700 }}
           columns={[
             { title: '任务', dataIndex: 'title' },
@@ -455,15 +488,22 @@ export function AgentSchedules() {
                       danger
                       size="small"
                       disabled={busy || Boolean(pending)}
-                      onClick={() => void state(row, 'cancel')}
+                      onClick={() => cancel(row)}
                     >
-                      取消
+                      取消任务
                     </Button>
                   )}
                 </Space>
               ),
             },
           ]}
+        />
+        <QueryPagination
+          page={list.page}
+          pageSize={list.pageSize}
+          total={list.total}
+          unit="条任务"
+          onChange={list.setPage}
         />
       </Space>
       <Modal

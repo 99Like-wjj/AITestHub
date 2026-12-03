@@ -91,7 +91,7 @@
   width: 100%;
   text-align: start;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) 16px;
   align-items: start;
   gap: 7px;
   padding: 8px;
@@ -102,11 +102,13 @@
   cursor: pointer;
   font: inherit;
 }
-.result-review-step-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  justify-items: start;
+.result-review-step-issue {
+  display: inline-flex;
+  color: var(--danger);
+}
+.result-review-step-issue .ico {
+  width: 16px;
+  height: 16px;
 }
 .result-review-step-button:hover {
   background: var(--subtle);
@@ -115,12 +117,13 @@
   background: var(--accent-soft);
   border-color: var(--border);
 }
-.result-review-step-button strong,
-.result-review-step-button small {
-  display: block;
+.result-review-step-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
-.result-review-step-button .ant-tag,
 .result-evidence-timeline .ant-tag {
   margin-inline-end: 0;
 }

@@ -47,7 +47,6 @@ type Target = { project: Project; session: string };
 const base = (id: string) => `/projects/${id}/knowledge`;
 const date = (value: string) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
-const spaceLabel = (space: KSpace) => `${space.name} · ${space.id.slice(0, 8)}`;
 
 function Icon({
   name,
@@ -164,6 +163,7 @@ function EditDialog({
   wide = false,
   saveLabel = '确认保存知识',
   allowSave = true,
+  danger = false,
   submitting = command.pending,
   zIndex = uiLayers.dialog,
 }: {
@@ -176,6 +176,7 @@ function EditDialog({
   wide?: boolean;
   saveLabel?: string;
   allowSave?: boolean;
+  danger?: boolean;
   submitting?: boolean;
   zIndex?: number;
 }) {
@@ -196,11 +197,15 @@ function EditDialog({
         onClose={close}
         footer={
           <>
-            <Button disabled={command.pending} onClick={close}>
+            <Button
+              autoFocus={danger}
+              disabled={command.pending}
+              onClick={close}
+            >
               取消
             </Button>
             <Button
-              kind="primary"
+              kind={danger ? 'danger' : 'primary'}
               disabled={command.pending || command.uncertain || !allowSave}
               onClick={onSave}
             >
@@ -586,7 +591,7 @@ function EntryEditor({
                     <option value="">请选择子知识库</option>
                     {spaces.map((space) => (
                       <option key={space.id} value={space.id}>
-                        {spaceLabel(space)}
+                        {space.name}
                       </option>
                     ))}
                   </select>
@@ -910,21 +915,16 @@ function RemoveDialog({
   }
   return (
     <EditDialog
-      title="确认删除项目知识"
+      title={`删除「${entry.title}」？`}
       command={command}
       dirty={false}
       onClose={onClose}
       onSave={() => void save()}
-      saveLabel="确认删除当前入口"
+      saveLabel="删除"
+      danger
       zIndex={uiLayers.confirmation}
     >
-      <p>
-        {target.project.name} · <strong>{entry.title}</strong> · r
-        {entry.revisionNo}
-      </p>
-      <Notice>
-        只删除这一条当前入口。历史保留可恢复；后续知识引用与旧派生不再作为可读模型来源，不批量删除其他条目。
-      </Notice>
+      <p>删除后，后续对话将无法引用这条知识。可从历史版本恢复。</p>
       <Recovery
         projectId={target.project.id}
         operation="knowledge.explicit-delete"
@@ -1235,7 +1235,7 @@ function CompareDialog({
               >
                 {spaces.map((space) => (
                   <option key={space.id} value={space.id}>
-                    {spaceLabel(space)}
+                    {space.name}
                   </option>
                 ))}
               </select>
@@ -1300,7 +1300,7 @@ function CompareDialog({
             明确作为新条目复制，不复用原项目条目身份（引用仍需核对）
           </label>
           <p className="caption mt">
-            支持知识导出包或 upsert / explicitDelete 清单，最多 100 项。
+            支持知识导出包，或含新增、更新、删除内容的清单，每次最多 100 项。
           </p>
           <div className="row mt">
             <Button
@@ -2001,7 +2001,7 @@ export function KnowledgePage({ project }: { project: Project }) {
             <option value="">全部子知识库</option>
             {spaces.map((space) => (
               <option key={space.id} value={space.id}>
-                {spaceLabel(space)}
+                {space.name}
               </option>
             ))}
           </select>

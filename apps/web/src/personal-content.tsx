@@ -1,9 +1,8 @@
 import { ResultListState } from './result-list';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
-  Checkbox,
   Form,
   Input,
   Modal,
@@ -29,15 +28,125 @@ import type {
   Conversation,
   PersonalResource,
 } from '../../../packages/contracts/src/conversations';
-import { api, describeError } from './api';
+import { api, ApiError, describeError, isUncertainMutationError } from './api';
+import { currentIdentityOwner, identityContextEpoch } from './identity-context';
 import { uiLayers } from './ui-layers';
 import { downloadPrivateFile } from './file-channel';
 import type { Project } from './types';
 import { personalContentChanged } from './personal-content-events';
 
-type DeleteTarget =
-  | { type: 'conversation'; id: string; name: string }
-  | { type: 'resource'; id: string; name: string };
+const deletionIntentSchema = z.strictObject({
+  type: z.enum(['conversation', 'resource']),
+  id: z.uuid(),
+  commandId: z.uuid(),
+});
+type DeletionIntent = z.infer<typeof deletionIntentSchema>;
+type DeleteTarget = Omit<DeletionIntent, 'commandId'> & {
+  name: string;
+  commandId?: string;
+  nameUnavailable?: true;
+};
+const deletionChange = 'aitesthub:personal-deletion-changed';
+const deletionPrefix = (owner: string) =>
+  `aitesthub:personal-deletion:v1:${owner}:`;
+
+function pendingDeletions(owner: string) {
+  const prefix = deletionPrefix(owner);
+  const result: DeletionIntent[] = [];
+  try {
+    const storage = window.localStorage;
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const raw = storage.getItem(key);
+      if (raw === null) continue;
+      const parsed = deletionIntentSchema.parse(JSON.parse(raw));
+      if (key !== prefix + parsed.commandId)
+        throw new Error('删除恢复记录与原提交不匹配。');
+      result.push(parsed);
+    }
+  } catch {
+    throw new Error('无法读取删除恢复记录，请恢复浏览器本地存储后再操作。');
+  }
+  return result;
+}
+
+function updateDeletionIntent(
+  owner: string,
+  intent: DeletionIntent,
+  pending: boolean,
+) {
+  const key = deletionPrefix(owner) + intent.commandId;
+  if (pending) window.localStorage.setItem(key, JSON.stringify(intent));
+  else window.localStorage.removeItem(key);
+  window.dispatchEvent(new Event(deletionChange));
+}
+
+function PersonalDeletionRecovery({
+  type,
+  nameOf,
+  onSelect,
+}: {
+  type: DeleteTarget['type'];
+  nameOf: (id: string) => string | undefined;
+  onSelect: (target: DeleteTarget) => void;
+}) {
+  const owner = currentIdentityOwner();
+  const [pending, setPending] = useState<DeletionIntent[]>([]);
+  useEffect(() => {
+    if (!owner) return;
+    const refresh = () => {
+      try {
+        setPending(
+          pendingDeletions(owner).filter((intent) => intent.type === type),
+        );
+      } catch {
+        // The delete dialog checks storage availability before dispatch.
+        setPending([]);
+      }
+    };
+    refresh();
+    window.addEventListener(deletionChange, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(deletionChange, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [owner, type]);
+  if (!pending.length) return null;
+  const name = type === 'conversation' ? '归档聊天' : '个人资源';
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={`${pending.length} 项删除结果待核对`}
+      description={
+        <Space direction="vertical">
+          {pending.map((intent, index) => {
+            const label = nameOf(intent.id);
+            return (
+              <Button
+                key={intent.commandId}
+                type="link"
+                onClick={() =>
+                  onSelect({
+                    ...intent,
+                    name: label ?? name,
+                    ...(!label ? { nameUnavailable: true } : {}),
+                  })
+                }
+              >
+                {label
+                  ? `核对「${label}」的删除结果`
+                  : `核对${name}删除结果 · 第 ${index + 1} 项`}
+              </Button>
+            );
+          })}
+        </Space>
+      }
+    />
+  );
+}
 
 function PermanentDelete({
   target,
@@ -48,149 +157,328 @@ function PermanentDelete({
   onClose: () => void;
   onDeleted: () => Promise<void>;
 }) {
+  if (!target) return null;
+  return (
+    <PersonalDeleteDialog
+      key={`${target.type}:${target.id}:${target.commandId ?? ''}`}
+      target={target}
+      onClose={onClose}
+      onDeleted={onDeleted}
+    />
+  );
+}
+
+function PersonalDeleteDialog({
+  target,
+  onClose,
+  onDeleted,
+}: {
+  target: DeleteTarget;
+  onClose: () => void;
+  onDeleted: () => Promise<void>;
+}) {
   const [preview, setPreview] = useState<z.infer<
     typeof deletionPreviewSchema
   > | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!target.commandId);
   const [error, setError] = useState<string>();
-  const [confirmed, setConfirmed] = useState(false);
+  const [original, setOriginal] = useState(target.commandId);
+  const [expired, setExpired] = useState(false);
   const [receipt, setReceipt] = useState<z.infer<
     typeof conversationDeletedSchema
   > | null>(null);
-  const commandId = useRef(crypto.randomUUID());
+  const busy = useRef(false);
+  const loadPreview = useCallback(
+    async (signal?: AbortSignal) => {
+      setPreview(null);
+      setExpired(false);
+      setError(undefined);
+      setLoading(true);
+      const owner = currentIdentityOwner();
+      const epoch = identityContextEpoch();
+      const path =
+        target.type === 'conversation'
+          ? `/me/conversations/${target.id}/delete-preview`
+          : `/me/resources/${target.id}/delete-preview`;
+      const current = () =>
+        !signal?.aborted &&
+        currentIdentityOwner() === owner &&
+        identityContextEpoch() === epoch;
+      try {
+        if (!owner) throw new Error('当前账号不可用，请重新登录。');
+        const prior = pendingDeletions(owner).find(
+          (intent) => intent.id === target.id && intent.type === target.type,
+        );
+        if (prior) {
+          setOriginal(prior.commandId);
+          return;
+        }
+        const data = await api(
+          path,
+          { method: 'POST', readOnly: true, ...(signal ? { signal } : {}) },
+          deletionPreviewSchema,
+        );
+        if (!current()) return;
+        if (data.targetType !== target.type || data.targetId !== target.id)
+          throw new Error('删除影响与当前对象不匹配，请重新查看。');
+        setPreview(data);
+      } catch (failure) {
+        if (current()) setError(describeError(failure));
+      } finally {
+        if (current()) setLoading(false);
+      }
+    },
+    [target.id, target.type],
+  );
   useEffect(() => {
-    setPreview(null);
-    setConfirmed(false);
-    setReceipt(null);
-    setError(undefined);
-    commandId.current = crypto.randomUUID();
-    if (!target) return;
+    if (target.commandId) return;
     const controller = new AbortController();
-    setLoading(true);
-    const path =
-      target.type === 'conversation'
-        ? `/me/conversations/${target.id}/delete-preview`
-        : `/me/resources/${target.id}/delete-preview`;
-    void api(
-      path,
-      { method: 'POST', signal: controller.signal },
-      deletionPreviewSchema,
-    )
-      .then((data) => {
-        if (!controller.signal.aborted) setPreview(data);
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setError(describeError(failure));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+    void loadPreview(controller.signal);
     return () => controller.abort();
-  }, [target]);
-  async function commit() {
-    if (!preview || !confirmed) return;
-    const affected = target;
-    if (!affected) return;
+  }, [target.commandId, loadPreview]);
+  useEffect(() => {
+    if (!preview) return;
+    const delay = Math.max(0, Date.parse(preview.expiresAt) - Date.now());
+    const timer = window.setTimeout(() => setExpired(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [preview]);
+
+  async function run(recover: boolean) {
+    const commandId = recover ? original : crypto.randomUUID();
+    const owner = currentIdentityOwner();
+    const epoch = identityContextEpoch();
+    const current = () =>
+      currentIdentityOwner() === owner && identityContextEpoch() === epoch;
+    if (!owner || !commandId || busy.current || receipt) return;
+    if (
+      !recover &&
+      (original ||
+        !preview ||
+        expired ||
+        Date.parse(preview.expiresAt) <= Date.now())
+    )
+      return;
+    const intent = { type: target.type, id: target.id, commandId };
+    busy.current = true;
     setLoading(true);
     setError(undefined);
+    let sent = false;
+    let response: z.infer<typeof conversationDeletedSchema> | undefined;
     try {
-      const response = await api(
-        '/me/conversations/delete',
-        {
-          method: 'POST',
-          body: {
-            commandId: commandId.current,
-            previewId: preview.previewId,
-            scopeDigest: preview.scopeDigest,
+      if (recover) {
+        const query = new URLSearchParams({
+          targetType: target.type,
+          targetId: target.id,
+        });
+        response = await api(
+          `/me/conversations/delete-receipts/${encodeURIComponent(commandId)}?${query}`,
+          {},
+          conversationDeletedSchema,
+        );
+      } else if (preview) {
+        const prior = pendingDeletions(owner).find(
+          (pending) => pending.id === target.id && pending.type === target.type,
+        );
+        if (prior) {
+          setOriginal(prior.commandId);
+          setPreview(null);
+          return;
+        }
+        updateDeletionIntent(owner, intent, true);
+        sent = true;
+        response = await api(
+          '/me/conversations/delete',
+          {
+            method: 'POST',
+            body: {
+              commandId,
+              previewId: preview.previewId,
+              scopeDigest: preview.scopeDigest,
+            },
           },
-        },
-        conversationDeletedSchema,
-      );
-      setReceipt(response);
-      personalContentChanged(
-        affected.type === 'conversation'
-          ? { type: 'conversationDeleted', conversationId: affected.id }
-          : { type: 'resourceDeleted', resourceId: affected.id },
-      );
-      await onDeleted();
+          conversationDeletedSchema,
+        );
+      }
     } catch (failure) {
-      setError(describeError(failure));
+      if (sent && !isUncertainMutationError(failure)) {
+        try {
+          updateDeletionIntent(owner, intent, false);
+        } catch {
+          if (current()) setOriginal(commandId);
+        }
+      }
+      if (!current()) return;
+      if (recover) {
+        setError(
+          failure instanceof ApiError && [404, 409].includes(failure.status)
+            ? '暂未查到本次删除的结果。'
+            : describeError(failure),
+        );
+      } else if (sent && isUncertainMutationError(failure)) {
+        setOriginal(commandId);
+        setPreview(null);
+      } else if (
+        sent &&
+        failure instanceof ApiError &&
+        [409, 422].includes(failure.status)
+      ) {
+        setPreview(null);
+        setError('删除影响已变化，请重新查看。');
+      } else {
+        setError(describeError(failure));
+      }
     } finally {
-      setLoading(false);
+      busy.current = false;
+      if (current()) setLoading(false);
     }
+    if (!response) return;
+    try {
+      updateDeletionIntent(owner, intent, false);
+    } catch {
+      // The confirmed receipt still remains valid if local storage became unavailable.
+    }
+    if (!current()) return;
+    setReceipt(response);
+    setPreview(null);
+    setOriginal(undefined);
+    personalContentChanged(
+      target.type === 'conversation'
+        ? { type: 'conversationDeleted', conversationId: target.id }
+        : { type: 'resourceDeleted', resourceId: target.id },
+    );
+    await onDeleted();
   }
   return (
     <Modal
       zIndex={uiLayers.nestedDialog}
-      title={target ? `永久删除：${target.name}` : '永久删除'}
-      open={target !== null}
+      title={
+        original
+          ? '核对删除结果'
+          : receipt
+            ? '删除完成'
+            : `永久删除「${target.name}」？`
+      }
+      open
       onCancel={() => {
         if (!loading) onClose();
       }}
-      width={720}
+      width={530}
       closable={!loading}
+      keyboard={!loading}
+      mask={{ closable: false }}
       footer={
         <Space>
-          <Button disabled={loading} onClick={onClose}>
-            {receipt ? '关闭回执' : '取消'}
+          <Button autoFocus disabled={loading} onClick={onClose}>
+            {receipt || original ? '关闭' : '取消'}
           </Button>
-          {!receipt && (
+          {original ? (
             <Button
-              danger
               type="primary"
-              disabled={!preview || !confirmed}
               loading={loading}
-              onClick={() => void commit()}
+              onClick={() => void run(true)}
             >
-              确认永久删除精确范围
+              核对删除结果
             </Button>
+          ) : !receipt && (expired || (!preview && error)) ? (
+            <Button loading={loading} onClick={() => void loadPreview()}>
+              重新查看删除影响
+            </Button>
+          ) : (
+            !receipt && (
+              <Button
+                danger
+                type="primary"
+                disabled={!preview || expired}
+                loading={loading}
+                onClick={() => void run(false)}
+              >
+                永久删除
+              </Button>
+            )
           )}
         </Space>
       }
       destroyOnHidden
     >
-      {error && (
+      {error && !original && (
         <Alert type="error" title={error} showIcon className="section-alert" />
+      )}
+      {original && (
+        <Alert type="warning" showIcon title={error ?? '删除结果待核对。'} />
+      )}
+      {loading && !receipt && !preview && !original && (
+        <p role="status">正在读取删除影响…</p>
       )}
       {preview && (
         <>
-          <Alert
-            type="warning"
-            showIcon
-            title="删除后立即停止产品访问，不设回收站或单独找回"
-            description="独有文件进入回收处理；复用或正式副本保留。备份副本按不超过30天轮换，恢复需重新应用删除/撤权记录，不承诺所有物理字节瞬间抹除。"
-          />
-          <Space direction="vertical" className="section-alert">
-            <Typography.Text>
-              独有资源 {preview.exclusiveResourceIds.length} 项；保留复用资源{' '}
-              {preview.retainedResourceIds.length} 项；关联本人会话{' '}
-              {preview.affectedConversationIds.length} 项；当前任务{' '}
-              {preview.activeTaskIds.length} 项。
-            </Typography.Text>
-            <Typography.Text code>
-              目标 {preview.targetId} · 基准 {preview.rowVersion}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              预览摘要 {preview.scopeDigest}；到期{' '}
-              {new Date(preview.expiresAt).toLocaleString('zh-CN')}
-            </Typography.Text>
-          </Space>
-          {!receipt && (
-            <Checkbox
-              checked={confirmed}
-              onChange={(event) => setConfirmed(event.target.checked)}
-            >
-              已核对上述范围与不可恢复影响
-            </Checkbox>
+          <p>删除后无法在平台找回。</p>
+          {preview.exclusiveResourceIds.length > 0 &&
+            target.type === 'conversation' && (
+              <p>
+                将一并删除仅此对话使用的 {preview.exclusiveResourceIds.length}{' '}
+                个文件。
+              </p>
+            )}
+          {target.type === 'resource' &&
+            preview.affectedConversationIds.length > 0 && (
+              <p>
+                {preview.affectedConversationIds.length}{' '}
+                个对话将无法再访问此文件。
+              </p>
+            )}
+          {preview.retainedResourceIds.length > 0 && (
+            <p>
+              还在其他位置使用或已另存为正式资料的{' '}
+              {preview.retainedResourceIds.length} 个文件会保留。
+            </p>
           )}
+          {preview.activeTaskIds.length > 0 && (
+            <p>
+              {target.type === 'conversation'
+                ? `该对话中的 ${preview.activeTaskIds.length} 个进行中任务将中断。`
+                : `关联对话中的 ${preview.activeTaskIds.length} 个进行中任务可能受影响。`}
+            </p>
+          )}
+          {expired && (
+            <Alert
+              type="warning"
+              showIcon
+              title="删除影响已过期，请重新查看。"
+            />
+          )}
+          <details>
+            <summary>技术信息</summary>
+            <p>
+              独有文件由后台清理。备份按不超过 30 天轮换，恢复会重应用删除记录。
+            </p>
+            <code>{preview.scopeDigest}</code>
+          </details>
         </>
       )}
       {receipt && (
         <Alert
           type="success"
           showIcon
-          title="永久删除已提交，产品访问已停止"
-          description={`删除事件 ${receipt.deletionEventId}；文件回收${receipt.gcState === 'pending' ? '处理中' : '无需处理'}；恢复控制记录${receipt.controlLedger === 'recorded' ? '已登记' : '待同步，恢复应保持隔离核对'}。`}
+          title={
+            target.nameUnavailable
+              ? `${target.name}已永久删除`
+              : `已永久删除「${target.name}」`
+          }
+          description={
+            <details>
+              <summary>回执详情</summary>
+              <p>
+                删除事件 <code>{receipt.deletionEventId}</code>
+              </p>
+              <p>
+                后台文件清理
+                {receipt.gcState === 'pending' ? '处理中' : '无需处理'}。
+              </p>
+              {receipt.controlLedger === 'pending' && (
+                <p>恢复控制记录待同步。</p>
+              )}
+            </details>
+          }
           className="section-alert"
         />
       )}
@@ -299,6 +587,16 @@ export function ArchivedConversationsPanel() {
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Typography.Text>仅本人归档会话</Typography.Text>
+      {!target && (
+        <PersonalDeletionRecovery
+          type="conversation"
+          nameOf={(id) => {
+            const row = rows.find((conversation) => conversation.id === id);
+            return row?.alias ?? row?.title;
+          }}
+          onSelect={setTarget}
+        />
+      )}
       {error && (
         <Alert
           type="error"
@@ -476,6 +774,15 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
       <Typography.Paragraph type="secondary">
         仅展示本人的资源。
       </Typography.Paragraph>
+      {!target && (
+        <PersonalDeletionRecovery
+          type="resource"
+          nameOf={(id) =>
+            resources.find((resource) => resource.id === id)?.originalName
+          }
+          onSelect={setTarget}
+        />
+      )}
       <Space wrap>
         <Input
           aria-label="搜索个人资源"
@@ -543,7 +850,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
                 </Tag>
                 <Typography.Text type="secondary">
                   {resource.textExtractionSupported
-                    ? '类型支持尝试文本提取，未声明已读'
+                    ? '可尝试预览文本'
                     : '当前未支持文本解析'}
                 </Typography.Text>
               </Space>

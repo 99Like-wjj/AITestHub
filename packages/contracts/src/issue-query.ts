@@ -1,12 +1,32 @@
 import { queryPageSizeSchema } from './query-pagination.js';
 import { z } from 'zod';
-import { idSchema } from './base.js';
+import { idSchema, kindSchema, pageQuerySchema, pageSchema, timestampSchema } from './base.js';
 import {
   issueListQuerySchema,
   issueListResponseSchema,
   problemListQuerySchema,
   problemListResponseSchema,
 } from './issues.js';
+import { uiOutcomeSchema } from './domain.js';
+
+export const issueResultCandidateQuerySchema = pageQuerySchema.extend({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  search: z.string().trim().max(200).default(''),
+  requirementId: idSchema.optional(),
+  kind: kindSchema.optional(),
+});
+export const issueResultCandidateSchema = z.strictObject({
+  id: idSchema,
+  title: z.string(),
+  runName: z.string(),
+  position: z.number().int().positive(),
+  executionAt: timestampSchema,
+  kind: kindSchema,
+  outcome: uiOutcomeSchema.nullable(),
+  requirementTitle: z.string().nullable(),
+  requirementNumber: z.string().nullable(),
+});
+export const issueResultCandidatePageSchema = pageSchema(issueResultCandidateSchema);
 
 const pageFields = {
   page: z.coerce.number().int().min(1).max(2147483647).default(1),

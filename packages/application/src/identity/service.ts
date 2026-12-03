@@ -7,6 +7,8 @@ import {
   changePasswordInputSchema,
   resetPasswordInputSchema,
   createPersonalKeyInputSchema,
+  keysListQuerySchema,
+  keysListSchema,
   adminUpdateUserInputSchema,
   adminUserPageQuerySchema,
   adminUserPageSchema,
@@ -402,28 +404,50 @@ export class IdentityService {
     });
   }
 
-  async keys(actor: ActorContext) {
+  async keys(actor: ActorContext, raw: unknown = {}) {
+    const input = keysListQuerySchema.parse(raw);
     return this.db.transaction(async (tx) => {
       await this.personalOnly(tx, actor);
-      const result = await tx.query<{
-        id: string;
-        name: string;
-        prefix: string;
-        created_at: Date;
-        revoked_at: Date | null;
-      }>(
-        'SELECT id,name,prefix,created_at,revoked_at FROM app.personal_keys WHERE user_id=$1 ORDER BY created_at DESC,id',
-        [actor.userId],
+      const { page, pageSize, state } = input;
+      const { rows } = await tx.query<
+        { total: string } & (
+          | {
+              id: string;
+              name: string;
+              prefix: string;
+              created_at: Date;
+              revoked_at: Date | null;
+            }
+          | { id: null }
+        )
+      >(
+        `WITH matched AS NOT MATERIALIZED (
+            SELECT id,name,prefix,created_at,revoked_at FROM app.personal_keys
+            WHERE user_id=$1 AND ($2='all' OR (revoked_at IS NULL)=($2='active'))
+          ), counted AS (SELECT count(*)::text total FROM matched)
+          SELECT counted.total,p.* FROM counted LEFT JOIN (
+            SELECT * FROM matched ORDER BY created_at DESC,id LIMIT $3 OFFSET $4
+          ) p ON true ORDER BY p.created_at DESC,p.id`,
+        [actor.userId, state, pageSize, (page - 1) * pageSize],
       );
-      return {
-        keys: result.rows.map((row) => ({
-          id: row.id,
-          name: row.name,
-          prefix: row.prefix,
-          createdAt: row.created_at.toISOString(),
-          revokedAt: row.revoked_at?.toISOString() ?? null,
-        })),
-      };
+      return keysListSchema.parse({
+        keys: rows.flatMap((row) =>
+          row.id === null
+            ? []
+            : [
+                {
+                  id: row.id,
+                  name: row.name,
+                  prefix: row.prefix,
+                  createdAt: row.created_at.toISOString(),
+                  revokedAt: row.revoked_at?.toISOString() ?? null,
+                },
+              ],
+        ),
+        page,
+        pageSize,
+        total: Number(rows[0]?.total ?? 0),
+      });
     });
   }
 

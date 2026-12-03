@@ -47,7 +47,11 @@ import {
   IssueActionEditor,
   RequirementFields,
 } from './issue-forms';
-import type { EditorTarget, ActionTarget } from './issue-forms';
+import type {
+  EditorTarget,
+  ActionTarget,
+  IssueActionFeedback,
+} from './issue-forms';
 import {
   IssueLifecycleBatch,
   IssueMergeDialog,
@@ -409,6 +413,9 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   );
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [action, setAction] = useState<ActionTarget | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<
+    IssueActionFeedback & { projectId: string; stale: boolean }
+  >();
   const [lifecycle, setLifecycle] = useState<LifecycleTarget | null>(null);
   const [merge, setMerge] = useState<MergeTarget | null>(null);
   const [problemBatch, setProblemBatch] = useState<ProblemBatchTarget | null>(
@@ -428,8 +435,8 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     evidenceType?: EvidenceType;
   } | null>(null);
   const epoch = useRef(0);
-  const refreshDetail = useRef<() => Promise<void>>(async () => {});
-  const registerRefresh = useCallback((refresh: () => Promise<void>) => {
+  const refreshDetail = useRef<() => Promise<boolean>>(async () => true);
+  const registerRefresh = useCallback((refresh: () => Promise<boolean>) => {
     refreshDetail.current = refresh;
   }, []);
   const tester = project.roles.includes('tester');
@@ -541,6 +548,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
           newProblems.some((r) => r.id === id && r.state !== 'confirmed'),
         ),
       );
+      return true;
     } catch (error) {
       if (!live()) return;
       setListRecord({
@@ -552,6 +560,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         loading: false,
         error: describeError(error),
       });
+      return false;
     }
   }
   useLayoutEffect(() => {
@@ -592,11 +601,37 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   }, []);
-  async function refresh() {
-    if (!listScope.isCurrent()) return;
+  async function refreshIssueViews() {
+    if (!listScope.isCurrent()) return false;
     aggregate.refresh();
     setDirectoryRevision((n) => n + 1);
-    await Promise.allSettled([load(), refreshDetail.current()]);
+    const reads = await Promise.allSettled([load(), refreshDetail.current()]);
+    return reads.every(
+      (read) => read.status === 'fulfilled' && read.value === true,
+    );
+  }
+
+  async function refresh() {
+    await refreshIssueViews();
+  }
+
+  async function acceptIssueAction(feedback?: IssueActionFeedback) {
+    const refreshed = await refreshIssueViews();
+    if (feedback && listScope.isCurrent())
+      setActionFeedback({
+        ...feedback,
+        projectId: project.id,
+        stale: !refreshed,
+      });
+  }
+
+  async function retryIssueActionRefresh() {
+    if (!actionFeedback) return;
+    const refreshed = await refreshIssueViews();
+    if (refreshed && listScope.isCurrent())
+      setActionFeedback((current) =>
+        current === actionFeedback ? { ...current, stale: false } : current,
+      );
   }
 
   function clearResultFilters() {
@@ -785,11 +820,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
             primaryLayout
             title="缺陷管理"
             actions={
-              <>
+              canCreate && (
                 <Button
                   type="primary"
                   icon={<AppIcon name="plus" />}
-                  disabled={!canCreate}
                   onClick={() =>
                     setEditor({
                       session: crypto.randomUUID(),
@@ -807,7 +841,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                 >
                   新建缺陷
                 </Button>
-              </>
+              )
             }
           />
           {context.error && (
@@ -1371,7 +1405,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         }
         onSelect={openSelection}
         onEdit={setEditor}
-        onAction={setAction}
+        onAction={(target) => {
+          setActionFeedback(undefined);
+          setAction(target);
+        }}
         onUnmerge={setMerge}
         onRetest={(issues) =>
           setRetest({ session: crypto.randomUUID(), issues })
@@ -1384,6 +1421,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
           })
         }
         onRegisterRefresh={registerRefresh}
+        actionFeedback={
+          actionFeedback?.projectId === project.id ? actionFeedback : undefined
+        }
+        onRetryActionRefresh={() => void retryIssueActionRefresh()}
       />
       <IssueEditor
         project={project}
@@ -1401,7 +1442,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         target={action}
         members={context.members}
         onClose={() => setAction(null)}
-        onSaved={refresh}
+        onSaved={acceptIssueAction}
       />
       <IssueLifecycleBatch
         projectId={project.id}

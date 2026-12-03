@@ -286,7 +286,7 @@ class ApiController {
       return res.json({ completed: true });
     }
     if (path === 'me/keys' && method === 'GET')
-      return res.json(await this.identity.keys(actor));
+      return res.json(await this.identity.keys(actor, req.query));
     if (path === 'me/keys' && method === 'POST')
       return res.status(201).json(await this.identity.createKey(actor, body));
     const keyId = /^me\/keys\/([^/]+)$/.exec(path)?.[1];

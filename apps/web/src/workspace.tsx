@@ -85,6 +85,7 @@ import {
 } from './workspace-create';
 import type { ConversationCreateAttempt } from './workspace-create';
 import { uiLayers } from './ui-layers';
+import { useConfirmation } from './confirmation';
 import { AppIcon } from './app-icon';
 import { AppearanceToggle } from './appearance-toggle';
 import { AgentWorkspace } from './agent-workspace';
@@ -103,6 +104,8 @@ import {
 } from '../../../packages/contracts/src/conversation-reference-code';
 import { downloadConversationMarkdown } from './conversation-download';
 import { ConversationMenu, WorkspaceSidebar } from './workspace-sidebar';
+import { useWorkspaceSidebarPages } from './workspace-sidebar-pages';
+import { projectSwitchOptions } from './project-switch-options';
 import type {
   ConversationAction,
   GroupAction,
@@ -322,8 +325,10 @@ export function Workspace({
   projectPreferenceError: string | undefined;
   onSettings: () => void;
 }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
   const [sidebar, setSidebar] = useState<ConversationSidebar | null>(null);
+  const sidebarPages = useWorkspaceSidebarPages(project?.id ?? null, sidebar);
   const [sideLoading, setSideLoading] = useState(true);
   const [sideError, setSideError] = useState<string>();
   const [sideActionError, setSideActionError] = useState<{
@@ -849,37 +854,42 @@ export function Workspace({
     };
   }, [me.user.id]);
 
+  function readSidebar(projectId: string | null, signal?: AbortSignal) {
+    const params = new URLSearchParams();
+    if (projectId) params.set('projectId', projectId);
+    if (activeRef.current) params.set('focusId', activeRef.current);
+    return api(
+      `/me/conversations/sidebar?${params}`,
+      signal ? { signal } : {},
+      conversationSidebarSchema,
+    );
+  }
+
   async function loadSidebar(signal?: AbortSignal, silent = false) {
     const requestedProjectId = browseRef.current;
     const epoch = ++sidebarEpoch.current;
     if (!silent) setSideLoading(true);
     try {
-      const response = await api(
-        `/me/conversations/sidebar${requestedProjectId ? `?projectId=${requestedProjectId}` : ''}`,
-        signal ? { signal } : {},
-        conversationSidebarSchema,
-      );
+      const response = await readSidebar(requestedProjectId, signal);
       if (
         !signal?.aborted &&
         epoch === sidebarEpoch.current &&
         requestedProjectId === browseRef.current
       ) {
         setSidebar(response);
-        const listed = [
-          ...response.recent,
-          ...response.pinned.map(
-            ({ parentHidden: _parentHidden, ...entry }) => entry,
-          ),
-          ...response.groups.flatMap((group) => group.conversations),
-        ].find((entry) => entry.id === activeRef.current);
-        if (listed)
+        const listed = response.focused.find(
+          (entry) => entry.id === activeRef.current,
+        );
+        if (listed) {
+          const { parentHidden: _parentHidden, ...conversation } = listed;
           setDetail((previous) =>
-            previous?.conversation.id === listed.id &&
-            BigInt(listed.rowVersion) >=
+            previous?.conversation.id === conversation.id &&
+            BigInt(conversation.rowVersion) >=
               BigInt(previous.conversation.rowVersion)
-              ? { ...previous, conversation: listed }
+              ? { ...previous, conversation }
               : previous,
           );
+        }
         setSideError(undefined);
       }
     } catch (error) {
@@ -914,8 +924,8 @@ export function Workspace({
     };
   }, [me.user.id]);
   useEffect(() => {
-    if (taskMatches) void loadSidebar(undefined, true);
-  }, [stream.task?.id, stream.task?.status, taskMatches]);
+    if (activeId || taskMatches) void loadSidebar(undefined, true);
+  }, [activeId, stream.task?.id, stream.task?.status, taskMatches]);
   useEffect(() => {
     if (!automaticTitleTaskId) return;
     const controller = new AbortController();
@@ -2037,11 +2047,7 @@ export function Workspace({
     const projectId = failedSort.projectId;
     // Fetch the actual order before resubmitting a partial change.
     try {
-      const latest = await api(
-        '/me/conversations/sidebar?projectId=' + encodeURIComponent(projectId),
-        {},
-        conversationSidebarSchema,
-      );
+      const latest = await readSidebar(projectId);
       if (projectId !== browseRef.current) return;
       const changes = failedSort.targets.flatMap(({ id, order }) => {
         const entry = latest.groups.find(
@@ -2620,22 +2626,13 @@ export function Workspace({
       references.length ||
       uploading.length
     ) {
-      modal.confirm({
-        className: 'workspace-queue-edit-confirm',
+      confirm({
         title: '替换当前输入并编辑排队消息？',
-        content:
-          '输入框中已有未发送草稿。确认后会用这条排队消息的文字、附件和发送设置替换；取消将保留当前草稿和原队列。',
+        content: '本条排队消息的内容和附件将替换输入框中尚未发送的草稿。',
         okText: '替换并编辑',
         cancelText: '保留当前草稿',
         zIndex: uiLayers.confirmation,
-        onOk: () => {
-          try {
-            restore();
-          } catch (error) {
-            void message.warning(describeError(error));
-            return Promise.reject(error);
-          }
-        },
+        onOk: restore,
       });
     } else restore();
   }
@@ -2806,7 +2803,8 @@ export function Workspace({
         },
       }}
       displayName={me.user.displayName}
-      sidebar={sidebar}
+      sidebar={sidebar?.projectId === (project?.id ?? null) ? sidebar : null}
+      pages={sidebarPages}
       loading={sideLoading}
       error={sideError}
       actionError={sideActionError?.inHeader ? undefined : sideActionError}
@@ -3253,12 +3251,11 @@ export function Workspace({
                 onOpenChange={setProjectPickerOpen}
                 selectedId={project?.id ?? ''}
                 placeholder="搜索项目"
+                noMatchText="未找到匹配项目"
+                showOptionDetails
                 options={[
                   { id: '', label: '不在项目中工作' },
-                  ...me.projects.map((entry) => ({
-                    id: entry.id,
-                    label: entry.name,
-                  })),
+                  ...projectSwitchOptions(me.projects),
                 ]}
                 onChoose={(id) => {
                   changeProject(id || null);

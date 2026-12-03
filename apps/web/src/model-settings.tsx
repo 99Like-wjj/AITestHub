@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Empty, Input, Modal, Select, Spin, Tabs } from 'antd';
+import { Alert, Empty, Input, Modal, Select, Spin, Tabs } from 'antd';
 import {
   DeleteOutlined,
   EditOutlined,
@@ -26,6 +26,7 @@ import {
 } from '../../../packages/contracts/src/model-protocol';
 import { userSummarySchema } from '../../../packages/contracts/src/identity';
 import { api, describeError } from './api';
+import { useConfirmation } from './confirmation';
 import { describeModelDiscoveryError } from './model-discovery-error';
 import { ModelConnectionControl } from './model-connection-control';
 import type { ModelConnectionObservation } from '../../../packages/contracts/src/model-connections';
@@ -59,7 +60,6 @@ import {
   type ModelServiceDraft,
 } from './model-settings-values';
 import './model-settings-v2.css';
-import './model-confirmation.css';
 import {
   AuxiliaryReadbackGuard,
   reconcileAuxiliarySnapshot,
@@ -464,7 +464,7 @@ function ServiceEditor({
   onClose: () => void;
   onCredential: (service: ModelServiceV2) => void;
 }) {
-  const { modal } = App.useApp();
+  const confirm = useConfirmation();
   const [baseline, setBaseline] = useState(initial),
     [serviceId] = useState(() => initial?.id ?? crypto.randomUUID()),
     [draft, setDraft] = useState<ModelServiceDraft>(() =>
@@ -496,11 +496,9 @@ function ServiceEditor({
           proceed();
           return;
         }
-        modal.confirm({
-          className: 'model-confirmation',
-          title: '有未保存的模型配置',
-          content: '只丢弃本地表单，原命令回执仍保留。',
-          okText: '放弃修改并离开',
+        confirm({
+          title: '放弃未保存的修改？',
+          okText: '放弃修改',
           cancelText: '继续编辑',
           zIndex: uiLayers.confirmation,
           onOk: () => {
@@ -509,15 +507,13 @@ function ServiceEditor({
           },
         });
       }),
-    [dirty, commands.pending, discovering, modal, onClose],
+    [dirty, commands.pending, discovering, confirm, onClose],
   );
   function close() {
     if (commands.pending || discovering) return;
     if (dirty)
-      modal.confirm({
-        className: 'model-confirmation',
-        title: '放弃未保存的配置？',
-        content: '只丢弃本地表单。已提交的原命令仍保留，可从页面顶部只读查回。',
+      confirm({
+        title: '放弃未保存的修改？',
         okText: '放弃修改',
         cancelText: '继续编辑',
         zIndex: uiLayers.confirmation,
@@ -1274,7 +1270,7 @@ function AuxiliarySettings({
   );
 }
 export function PlatformModelSettings() {
-  const { modal } = App.useApp();
+  const confirm = useConfirmation();
   const [services, setServices] = useState<ModelServiceV2[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<string>(),
@@ -1368,12 +1364,9 @@ export function PlatformModelSettings() {
     return registerNavigationBlocker((proceed) => {
       if (commands.pending) return;
       if (credentialValue || auxiliaryDirty)
-        modal.confirm({
-          className: 'model-confirmation',
-          title: '放弃未保存的配置？',
-          content:
-            'API Key 输入只保存在当前表单，离开时清空；已发出的原命令标识仍保留。',
-          okText: '放弃并离开',
+        confirm({
+          title: '放弃未保存的修改？',
+          okText: '放弃修改',
           cancelText: '继续编辑',
           zIndex: uiLayers.confirmation,
           onOk: () => {
@@ -1394,7 +1387,7 @@ export function PlatformModelSettings() {
     credentialValue,
     auxiliaryDirty,
     commands.pending,
-    modal,
+    confirm,
   ]);
   function credentialClose() {
     if (commands.pending) return;
@@ -1571,11 +1564,11 @@ export function PlatformModelSettings() {
                                   commands.blocked || !service.hasCredential
                                 }
                                 onClick={() =>
-                                  modal.confirm({
-                                    className: 'model-confirmation',
-                                    title: '撤销此服务的 API Key？',
+                                  confirm({
+                                    title: `撤销「${service.name}」的 API Key？`,
                                     content:
-                                      '后续请求因缺少凭据被拒绝。历史用量与配置保留。',
+                                      '此服务在配置新 Key 前将无法接收新请求。',
+                                    danger: true,
                                     okText: '撤销凭据',
                                     cancelText: '取消',
                                     zIndex: uiLayers.confirmation,
@@ -1589,11 +1582,11 @@ export function PlatformModelSettings() {
                                 className="btn small danger"
                                 disabled={commands.blocked}
                                 onClick={() =>
-                                  modal.confirm({
-                                    className: 'model-confirmation',
+                                  confirm({
                                     title: `移除服务「${service.name}」？`,
                                     content:
-                                      '新任务不再可选择此服务；历史消息、任务模型快照与用量保留，不会切换到其他服务。',
+                                      '新任务将无法选择此服务，历史消息和用量记录仍可查看。',
+                                    danger: true,
                                     okText: '移除服务',
                                     cancelText: '取消',
                                     zIndex: uiLayers.confirmation,

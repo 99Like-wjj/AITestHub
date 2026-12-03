@@ -150,7 +150,7 @@ export function UiCaseLibraryPane({
             {!scope
               ? item.requirementTitle + ' · ' + item.sceneTitle + ' · '
               : ''}
-            {asset.id} · r{asset.revisionNo}
+            r{asset.revisionNo}
             {asset.removedAt ? ' · 已移除，历史保留' : ''}
           </span>
         </div>

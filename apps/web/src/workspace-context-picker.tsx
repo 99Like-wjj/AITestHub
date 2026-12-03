@@ -24,6 +24,8 @@ export function WorkspaceContextPicker({
   error,
   caption,
   emptyText = '没有匹配的选项',
+  noMatchText = '没有匹配的选项',
+  showOptionDetails = false,
 }: {
   children: ReactElement;
   open: boolean;
@@ -36,6 +38,8 @@ export function WorkspaceContextPicker({
   error?: string | undefined;
   caption?: string;
   emptyText?: string;
+  noMatchText?: string;
+  showOptionDetails?: boolean;
 }) {
   const [query, setQuery] = useState(''),
     [composing, setComposing] = useState(false),
@@ -84,12 +88,11 @@ export function WorkspaceContextPicker({
                 const at = buttons.indexOf(
                   document.activeElement as HTMLButtonElement,
                 );
-                buttons[
-                  (at +
-                    (event.key === 'ArrowDown' ? 1 : buttons.length - 1) +
-                    buttons.length) %
-                    buttons.length
-                ]?.focus();
+                const next =
+                  event.key === 'ArrowDown'
+                    ? (at + 1) % buttons.length
+                    : (at <= 0 ? buttons.length : at) - 1;
+                buttons[next]?.focus();
               }
             }
           }}
@@ -122,20 +125,35 @@ export function WorkspaceContextPicker({
                   aria-selected={selectedId === option.id}
                   disabled={option.disabled}
                   key={option.id}
-                  title={option.description ?? option.label}
+                  title={
+                    showOptionDetails
+                      ? [option.label, option.description]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : (option.description ?? option.label)
+                  }
                   onClick={() => {
                     onChoose(option.id);
                   }}
                 >
                   <FolderOutlined />
-                  <span>{option.label}</span>
+                  {showOptionDetails ? (
+                    <span className="workspace-context-option-details">
+                      <span>{option.label}</span>
+                      {option.description && (
+                        <small>{option.description}</small>
+                      )}
+                    </span>
+                  ) : (
+                    <span>{option.label}</span>
+                  )}
                   {selectedId === option.id && <CheckOutlined />}
                 </button>
               ))
             )}
             {!loading && !error && !visible.length && (
               <p className="workspace-context-empty">
-                {query.trim() ? '没有匹配的选项' : emptyText}
+                {query.trim() ? noMatchText : emptyText}
               </p>
             )}
           </div>

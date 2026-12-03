@@ -25,7 +25,11 @@ import {
 } from './issue-context';
 import { IssueSeverityTag, ProblemStateTag } from './semantic-status';
 import { DetailDrawer } from './detail-drawer';
-import type { ActionTarget, EditorTarget } from './issue-forms';
+import type {
+  ActionTarget,
+  EditorTarget,
+  IssueActionFeedback,
+} from './issue-forms';
 import type { MergeTarget } from './issue-batch';
 import type { Project } from './types';
 import { outcomeLabels } from './result-steps';
@@ -73,6 +77,8 @@ export function IssueDetailPanel({
   onEvidence,
   onFileIndependent,
   onRegisterRefresh,
+  actionFeedback,
+  onRetryActionRefresh,
 }: {
   project: Project;
   userId: string;
@@ -88,7 +94,9 @@ export function IssueDetailPanel({
   onResult: (id: string, revisionId: string) => void;
   onEvidence: (id: string, evidenceType?: EvidenceType) => void;
   onFileIndependent?: ((issue: Issue) => void) | undefined;
-  onRegisterRefresh: (refresh: () => Promise<void>) => void;
+  onRegisterRefresh: (refresh: () => Promise<boolean>) => void;
+  actionFeedback?: (IssueActionFeedback & { stale: boolean }) | undefined;
+  onRetryActionRefresh?: (() => void) | undefined;
 }) {
   const [issue, setIssue] = useState<z.infer<typeof issueDetailSchema> | null>(
     null,
@@ -101,7 +109,7 @@ export function IssueDetailPanel({
   const epoch = useRef(0);
   async function load(signal?: AbortSignal) {
     const current = ++epoch.current;
-    if (!selection) return;
+    if (!selection) return true;
     setLoading(true);
     setError(undefined);
     try {
@@ -120,12 +128,14 @@ export function IssueDetailPanel({
         );
         if (!signal?.aborted && current === epoch.current) setProblem(response);
       }
+      return !signal?.aborted && current === epoch.current;
     } catch (failure) {
       if (!signal?.aborted && current === epoch.current) {
         setIssue(null);
         setProblem(null);
         setError(describeError(failure));
       }
+      return false;
     } finally {
       if (!signal?.aborted && current === epoch.current) setLoading(false);
     }
@@ -177,6 +187,8 @@ export function IssueDetailPanel({
       : (problem?.results ?? emptyLinks),
   );
   if (selection?.kind === 'issue') {
+    const feedback =
+      actionFeedback?.issueId === selection.id ? actionFeedback : undefined;
     const requirementTitle =
       requirementMetadata.requirement?.title ??
       (requirementMetadata.loading ? '正在读取需求名称…' : '需求名称暂不可用');
@@ -195,11 +207,27 @@ export function IssueDetailPanel({
           onBack={onClose}
         />
         <div className="issue-workbench">
+          {feedback && !activeIssue && (
+            <p className="caption" role="status">
+              {feedback.message}
+              {feedback.stale && '，列表或详情暂未刷新。'}
+            </p>
+          )}
           {error && (
             <Alert
               type="error"
               title={error}
-              action={<Button onClick={() => void load()}>重新加载</Button>}
+              action={
+                <Button
+                  onClick={() => {
+                    if (feedback?.stale && onRetryActionRefresh)
+                      onRetryActionRefresh();
+                    else void load();
+                  }}
+                >
+                  重新加载
+                </Button>
+              }
             />
           )}
           {(!activeIssue || !issue) && !error && <Skeleton active />}
@@ -215,9 +243,12 @@ export function IssueDetailPanel({
               describeActor={userName}
               returnReport={returnReport}
               refreshing={loading}
+              actionFeedback={feedback}
               onRefresh={() => {
                 requirementMetadata.refresh();
-                void load();
+                if (feedback?.stale && onRetryActionRefresh)
+                  onRetryActionRefresh();
+                else return load();
               }}
               onSelect={onSelect}
               onEdit={onEdit}

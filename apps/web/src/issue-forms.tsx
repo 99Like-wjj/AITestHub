@@ -26,7 +26,7 @@ import {
   issueSeverityInputSchema,
   manualVerificationInputSchema,
   manualVerificationReceiptSchema,
-  singleIssueLifecycleInputSchema,
+  webSingleIssueLifecycleInputSchema,
   issueDetailSchema,
 } from '../../../packages/contracts/src/issues';
 import type {
@@ -37,7 +37,7 @@ import type {
 import type { Project } from './types';
 import type { IssueNavigation, IssueMember } from './issue-context';
 import { issueStateLabels, severityLabels } from './issue-context';
-import { api, describeError } from './api';
+import { ApiError, api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { EvidenceCanvasEditor, type CanvasValue } from './evidence-canvas';
 import {
@@ -45,6 +45,10 @@ import {
   type EvidenceDocumentFile,
 } from '../../../packages/contracts/src/evidence-document';
 import { ReviewImageAttachments } from './review-image-attachments';
+import { IssueResultPicker } from './issue-result-picker';
+import { BeijingTime } from './beijing-time';
+import { outcomeLabels } from './result-steps';
+import { useConfirmation } from './confirmation';
 import {
   ReportReceiptControl,
   useReportCommandRecovery,
@@ -221,6 +225,8 @@ export function IssueEditor({
   );
   const choice = Form.useWatch('target', form) as
     IssueFields['target'] | undefined;
+  const selectedRequirementId = Form.useWatch('requirementId', form) as
+    string | undefined;
   useEffect(() => {
     if (!target) return;
     form.resetFields();
@@ -262,7 +268,7 @@ export function IssueEditor({
       reviewNote: '',
     });
     initial.current = JSON.stringify(form.getFieldsValue(true));
-  }, [target, form]);
+  }, [project.id, target, form]);
   useEffect(() => {
     if (target?.kind !== 'confirm' || choice !== 'existing') return;
     const controller = new AbortController();
@@ -359,28 +365,39 @@ export function IssueEditor({
             issueResponseSchema,
           )
         ).issue;
-      return (
-        await api(
-          `/projects/${project.id}/issues`,
-          {
-            method: 'POST',
-            body: createIssueInputSchema.parse({
-              commandId,
-              requirementId: values.requirementId,
-              requirementVersionId: values.requirementVersionId ?? null,
-              title: values.title,
-              description,
-              severity: values.severity,
-              assigneeId: values.assigneeId ?? null,
-              manualOrigin: project.roles.includes('tester')
-                ? 'tester'
-                : 'product',
-              resultIds: values.resultIds ?? [],
-            }),
-          },
-          issueResponseSchema,
-        )
-      ).issue;
+      try {
+        return (
+          await api(
+            `/projects/${project.id}/issues`,
+            {
+              method: 'POST',
+              body: createIssueInputSchema.parse({
+                commandId,
+                requirementId: values.requirementId,
+                requirementVersionId: values.requirementVersionId ?? null,
+                title: values.title,
+                description,
+                severity: values.severity,
+                assigneeId: values.assigneeId ?? null,
+                manualOrigin: project.roles.includes('tester')
+                  ? 'tester'
+                  : 'product',
+                resultIds: values.resultIds ?? [],
+              }),
+            },
+            issueResponseSchema,
+          )
+        ).issue;
+      } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          failure.details?.field === 'resultIds'
+        ) {
+          form.setFields([{ name: 'resultIds', errors: [failure.message] }]);
+          return null;
+        }
+        throw failure;
+      }
     });
     if (response) {
       setDirty(false);
@@ -587,14 +604,13 @@ export function IssueEditor({
               <AssigneeField members={members} disabled={command.pending} />
             )}
             {target?.kind === 'new' && (
-              <Form.Item
-                name="resultIds"
-                label="关联已有结果 UUID（可留空，不强制指定用例）"
-              >
-                <Select
-                  mode="tags"
+              <Form.Item name="resultIds" label="关联执行结果（可选）">
+                <IssueResultPicker
+                  key={`${project.id}:${target.session}`}
+                  projectId={project.id}
+                  defaultRequirementId={selectedRequirementId}
+                  requirements={requirements}
                   disabled={command.pending}
-                  tokenSeparators={[',', ' ']}
                 />
               </Form.Item>
             )}
@@ -643,15 +659,33 @@ export function IssueEditor({
 }
 
 export type HandlingAction = z.infer<typeof issueHandlingInputSchema>['action'];
+type RepairReview = Pick<
+  z.infer<typeof issueDetailSchema>,
+  'issue' | 'verifications' | 'repairClosure'
+>;
+export type IssueActionFeedback = { issueId: string; message: string };
 export type ActionTarget =
   | { session: string; issue: Issue; kind: 'handling'; action: HandlingAction }
   | {
       session: string;
       issue: Issue;
-      kind: 'severity' | 'verification' | 'close' | 'reopen';
+      kind: 'severity' | 'verification' | 'reopen';
       requirementLabel?: string;
     }
+  | {
+      session: string;
+      kind: 'close';
+      issue: Issue;
+      repair: RepairReview;
+      onVerify: (issue: Issue) => void;
+      onSubmitRepair: (issue: Issue) => void;
+      onViewVerification: (verificationId: string) => void;
+    }
   | { session: string; problem: Problem; kind: 'dismiss' };
+
+export function isVerificationObservation(issue: Issue) {
+  return issue.state === 'pending' || issue.state === 'inProgress';
+}
 const actionLabels: Record<HandlingAction, string> = {
   claim: '主动认领',
   assign: '组织指派',
@@ -661,6 +695,92 @@ const actionLabels: Record<HandlingAction, string> = {
   'start-processing': '开始处理',
   'ready-for-retest': '提交处理，等待复测',
 };
+
+function RepairReviewMessage({
+  target,
+  review,
+  index,
+  members,
+  canAct,
+  disabled,
+  onClose,
+  onLeave,
+}: {
+  target: Extract<ActionTarget, { kind: 'close' }>;
+  review: RepairReview;
+  index: number;
+  members: IssueMember[];
+  canAct: boolean;
+  disabled: boolean;
+  onClose: () => void;
+  onLeave: (action: () => void) => void;
+}) {
+  const issue = review.issue;
+  if (issue.state !== 'awaitingRetest') {
+    return (
+      <div className="row wrap caption">
+        <span>
+          {issue.assigneeId
+            ? '请先由处理方提交处理，再验证本次修复。'
+            : '请先认领或指派缺陷，再提交处理。'}
+        </span>
+        {canAct && issue.assigneeId && (
+          <Button
+            type="link"
+            size="small"
+            disabled={disabled}
+            onClick={() => onLeave(() => target.onSubmitRepair(issue))}
+          >
+            提交处理
+          </Button>
+        )}
+      </div>
+    );
+  }
+  const basis = review.verifications[index];
+  return (
+    <div className="row wrap caption">
+      {basis ? (
+        <>
+          <span>
+            {review.repairClosure.eligible ? '关闭依据' : '最新有效复测'}：第{' '}
+            {review.verifications.length - index} 轮 ·{' '}
+            {members.find((member) => member.id === basis.actorId)
+              ?.displayName ?? '原复测人员'}{' '}
+            · <BeijingTime value={basis.createdAt} /> ·{' '}
+            {outcomeLabels[basis.outcome]}
+          </span>
+          <Button
+            type="link"
+            size="small"
+            disabled={disabled}
+            onClick={() =>
+              onLeave(() => {
+                onClose();
+                target.onViewVerification(basis.id);
+              })
+            }
+          >
+            查看该轮
+          </Button>
+        </>
+      ) : (
+        <span>本次提修后还没有有效复测记录。</span>
+      )}
+      {!review.repairClosure.eligible && canAct && (
+        <Button
+          type="link"
+          size="small"
+          disabled={disabled}
+          onClick={() => onLeave(() => target.onVerify(issue))}
+        >
+          登记人工复测
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function IssueActionEditor({
   project,
   target,
@@ -672,15 +792,20 @@ export function IssueActionEditor({
   target: ActionTarget | null;
   members: IssueMember[];
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (feedback?: IssueActionFeedback) => Promise<void>;
 }) {
   const [form] = Form.useForm<IssueFields>();
   const command = useBusinessCommand(target?.session ?? null);
+  const confirm = useConfirmation();
   const [dirty, setDirty] = useState(false);
   const initial = useRef('');
   const [uploading, setUploading] = useState(false);
   const [handlingBasis, setHandlingBasis] = useState<Issue | null>(null);
   const [comparison, setComparison] = useState<Issue | null>(null);
+  const [repairReview, setRepairReview] = useState<RepairReview>();
+  const [repairRefreshNeeded, setRepairRefreshNeeded] = useState(false);
+  const [repairRefreshed, setRepairRefreshed] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string>();
   const currentTarget = useRef(target);
@@ -695,10 +820,30 @@ export function IssueActionEditor({
     target?.kind === 'close' &&
     resolution !== undefined &&
     resolution !== 'fixed';
+  const closeReview =
+    target?.kind === 'close' ? (repairReview ?? target.repair) : undefined;
+  const verificationIndex =
+    closeReview?.verifications.findIndex(
+      (row) => row.id === closeReview.repairClosure.verificationId,
+    ) ?? -1;
+  const verificationBasis = closeReview?.verifications[verificationIndex];
+  const verificationObservation =
+    target?.kind === 'verification' && isVerificationObservation(target.issue);
+  const cannotClose = Boolean(
+    closeReview &&
+    (closeReview.issue.state === 'closed' ||
+      repairRefreshNeeded ||
+      (!needsBasis &&
+        (!closeReview.repairClosure.eligible || !verificationBasis))),
+  );
   useEffect(() => {
     refreshController.current?.abort();
     setHandlingBasis(null);
     setComparison(null);
+    setRepairReview(undefined);
+    setRepairRefreshNeeded(false);
+    setRepairRefreshed(false);
+    setSaved(false);
     setRefreshing(false);
     setRefreshError(undefined);
     if (!target) return;
@@ -715,6 +860,35 @@ export function IssueActionEditor({
     initial.current = JSON.stringify(form.getFieldsValue(true));
     return () => refreshController.current?.abort();
   }, [target, form]);
+
+  async function refreshCloseReview() {
+    if (target?.kind !== 'close' || refreshing) return;
+    const captured = target;
+    const controller = new AbortController();
+    refreshController.current?.abort();
+    refreshController.current = controller;
+    const current = () =>
+      !controller.signal.aborted && currentTarget.current === captured;
+    setRefreshing(true);
+    setRefreshError(undefined);
+    setRepairRefreshNeeded(true);
+    try {
+      const result = await api(
+        `/projects/${project.id}/issues/${captured.issue.id}`,
+        { signal: controller.signal },
+        issueDetailSchema,
+      );
+      if (current()) {
+        setRepairReview(result);
+        setRepairRefreshed(true);
+        setRepairRefreshNeeded(false);
+      }
+    } catch (failure) {
+      if (current()) setRefreshError(describeError(failure));
+    } finally {
+      if (current()) setRefreshing(false);
+    }
+  }
   async function refreshHandling() {
     if (target?.kind !== 'handling' || refreshing || command.pending) return;
     const captured = target;
@@ -745,8 +919,28 @@ export function IssueActionEditor({
     const member = members.find((row) => row.id === id);
     return member ? `${member.displayName}（${member.account}）` : id;
   }
+  function leaveCloseReview(continueAction: () => void) {
+    if (!dirty) {
+      continueAction();
+      return;
+    }
+    confirm({
+      title: '放弃未保存的关闭说明？',
+      okText: '放弃并继续',
+      cancelText: '继续编辑',
+      onOk: continueAction,
+    });
+  }
   async function save(values: IssueFields) {
-    if (!target || uploading || refreshing || staleHandling) return;
+    if (
+      !target ||
+      uploading ||
+      refreshing ||
+      staleHandling ||
+      cannotClose ||
+      saved
+    )
+      return;
     const response = await command.run(async (commandId) => {
       if (target.kind === 'dismiss')
         return api(
@@ -766,7 +960,7 @@ export function IssueActionEditor({
         rowVersion:
           target.kind === 'handling'
             ? (handlingBasis ?? target.issue).rowVersion
-            : target.issue.rowVersion,
+            : (closeReview?.issue ?? target.issue).rowVersion,
       };
       if (target.kind === 'handling')
         return api(
@@ -814,24 +1008,57 @@ export function IssueActionEditor({
           },
           manualVerificationReceiptSchema,
         );
-      return api(
-        `/projects/${project.id}/issues/${target.issue.id}/lifecycle`,
-        {
-          method: 'POST',
-          body: singleIssueLifecycleInputSchema.parse({
-            ...base,
-            action: target.kind,
-            resolution: values.resolution ?? 'fixed',
-            note: values.note ?? '',
-          }),
-        },
-        issueResponseSchema,
-      );
+      try {
+        return await api(
+          `/projects/${project.id}/issues/${target.issue.id}/lifecycle`,
+          {
+            method: 'POST',
+            body: webSingleIssueLifecycleInputSchema.parse({
+              ...base,
+              action: target.kind,
+              resolution: values.resolution ?? 'fixed',
+              note: values.note ?? '',
+              ...(target.kind === 'close' &&
+                (values.resolution ?? 'fixed') === 'fixed' &&
+                verificationBasis && {
+                  expectedVerificationId: verificationBasis.id,
+                }),
+            }),
+          },
+          issueResponseSchema,
+        );
+      } catch (failure) {
+        if (
+          target.kind === 'close' &&
+          failure instanceof ApiError &&
+          (failure.code === 'STALE_BASE_REVISION' ||
+            failure.code === 'PRECONDITIONS_MISSING')
+        ) {
+          await refreshCloseReview();
+          return null;
+        }
+        throw failure;
+      }
     });
     if (response) {
+      setSaved(true);
       setDirty(false);
-      await onSaved();
-      onClose();
+      const message =
+        target.kind === 'handling' && target.action === 'ready-for-retest'
+          ? '已提交处理，等待复测'
+          : target.kind === 'verification'
+            ? verificationObservation
+              ? '已登记复测观察'
+              : '已登记复测'
+            : target.kind === 'close'
+              ? '缺陷已关闭'
+              : undefined;
+      await onSaved(
+        message && 'issue' in target
+          ? { issueId: target.issue.id, message }
+          : undefined,
+      );
+      if (currentTarget.current === target) onClose();
     }
   }
   const title =
@@ -840,11 +1067,13 @@ export function IssueActionEditor({
       : target?.kind === 'dismiss'
         ? '测试判定非缺陷'
         : target?.kind === 'verification'
-          ? '登记人工复测'
+          ? verificationObservation
+            ? '登记复测观察'
+            : '登记人工复测'
           : target?.kind === 'severity'
             ? '调整严重程度'
             : target?.kind === 'close'
-              ? '明确关闭正式缺陷'
+              ? '关闭缺陷'
               : '明确重新打开正式缺陷';
   return (
     <CommandDialog
@@ -852,11 +1081,17 @@ export function IssueActionEditor({
       title={title}
       command={command}
       dirty={dirty}
-      busy={uploading || refreshing}
-      allowSave={!staleHandling}
+      busy={uploading || refreshing || saved}
+      allowSave={!staleHandling && !cannotClose}
       onClose={onClose}
       onSave={() => form.submit()}
-      saveLabel={title}
+      saveLabel={
+        target?.kind === 'close'
+          ? '确认关闭'
+          : verificationObservation
+            ? '保存观察'
+            : title
+      }
     >
       {staleHandling && (
         <Alert
@@ -908,13 +1143,9 @@ export function IssueActionEditor({
           已采用最新指派版本 v{handlingBasis.rowVersion}
         </p>
       )}
-      {(target?.kind === 'verification' ||
-        target?.kind === 'close' ||
-        target?.kind === 'reopen') && (
+      {verificationObservation && (
         <p className="caption">
-          {target.kind === 'verification'
-            ? '复测通过后可另行关闭缺陷。'
-            : '此次操作将更新缺陷状态。'}
+          处理人提交复测后，需要重新验证才能按已修复关闭。
         </p>
       )}
       <Form
@@ -1006,16 +1237,59 @@ export function IssueActionEditor({
               </>
             )}
             {target?.kind === 'close' && (
-              <Form.Item name="resolution" label="关闭性质">
-                <Select
-                  disabled={command.pending}
-                  options={[
-                    { value: 'fixed', label: '修复关闭（须本次复测通过）' },
-                    { value: 'notDefect', label: '非缺陷' },
-                    { value: 'cannotReproduce', label: '无法复现' },
-                  ]}
-                />
-              </Form.Item>
+              <>
+                <Form.Item name="resolution" label="关闭原因">
+                  <Select
+                    disabled={command.pending}
+                    options={[
+                      { value: 'fixed', label: '已修复' },
+                      { value: 'notDefect', label: '非缺陷' },
+                      { value: 'cannotReproduce', label: '无法复现' },
+                    ]}
+                  />
+                </Form.Item>
+                {repairRefreshNeeded ? (
+                  <p className="caption" role="status">
+                    {refreshing
+                      ? '正在核对最新缺陷状态和复测记录。'
+                      : refreshError}
+                    {!refreshing && (
+                      <Button
+                        type="link"
+                        onClick={() => void refreshCloseReview()}
+                      >
+                        重新读取
+                      </Button>
+                    )}
+                  </p>
+                ) : (
+                  closeReview && (
+                    <div className="mb">
+                      {repairRefreshed && (
+                        <p className="caption" role="status">
+                          状态或复测依据已变化，请查看最新信息后提交。
+                        </p>
+                      )}
+                      {closeReview.issue.state === 'closed' ? (
+                        <p className="caption">此缺陷已关闭。</p>
+                      ) : (
+                        !needsBasis && (
+                          <RepairReviewMessage
+                            target={target}
+                            review={closeReview}
+                            index={verificationIndex}
+                            members={members}
+                            canAct={project.roles.includes('tester')}
+                            disabled={command.pending || command.uncertain}
+                            onClose={onClose}
+                            onLeave={leaveCloseReview}
+                          />
+                        )
+                      )}
+                    </div>
+                  )
+                )}
+              </>
             )}
             {target?.kind !== 'verification' && (
               <Form.Item

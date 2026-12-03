@@ -166,7 +166,6 @@ function PlanNameEditor({
       destroyOnHidden
     >
       {command.error && <Alert type="error" showIcon title={command.error} />}
-      {plan && <p className="caption">计划 ID {plan.id}</p>}
       <PlanningRecovery
         projectId={projectId}
         operation="plans.rename"
@@ -243,7 +242,7 @@ function PlanEditor({
   handoff: PlanHandoff | null;
   open: boolean;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (plan: Plan) => Promise<void>;
 }) {
   const [form] = Form.useForm<{
     name: string;
@@ -422,11 +421,6 @@ function PlanEditor({
       plan?.id ?? null,
       plan ? '修改计划范围' : '新建计划',
       async (key) => {
-        const originalApprovals = new Map(
-          plan?.kind === 'UI'
-            ? plan.items.map((item) => [item.caseId, item.approvalSnapshotId])
-            : [],
-        );
         const approvalBasis =
           kind === 'UI'
             ? caseIds.flatMap((caseId) => {
@@ -467,7 +461,7 @@ function PlanEditor({
       },
     );
     if (receipt) {
-      await onSaved();
+      await onSaved(receipt.plan);
       onClose();
     }
   }
@@ -496,6 +490,11 @@ function PlanEditor({
           planRequirement?.id === asset.requirementBasis?.requirementId)),
   );
   const originalIds = new Set(plan?.items.map((item) => item.caseId));
+  const originalApprovals = new Map(
+    plan?.kind === 'UI'
+      ? plan.items.map((item) => [item.caseId, item.approvalSnapshotId])
+      : [],
+  );
   const eligibleUi = new Map(eligibility.map((item) => [item.caseId, item]));
   const handedOffApprovals = new Map(
     handoff?.approvalBasis.map(({ caseId, approvalSnapshotId }) => [
@@ -561,7 +560,7 @@ function PlanEditor({
               loading={pending}
               onClick={() => form.submit()}
             >
-              保存计划修订
+              {plan ? '保存范围' : '创建计划'}
             </Button>
           </Space>
         }
@@ -595,8 +594,8 @@ function PlanEditor({
           operation={plan ? 'plans.revise' : 'plans.create'}
           command={command}
           schema={planReceiptSchema}
-          onRecovered={() => {
-            void onSaved().then(onClose);
+          onRecovered={(receipt) => {
+            void onSaved(receipt.plan).then(onClose);
           }}
         />
         <Form<PlanFields>
@@ -713,6 +712,13 @@ function PlanEditor({
                       handedOffApprovals.get(asset.id) ===
                         qualification.approvalSnapshotId),
               unavailable = !eligible && !selected;
+            const originalApproval = originalApprovals.get(asset.id);
+            const hasNewApproval =
+              !upgrading &&
+              eligible &&
+              Boolean(qualification?.approvalSnapshotId) &&
+              Boolean(originalApproval) &&
+              qualification?.approvalSnapshotId !== originalApproval;
             return (
               <div key={asset.id}>
                 <label className="checkrow" key={asset.id}>
@@ -735,10 +741,9 @@ function PlanEditor({
                   <span className="grow">
                     {asset.title}
                     <small>
-                      {asset.id} ·{' '}
                       {'setId' in asset
                         ? (assets.find((item) => item.id === asset.setId)
-                            ?.title ?? asset.setId)
+                            ?.title ?? 'UI 用例集')
                         : asset.parentId
                           ? (assets.find((item) => item.id === asset.parentId)
                               ?.title ?? '项目场景')
@@ -761,24 +766,35 @@ function PlanEditor({
                             · 本轮 v{selectedMaterialNo}
                           </>
                         )}
-                      · 当前编辑 r{asset.revisionNo} ·{' '}
-                      {'reviewState' in asset
-                        ? reviewLabels[asset.reviewState]
+                      {' · '}
+                      {kind === 'UI'
+                        ? originalApproval && selected && !upgrading
+                          ? qualification?.approvalSnapshotId ===
+                            originalApproval
+                            ? `已固定批准版本 r${asset.revisionNo}`
+                            : '已固定批准版本'
+                          : 'reviewState' in asset &&
+                            reviewLabels[asset.reviewState]
                         : ready
                           ? `可回归 r${ready.revisionNo}`
-                          : '暂无可回归修订'}
-                      {kind === 'UI' && !eligible && (
-                        <span role="status">
-                          {' '}
-                          ·{' '}
-                          {qualification?.reasons.join('；') ||
-                            '资格尚未核实。'}
-                        </span>
-                      )}
+                          : '暂无可回归版本'}
+                      {kind === 'UI' &&
+                        !eligible &&
+                        (!originalApproval || !selected || upgrading) && (
+                          <span role="status">
+                            {' '}
+                            ·{' '}
+                            {qualification?.reasons.join('；') ||
+                              '资格尚未核实。'}
+                          </span>
+                        )}
                     </small>
                   </span>
                   <span className="badge">
-                    {kind === 'UI' && selected && originalIds.has(asset.id)
+                    {kind === 'UI' &&
+                    selected &&
+                    originalIds.has(asset.id) &&
+                    !upgrading
                       ? refreshCaseIds.includes(asset.id)
                         ? '更新修订'
                         : '保留原修订'
@@ -788,7 +804,7 @@ function PlanEditor({
                   </span>
                 </label>
                 {kind === 'UI' &&
-                  eligible &&
+                  hasNewApproval &&
                   selected &&
                   originalIds.has(asset.id) && (
                     <Checkbox
@@ -802,7 +818,7 @@ function PlanEditor({
                         );
                       }}
                     >
-                      将 {asset.title} 更新到当前已批准修订
+                      更新到当前已批准版本 r{asset.revisionNo}
                     </Checkbox>
                   )}
               </div>
@@ -943,6 +959,11 @@ export function PlansPage({
   const [detailLoading, setDetailLoading] = useState(false);
   const [uiScope, setUiScope] = useState<UiScope | null>(null);
   const [scopeError, setScopeError] = useState<string>();
+  const [planFeedback, setPlanFeedback] = useState<{
+    plan: Plan;
+    created: boolean;
+    refreshed: boolean;
+  }>();
   const [copied, markCopied] = useCopyFeedback();
   const [preview, setPreview] = useState<StartPreview | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
@@ -969,7 +990,11 @@ export function PlansPage({
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [project.id]);
-  async function load(signal?: AbortSignal, append = false) {
+  async function load(
+    signal?: AbortSignal,
+    append = false,
+    afterWrite = false,
+  ) {
     const generation = ++listGeneration.current;
     setLoading(true);
     setError(undefined);
@@ -1015,7 +1040,7 @@ export function PlansPage({
               : result.value.plans,
           );
           setTotal(result.value.total);
-        } else {
+        } else if (!afterWrite) {
           if (!append) {
             setPlans([]);
             setTotal(0);
@@ -1032,9 +1057,14 @@ export function PlansPage({
         if (configurationResult.status === 'fulfilled')
           setEnvironments(configurationResult.value.configurations);
         else setEnvironments([]);
+        return result.status === 'fulfilled';
       }
     } catch (err) {
-      if (!signal?.aborted && generation === listGeneration.current) {
+      if (
+        !afterWrite &&
+        !signal?.aborted &&
+        generation === listGeneration.current
+      ) {
         if (!append) {
           setPlans([]);
           setTotal(0);
@@ -1045,6 +1075,7 @@ export function PlansPage({
       if (!signal?.aborted && generation === listGeneration.current)
         setLoading(false);
     }
+    return false;
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -1053,6 +1084,7 @@ export function PlansPage({
     setScheduleError('');
     setEnvironments([]);
     setDetail(null);
+    setPlanFeedback(undefined);
     setPreview(null);
     setUiScope(null);
     setEditorOpen(false);
@@ -1237,8 +1269,12 @@ export function PlansPage({
     preview &&
     (preview.existingRunIds.length || preview.existingRequestIds.length),
   );
-  const canCreate =
-    tester && !unresolved.some((item) => item.targetId === null);
+  const createPending = unresolved.some((item) => item.targetId === null);
+  const currentPlanFeedback =
+    planFeedback?.plan.projectId === project.id &&
+    planFeedback.plan.kind === kind
+      ? planFeedback
+      : undefined;
   function openNewPlan() {
     setEditing(null);
     setEditorOpen(true);
@@ -1249,14 +1285,16 @@ export function PlansPage({
         primaryLayout
         title="测试计划"
         actions={
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            disabled={!canCreate}
-            onClick={openNewPlan}
-          >
-            新建计划
-          </Button>
+          tester && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              disabled={createPending}
+              onClick={openNewPlan}
+            >
+              新建计划
+            </Button>
+          )
         }
       />
       <div className="segmented mb" role="tablist" aria-label="计划类型">
@@ -1297,6 +1335,38 @@ export function PlansPage({
         projectId={project.id}
         onRecovered={() => void load()}
       />
+      {currentPlanFeedback && (
+        <Space wrap className="section-alert">
+          <span role="status">
+            {currentPlanFeedback.refreshed
+              ? `${currentPlanFeedback.created ? '计划已创建' : '计划范围已保存'} · ${currentPlanFeedback.plan.name}`
+              : '计划已保存，列表暂未刷新。'}
+          </span>
+          {currentPlanFeedback.refreshed ? (
+            <Button
+              type="link"
+              onClick={(event) => {
+                detailTrigger.current = event.currentTarget;
+                void inspect(currentPlanFeedback.plan);
+              }}
+            >
+              查看计划
+            </Button>
+          ) : (
+            <Button
+              type="link"
+              onClick={() =>
+                void load(undefined, false, true).then((refreshed) => {
+                  if (refreshed)
+                    setPlanFeedback({ ...currentPlanFeedback, refreshed });
+                })
+              }
+            >
+              刷新列表
+            </Button>
+          )}
+        </Space>
+      )}
       {scheduleError && (
         <Alert
           className="section-alert"
@@ -1310,36 +1380,35 @@ export function PlansPage({
           }
         />
       )}
-      {!plans.length && (
-        <section className="card mb">
-          {loading ? (
-            <ResultListState state="loading" title="正在读取测试计划" />
-          ) : error ? (
-            <ResultListState
-              state="error"
-              title="测试计划读取失败"
-              description={error}
-              action={<Button onClick={() => void load()}>重新读取</Button>}
-            />
-          ) : query ? (
-            <ResultListState
-              state="no-match"
-              title="没有匹配的测试计划"
-              description={noMatchingResultsHint}
-            />
-          ) : (
-            <ResultListState
-              state="empty"
-              title="暂无测试计划"
-              description={
-                canCreate
-                  ? '可从右上角新建计划。'
-                  : '由项目测试人员创建计划后，这里会显示记录。'
-              }
-            />
-          )}
-        </section>
-      )}
+      {!plans.length &&
+        (!currentPlanFeedback || currentPlanFeedback.refreshed) && (
+          <section className="card mb">
+            {loading ? (
+              <ResultListState state="loading" title="正在读取测试计划" />
+            ) : error ? (
+              <ResultListState
+                state="error"
+                title="测试计划读取失败"
+                description={error}
+                action={<Button onClick={() => void load()}>重新读取</Button>}
+              />
+            ) : query ? (
+              <ResultListState
+                state="no-match"
+                title="没有匹配的测试计划"
+                description={noMatchingResultsHint}
+              />
+            ) : (
+              <ResultListState
+                state="empty"
+                title="暂无测试计划"
+                description={
+                  tester && !createPending ? '可从右上角新建计划。' : undefined
+                }
+              />
+            )}
+          </section>
+        )}
       {plans.map((plan) => {
         const locked = unresolved.some((item) => item.targetId === plan.id);
         const environment = environments.find(
@@ -1351,12 +1420,8 @@ export function PlansPage({
               <div className="grow">
                 <h2>{plan.name}</h2>
                 <p className="caption">
-                  {plan.id} · 创建人{' '}
-                  <span title={`账号ID ${plan.createdBy}`}>
-                    {creatorNames[plan.createdBy] ??
-                      `账号 ${plan.createdBy.slice(0, 8)}`}
-                  </span>{' '}
-                  · {plan.items.length} 条用例
+                  创建人 {creatorNames[plan.createdBy] ?? '名称暂不可读取'} ·{' '}
+                  {plan.items.length} 条用例
                 </p>
               </div>
               <div className="row wrap">
@@ -1415,7 +1480,7 @@ export function PlansPage({
               </StatusTag>
               <span className="caption">
                 {plan.kind === 'UI'
-                  ? `固定需求版本 ${plan.requirementVersionId}`
+                  ? '固定需求范围'
                   : `同项目跨需求 · 引用 ${plan.items.length} 条逻辑用例，运行前核对资格`}
               </span>
               {environment && (
@@ -1434,7 +1499,9 @@ export function PlansPage({
                 }
                 tester={tester}
                 locked={locked}
-                onSaved={() => load()}
+                onSaved={async () => {
+                  await load();
+                }}
               />
             )}
           </section>
@@ -1466,13 +1533,18 @@ export function PlansPage({
           setEditorOpen(false);
           setHandoff(null);
         }}
-        onSaved={() => load()}
+        onSaved={async (plan) => {
+          const refreshed = await load(undefined, false, true);
+          setPlanFeedback({ plan, created: !editing, refreshed });
+        }}
       />
       <PlanNameEditor
         projectId={project.id}
         plan={renaming}
         onClose={() => setRenaming(null)}
-        onSaved={() => load()}
+        onSaved={async () => {
+          await load();
+        }}
       />
       <DetailDrawer
         title={detail?.plan.name ?? '计划详情'}
@@ -1499,7 +1571,11 @@ export function PlansPage({
                 {
                   key: 'revision',
                   label: '当前计划修订',
-                  children: detail.plan.planRevisionId,
+                  children: detail.revisions.some(
+                    (revision) => revision.id === detail.plan.planRevisionId,
+                  )
+                    ? `r${detail.revisions.find((revision) => revision.id === detail.plan.planRevisionId)?.revisionNo}`
+                    : '当前版本',
                 },
                 {
                   key: 'environment',
@@ -1510,7 +1586,6 @@ export function PlansPage({
                       <b>
                         {detail.display.environmentName ?? '名称当前不可读取'}
                       </b>
-                      <div className="caption">{detail.plan.environmentId}</div>
                     </>
                   ),
                 },
@@ -1519,11 +1594,6 @@ export function PlansPage({
                   label: '范围',
                   children: (
                     <Space direction="vertical">
-                      <Typography.Text type="secondary">
-                        {detail.plan.kind === 'API'
-                          ? '按项目保存用例引用，实际开始时锁定最新可回归修订。'
-                          : '以下名称来自原固定已审快照。'}
-                      </Typography.Text>
                       {detail.display.cases.map((item) => (
                         <div key={item.caseId}>
                           <Button
@@ -1538,12 +1608,6 @@ export function PlansPage({
                           >
                             {item.title ?? '历史用例（名称当前不可读取）'}
                           </Button>
-                          <div className="caption">
-                            {item.caseId}
-                            {item.approvalSnapshotId
-                              ? ` · 固定批准 ${item.approvalSnapshotId}`
-                              : ''}
-                          </div>
                         </div>
                       ))}
                     </Space>
@@ -1551,6 +1615,44 @@ export function PlansPage({
                 },
               ]}
             />
+            <details className="caption mt">
+              <summary>技术信息</summary>
+              <div>
+                计划编号{' '}
+                <Typography.Text copyable code>
+                  {detail.plan.id}
+                </Typography.Text>
+              </div>
+              <div>
+                计划修订编号{' '}
+                <Typography.Text copyable code>
+                  {detail.plan.planRevisionId}
+                </Typography.Text>
+              </div>
+              <div>
+                环境编号{' '}
+                <Typography.Text copyable code>
+                  {detail.plan.environmentId}
+                </Typography.Text>
+              </div>
+              {detail.display.cases.map((item) => (
+                <div key={item.caseId}>
+                  {item.title ?? '历史用例'}{' '}
+                  <Typography.Text copyable code>
+                    {item.caseId}
+                  </Typography.Text>
+                  {item.approvalSnapshotId && (
+                    <>
+                      {' '}
+                      · 批准快照{' '}
+                      <Typography.Text copyable code>
+                        {item.approvalSnapshotId}
+                      </Typography.Text>
+                    </>
+                  )}
+                </div>
+              ))}
+            </details>
             <Typography.Title level={5}>不可变修订记录</Typography.Title>
             <Table
               size="small"
@@ -1563,7 +1665,6 @@ export function PlansPage({
                   dataIndex: 'revisionNo',
                   render: (value: number) => `r${value}`,
                 },
-                { title: '修订 ID', dataIndex: 'id' },
                 {
                   title: '保存时间',
                   dataIndex: 'createdAt',
@@ -1603,8 +1704,13 @@ export function PlansPage({
                   items={[
                     {
                       key: 'revision',
-                      label: '本次查看的固定计划修订',
-                      children: uiScope.plan.planRevisionId,
+                      label: '本次查看的固定计划版本',
+                      children: detail.revisions.some(
+                        (revision) =>
+                          revision.id === uiScope.plan.planRevisionId,
+                      )
+                        ? `r${detail.revisions.find((revision) => revision.id === uiScope.plan.planRevisionId)?.revisionNo}`
+                        : '历史固定版本',
                     },
                     {
                       key: 'environment',
@@ -1624,9 +1730,26 @@ export function PlansPage({
                       render: (_, item) => item.scenario?.title ?? '单接口用例',
                     },
                     { title: '用例', render: (_, item) => item.content.title },
-                    { title: '批准快照 ID', dataIndex: 'approvalSnapshotId' },
                   ]}
                 />
+                <details className="caption mt">
+                  <summary>固定范围技术信息</summary>
+                  <div>
+                    计划修订编号{' '}
+                    <Typography.Text copyable code>
+                      {uiScope.plan.planRevisionId}
+                    </Typography.Text>
+                  </div>
+                  {uiScope.scope.items.map((item) => (
+                    <div key={item.caseId}>
+                      {item.content.title}
+                      {' · 批准快照 '}
+                      <Typography.Text copyable code>
+                        {item.approvalSnapshotId}
+                      </Typography.Text>
+                    </div>
+                  ))}
+                </details>
                 <Button
                   className="section-alert"
                   onClick={() => {

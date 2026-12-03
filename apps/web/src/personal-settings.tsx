@@ -9,6 +9,7 @@ import {
   Input,
   Modal,
   Segmented,
+  Select,
   Space,
   Table,
   Tabs,
@@ -21,7 +22,10 @@ import {
   DeleteOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import { api, describeError } from './api';
+import { api, describeError, isUncertainMutationError } from './api';
+import { useConfirmation } from './confirmation';
+import { QueryPagination } from './result-list';
+import { usePersonalList } from './use-personal-list';
 import { uiLayers } from './ui-layers';
 import { registerNavigationBlocker } from './navigation-guard';
 import { passwordRules } from './auth';
@@ -37,6 +41,7 @@ import { PersonalUsagePanel } from './usage';
 import {
   keysListSchema,
   capabilitySchema,
+  personalKeyStateFilterSchema,
   type Capability,
   personalKeyCreatedSchema,
 } from '../../../packages/contracts/src/identity';
@@ -58,41 +63,22 @@ const protectedKeyScopes: Capability[] = [
 ];
 
 function KeySettings({ user }: { user: User }) {
-  const { modal, message } = App.useApp();
-  const [keys, setKeys] = useState<PersonalKey[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
+  const list = usePersonalList<
+    (typeof personalKeyStateFilterSchema.options)[number],
+    ReturnType<typeof keysListSchema.parse>
+  >('/me/keys', keysListSchema, 'all');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  const [revokedKey, setRevokedKey] = useState<string>();
   const [rawKey, setRawKey] = useState<string>();
   const [form] = Form.useForm<KeyForm>();
-
-  async function load(signal?: AbortSignal) {
-    setLoading(true);
-    try {
-      const response = await api(
-        '/me/keys',
-        signal ? { signal } : {},
-        keysListSchema,
-      );
-      setKeys(response.keys);
-      setError(undefined);
-    } catch (err) {
-      if (signal?.aborted) return;
-      setError(describeError(err));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    const abort = new AbortController();
-    void load(abort.signal);
-    return () => abort.abort();
-  }, []);
 
   async function create(values: KeyForm) {
     setPending(true);
     setError(undefined);
+    setRevokedKey(undefined);
     try {
       const result = await api(
         '/me/keys',
@@ -115,7 +101,7 @@ function KeySettings({ user }: { user: User }) {
         personalKeyCreatedSchema,
       );
       setRawKey(result.rawKey);
-      setKeys((current) => [result.key, ...current]);
+      list.setState(list.state === 'revoked' ? 'all' : list.state);
       form.resetFields();
     } catch (err) {
       setError(describeError(err));
@@ -125,23 +111,24 @@ function KeySettings({ user }: { user: User }) {
   }
 
   function revoke(key: PersonalKey) {
-    modal.confirm({
+    setError(undefined);
+    setRevokedKey(undefined);
+    confirm({
       title: `撤销「${key.name}」？`,
-      content:
-        '使用此 Key 的后续 MCP 和文件请求将被拒绝，其他 Key 和浏览器会话保持独立。',
+      content: '使用此 Key 的 MCP 和文件请求将停止。',
       okText: '撤销 Key',
-      cancelText: '取消',
-      okButtonProps: { danger: true },
+      danger: true,
       onOk: async () => {
         try {
           await api(`/me/keys/${encodeURIComponent(key.id)}`, {
             method: 'DELETE',
           });
-          await load();
-        } catch (err) {
-          setError(describeError(err));
-          throw err;
+          if (list.state === 'active') setRevokedKey(key.name);
+        } catch (failure) {
+          if (!isUncertainMutationError(failure)) throw failure;
+          setError('暂未确认撤销结果。请查看列表中的 Key 状态。');
         }
+        list.refresh();
       },
     });
   }
@@ -151,12 +138,13 @@ function KeySettings({ user }: { user: User }) {
       <Typography.Paragraph type="secondary">
         个人 Key 用于以当前账号身份连接官方 MCP。
       </Typography.Paragraph>
-      {error && (
+      {error && <Alert type="error" title={error} showIcon />}
+      {list.error && (
         <Alert
           type="error"
-          title={error}
+          title={list.error}
           showIcon
-          action={<Button onClick={() => void load()}>刷新状态</Button>}
+          action={<Button onClick={list.refresh}>重新读取</Button>}
         />
       )}
       <Form
@@ -200,11 +188,30 @@ function KeySettings({ user }: { user: User }) {
           </Button>
         </Form.Item>
       </Form>
+      <Select
+        aria-label="Key 状态"
+        value={list.state}
+        popupMatchSelectWidth={false}
+        options={[
+          { label: '全部状态', value: 'all' },
+          { label: '有效', value: 'active' },
+          { label: '已撤销', value: 'revoked' },
+        ]}
+        onChange={(value) => {
+          setRevokedKey(undefined);
+          list.setState(value);
+        }}
+      />
+      {revokedKey && (
+        <Typography.Text type="secondary" role="status">
+          {revokedKey} · 已撤销
+        </Typography.Text>
+      )}
       <Table<PersonalKey>
         size="small"
         rowKey="id"
-        dataSource={keys}
-        loading={loading}
+        dataSource={list.result?.keys ?? []}
+        loading={list.loading}
         pagination={false}
         scroll={{ x: 540 }}
         columns={[
@@ -241,6 +248,13 @@ function KeySettings({ user }: { user: User }) {
             ),
           },
         ]}
+      />
+      <QueryPagination
+        page={list.page}
+        pageSize={list.pageSize}
+        total={list.total}
+        unit="个 Key"
+        onChange={list.setPage}
       />
       <Modal
         title="保存此 Key"
@@ -302,7 +316,7 @@ export function PersonalSettings({
   onLogout: () => Promise<void>;
   projects: Project[];
 }) {
-  const { modal } = App.useApp();
+  const confirm = useConfirmation();
   const tabOrder = [
     'profile',
     'security',
@@ -364,8 +378,8 @@ export function PersonalSettings({
     if (!pending && !dirty) return;
     const unregister = registerNavigationBlocker((proceed) => {
       if (pending) return;
-      modal.confirm({
-        title: '放弃未保存的个人设置？',
+      confirm({
+        title: '放弃未保存的修改？',
         content: '姓名或密码尚未保存，离开后需要重新填写。',
         okText: '放弃并离开',
         cancelText: '继续编辑',
@@ -382,7 +396,7 @@ export function PersonalSettings({
       unregister();
       window.removeEventListener('beforeunload', warn);
     };
-  }, [pending, dirty, modal]);
+  }, [pending, dirty, confirm]);
 
   async function updateProfile(body: {
     displayName?: string;

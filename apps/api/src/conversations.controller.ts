@@ -96,6 +96,25 @@ export class ConversationsController {
         await this.conversations.sidebar(
           actor,
           req.query.projectId ? idSchema.parse(req.query.projectId) : undefined,
+          req.query.focusId ? idSchema.parse(req.query.focusId) : undefined,
+        ),
+      );
+    if (path === 'conversations/sidebar/page' && req.method === 'GET')
+      return res.json(await this.conversations.sidebarPage(actor, req.query));
+    const deletionReceipt = /^conversations\/delete-receipts\/([^/]+)$/.exec(
+      path,
+    );
+    if (deletionReceipt?.[1] && req.method === 'GET')
+      return res.json(
+        await this.conversations.deleteReceipt(
+          actor,
+          decodeURIComponent(deletionReceipt[1]),
+          {
+            targetType: z
+              .enum(['conversation', 'resource'])
+              .parse(req.query.targetType),
+            targetId: idSchema.parse(req.query.targetId),
+          },
         ),
       );
     if (path === 'conversations/history-candidates' && req.method === 'GET')

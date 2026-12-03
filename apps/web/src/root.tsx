@@ -57,6 +57,8 @@ import { roleLabels } from './types';
 import type { Me } from './types';
 import type { CaseScope } from './requirements';
 import { NotificationBell, NotificationPanel } from './notifications';
+import { ConfirmationProvider } from './confirmation';
+import { projectSwitchOptions } from './project-switch-options';
 import { AppIcon } from './app-icon';
 import { AppearanceToggle } from './appearance-toggle';
 import { saveWorkspacePreference } from './workspace-preferences';
@@ -640,13 +642,33 @@ function SignedIn({
       ref={projectSelector}
       aria-label="当前项目"
       className="project-select"
+      classNames={{ popup: { root: 'project-switch-options' } }}
       variant="borderless"
       suffixIcon={<AppIcon name="down" />}
       value={selectedProject?.id ?? null}
-      options={me.projects.map((project) => ({
-        value: project.id,
-        label: project.name,
-      }))}
+      options={projectSwitchOptions(me.projects).map(
+        ({ id, label, description }) => ({
+          value: id,
+          name: label,
+          label: description ? `${label} · ${description}` : label,
+          description,
+        }),
+      )}
+      optionLabelProp="name"
+      optionRender={({ data }) => (
+        <span className="project-switch-option" title={data.label}>
+          <span>{data.name}</span>
+          {data.description && <small>{data.description}</small>}
+        </span>
+      )}
+      popupMatchSelectWidth={380}
+      showSearch={{
+        filterOption: (query, option) =>
+          option?.label
+            .toLocaleLowerCase()
+            .includes(query.trim().toLocaleLowerCase()) ?? false,
+      }}
+      notFoundContent="未找到匹配项目"
       placeholder={projectAvailabilityTitle('select')}
       onChange={(value: string) => changeProject(value, true)}
       open={projectSelectorOpen}
@@ -1337,34 +1359,38 @@ export function Root() {
               }
             />
           ) : me ? (
-            <SignedIn
-              dark={dark}
-              key={me.user.id}
-              me={me}
-              onRefresh={async () => {
-                await refresh();
-              }}
-              projectReadError={error}
-              takeCreatedProject={takeCreatedProject}
-              onProjectCreated={async (projectId) => {
-                createdProject.current = { ownerId: me.user.id, projectId };
-                const account = await refresh();
-                if (
-                  account?.user.id !== me.user.id ||
-                  !account.projects.some((project) => project.id === projectId)
-                )
-                  throw new Error('暂时无法确认新项目可访问。');
-              }}
-              onLogout={logout}
-              onPasswordChanged={() => {
-                createdProject.current = null;
-                epoch.current += 1;
-                ownerScope.current = null;
-                setMe(null);
-                setLoading(false);
-                setAuthNotice('密码已修改，请重新登录。');
-              }}
-            />
+            <ConfirmationProvider key={me.user.id}>
+              <SignedIn
+                dark={dark}
+                key={me.user.id}
+                me={me}
+                onRefresh={async () => {
+                  await refresh();
+                }}
+                projectReadError={error}
+                takeCreatedProject={takeCreatedProject}
+                onProjectCreated={async (projectId) => {
+                  createdProject.current = { ownerId: me.user.id, projectId };
+                  const account = await refresh();
+                  if (
+                    account?.user.id !== me.user.id ||
+                    !account.projects.some(
+                      (project) => project.id === projectId,
+                    )
+                  )
+                    throw new Error('暂时无法确认新项目可访问。');
+                }}
+                onLogout={logout}
+                onPasswordChanged={() => {
+                  createdProject.current = null;
+                  epoch.current += 1;
+                  ownerScope.current = null;
+                  setMe(null);
+                  setLoading(false);
+                  setAuthNotice('密码已修改，请重新登录。');
+                }}
+              />
+            </ConfirmationProvider>
           ) : (
             <AuthPage
               onLogin={async () => {

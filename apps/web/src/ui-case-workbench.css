@@ -250,6 +250,7 @@
   overflow-wrap: anywhere;
 }
 .ui-case-directory-case .ui-case-stage {
+  grid-column: 2;
   justify-self: end;
   padding-block: 0;
   font-size: 10px;
@@ -285,10 +286,6 @@
 .ui-case-review-summary {
   justify-content: space-between;
 }
-.ui-case-reading-meta .ui-case-asset-code {
-  font-size: 11px;
-  max-width: min(40%, 260px);
-}
 .ui-case-reading-title {
   margin: 6px 0 9px;
   font-size: 23px;
@@ -301,11 +298,6 @@
   gap: 7px;
   align-content: start;
   padding: 9px 12px 12px;
-}
-.ui-case-review-content .ui-case-asset-code {
-  max-width: 56%;
-  direction: ltr;
-  text-align: end;
 }
 .ui-case-review-pane {
   display: grid;

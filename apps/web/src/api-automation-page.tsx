@@ -184,12 +184,12 @@ function navigationNodes(
     {
       id: 'scenes',
       title: '场景用例',
-      count: list.scenarios.length,
+      count: `${list.scenarios.length} 个场景`,
       children: [
         {
           id: 'project-scenes',
           title: '项目场景',
-          count: projectScenes.length,
+          count: `${projectScenes.length} 个场景`,
           children: scenes(projectScenes, 'scene:'),
         },
         ...navigation
@@ -412,6 +412,21 @@ export function ApiAutomationPage({
     (Boolean(route.requirementId || ownerId || pinnedBasis) ||
       folder === 'scenes' ||
       folder === 'project-scenes');
+  const scopeSceneCount =
+    scopeFolder === 'single'
+      ? 0
+      : (directory.data?.scenarios ?? []).filter(
+          (candidate) =>
+            (!route.sceneId || candidate.id === route.sceneId) &&
+            (!pinnedBasis || candidate.requirementVersionId === pinnedBasis) &&
+            (!owningRequirement ||
+              (candidate.requirementVersionId !== null &&
+                owningRequirement.versionIds.includes(
+                  candidate.requirementVersionId,
+                ))) &&
+            (scopeFolder !== 'project-scenes' ||
+              candidate.requirementVersionId === null),
+        ).length;
   function origin(row: ApiProjectCase) {
     const parent = list.scenarios.find((s) => s.id === row.parentId);
     if (!parent) return '项目独立用例';
@@ -905,7 +920,9 @@ export function ApiAutomationPage({
                   emptyTitle={
                     tag || search.trim()
                       ? '没有匹配的自动化用例'
-                      : '暂无自动化用例'
+                      : scopeSceneCount > 0
+                        ? `已有 ${scopeSceneCount} 个场景，暂无用例`
+                        : '暂无自动化用例'
                   }
                   emptyDescription={
                     tag || search.trim() ? noMatchingResultsHint : undefined

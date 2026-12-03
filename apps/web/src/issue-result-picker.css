@@ -1,0 +1,24 @@
+.issue-result-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.issue-result-picker .ant-select {
+  min-width: 132px;
+  max-width: 260px;
+}
+
+.issue-result-picks {
+  display: grid;
+  gap: 8px;
+  max-block-size: 14rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.issue-result-picks .caption {
+  overflow-wrap: anywhere;
+}

@@ -76,11 +76,10 @@ export function createAgentScheduleTool(
             );
         }
         if (input.action === 'list')
-          result = {
-            schedules: (await service.list(actor)).schedules.filter(
-              (row) => row.conversationId === scope.conversationId,
-            ),
-          };
+          result = await service.listForConversation(
+            actor,
+            scope.conversationId,
+          );
         else if (input.action === 'detail')
           result = await service.detail(actor, input.id);
         else if (input.action === 'create') {

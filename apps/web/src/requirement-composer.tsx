@@ -102,7 +102,7 @@ export function RequirementComposer({
     | undefined;
   open: boolean;
   onClose: () => void;
-  onSaved: (id: string) => Promise<void>;
+  onSaved: (id: string, versionNo?: number) => Promise<void>;
 }) {
   const [form] = Form.useForm<{
     title: string;
@@ -664,7 +664,10 @@ export function RequirementComposer({
         requirementVersionCreatedSchema,
       );
       assertCurrent();
-      await onSaved(result.requirement.id);
+      await onSaved(
+        result.requirement.id,
+        replacing ? result.version.versionNo : undefined,
+      );
       assertCurrent();
       onClose();
     } catch (err) {
@@ -1155,22 +1158,23 @@ export function RequirementComposer({
         )}
       </Modal>
       <Modal
-        title="尚有未保存的材料或输入"
+        title="放弃未保存的修改？"
         open={discardOpen && draftReady}
         zIndex={uiLayers.confirmation}
         onCancel={() => setDiscardOpen(false)}
         footer={
           <Space>
-            <Button onClick={() => setDiscardOpen(false)}>继续编辑</Button>
+            <Button autoFocus onClick={() => setDiscardOpen(false)}>
+              继续编辑
+            </Button>
             <Button
-              danger
               onClick={() => {
                 if (!current()) return;
                 setDiscardOpen(false);
                 onClose();
               }}
             >
-              放弃本次编辑
+              放弃修改
             </Button>
             <Button
               type="primary"
@@ -1180,7 +1184,7 @@ export function RequirementComposer({
                 form.submit();
               }}
             >
-              保存
+              {replacing ? '保存新版本' : '保存并创建'}
             </Button>
           </Space>
         }

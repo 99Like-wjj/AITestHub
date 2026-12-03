@@ -13,7 +13,6 @@ import {
   Space,
   Table,
   Tag,
-  Typography,
 } from 'antd';
 import {
   CopyOutlined,
@@ -27,7 +26,8 @@ import {
   accountRemovalReceiptSchema,
 } from '../../../packages/contracts/src/identity';
 import type { AdminUser } from './types';
-import { api, describeError, isUncertainMutationError } from './api';
+import { api, ApiError, describeError, isUncertainMutationError } from './api';
+import { useConfirmation } from './confirmation';
 import { currentIdentityOwner, identityContextEpoch } from './identity-context';
 import {
   accountRemovalIntents,
@@ -46,7 +46,8 @@ export function PlatformUsers({
 }: {
   onRefresh: () => Promise<void>;
 }) {
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -129,43 +130,75 @@ export function PlatformUsers({
     return () => window.clearTimeout(timer);
   }, [search, composing]);
 
-  async function save(values: { active: boolean; isPlatformAdmin: boolean }) {
-    if (!editing) return;
+  const [editError, setEditError] = useState<string>();
+
+  async function save(
+    target: AdminUser,
+    values: { active: boolean; isPlatformAdmin: boolean },
+  ) {
     setPending(true);
-    setError(undefined);
+    setEditError(undefined);
     try {
-      await api(`/admin/users/${encodeURIComponent(editing.id)}`, {
+      await api(`/admin/users/${encodeURIComponent(target.id)}`, {
         method: 'PUT',
-        body: { ...values, rowVersion: editing.rowVersion },
+        body: { ...values, rowVersion: target.rowVersion },
       });
       setEditing(null);
       await onRefresh();
       await load();
     } catch (err) {
-      setError(describeError(err));
+      setEditError(
+        err instanceof ApiError && err.code === 'LAST_PLATFORM_ADMIN'
+          ? '请先为另一位有效账号授予平台管理员权限。'
+          : describeError(err),
+      );
     } finally {
       setPending(false);
     }
   }
+  function submitEdit(values: { active: boolean; isPlatformAdmin: boolean }) {
+    if (!editing || pending) return;
+    const target = editing;
+    const deactivate = target.active && !values.active;
+    const revokeAdmin = target.isPlatformAdmin && !values.isPlatformAdmin;
+    if (deactivate || revokeAdmin) {
+      confirm({
+        title: `修改「${target.displayName}（${target.account}）」的权限？`,
+        content: (
+          <>
+            {deactivate && <p>停用后，该账号无法登录或使用个人 Key。</p>}
+            {revokeAdmin && (
+              <p>撤销平台管理权限后，该账号无法访问平台管理页面。</p>
+            )}
+          </>
+        ),
+        okText: '确认修改',
+        danger: true,
+        onOk: () => save(target, values),
+      });
+    } else if (
+      target.active !== values.active ||
+      target.isPlatformAdmin !== values.isPlatformAdmin
+    ) {
+      void save(target, values);
+    } else {
+      setEditing(null);
+    }
+  }
+
   function assistReset(user: AdminUser) {
-    modal.confirm({
+    confirm({
       title: `协助重置「${user.displayName}（${user.account}）」的密码`,
-      content:
-        '请先人工核验账号本人身份。生成一次性重置凭据后，经安全渠道交给本人，由本人设置新密码。原密码不会被读取。',
+      content: '请先核验本人身份，再通过安全渠道将一次性重置凭据交给本人。',
       okText: '已核验，生成凭据',
       cancelText: '取消',
       onOk: async () => {
-        try {
-          const receipt = await api(
-            `/admin/users/${encodeURIComponent(user.id)}/password-reset`,
-            { method: 'POST', body: { rowVersion: user.rowVersion } },
-            resetReceiptSchema,
-          );
-          setReset({ user, ...receipt });
-        } catch (err) {
-          setError(describeError(err));
-          throw err;
-        }
+        const receipt = await api(
+          `/admin/users/${encodeURIComponent(user.id)}/password-reset`,
+          { method: 'POST', body: { rowVersion: user.rowVersion } },
+          resetReceiptSchema,
+        );
+        setReset({ user, ...receipt });
       },
     });
   }
@@ -173,13 +206,13 @@ export function PlatformUsers({
     const owner = currentIdentityOwner(),
       identity = identityContextEpoch();
     if (!owner || removalBusy.current || user.removedAt) return;
-    modal.confirm({
-      title: `移除账号「${user.displayName}（${user.account}）」`,
+    confirm({
+      title: `移除账号「${user.displayName}（${user.account}）」？`,
       content:
-        '账号将不能登录，现有会话、个人Key与重置凭据会失效。原姓名、账号标识、项目关系、作者记录及所有业务和私聊数据保留，不会转交给其他人。',
-      okText: '移除账号并保留数据',
+        '此账号将无法登录，现有会话、个人 Key 和重置凭据将失效。历史数据仍保留。',
+      okText: '移除账号',
       cancelText: '取消',
-      okButtonProps: { danger: true },
+      danger: true,
       onOk: async () => {
         if (
           removalBusy.current ||
@@ -195,9 +228,11 @@ export function PlatformUsers({
         };
         removalBusy.current = true;
         setPending(true);
+        let submitted = false;
         try {
           retainAccountRemoval(intent);
           setRemovals(accountRemovalIntents(owner));
+          submitted = true;
           const receipt = await api(
             `/admin/users/${encodeURIComponent(user.id)}`,
             {
@@ -229,24 +264,20 @@ export function PlatformUsers({
               await load();
           }
         } catch (failure) {
-          if (
-            !isUncertainMutationError(failure) &&
-            failure instanceof Error &&
-            'status' in failure
-          )
-            resolveAccountRemoval(intent);
+          const rejected =
+            failure instanceof ApiError && !isUncertainMutationError(failure);
+          if (!submitted || rejected) resolveAccountRemoval(intent);
           if (
             currentIdentityOwner() === owner &&
             identityContextEpoch() === identity
           ) {
-            setError(describeError(failure));
             try {
               setRemovals(accountRemovalIntents(owner));
             } catch {
               // The original storage error remains visible; no new request is sent.
             }
           }
-          throw failure;
+          if (!submitted || rejected) throw failure;
         } finally {
           removalBusy.current = false;
           if (
@@ -453,7 +484,10 @@ export function PlatformUsers({
             : '编辑账号'
         }
         open={editing !== null}
-        onCancel={() => setEditing(null)}
+        onCancel={() => {
+          setEditing(null);
+          setEditError(undefined);
+        }}
         onOk={() => form.submit()}
         okText="保存账号"
         cancelText="取消"
@@ -462,10 +496,10 @@ export function PlatformUsers({
         <Form
           form={form}
           layout="vertical"
-          onFinish={(values: { active: boolean; isPlatformAdmin: boolean }) =>
-            void save(values)
-          }
+          onFinish={submitEdit}
+          onValuesChange={() => setEditError(undefined)}
         >
+          {editError && <Alert type="error" title={editError} showIcon />}
           <Form.Item name="active" valuePropName="checked">
             <Checkbox disabled={pending}>账号有效</Checkbox>
           </Form.Item>
@@ -473,10 +507,6 @@ export function PlatformUsers({
             <Checkbox disabled={pending}>平台管理员</Checkbox>
           </Form.Item>
         </Form>
-        <Typography.Paragraph type="secondary">
-          停用影响后续 Web、MCP
-          与文件访问；项目角色与历史记录保留。平台管理身份不隐含项目测试角色。
-        </Typography.Paragraph>
       </Modal>
       <Modal
         title="一次性密码重置凭据"

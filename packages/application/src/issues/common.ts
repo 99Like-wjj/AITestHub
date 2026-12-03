@@ -229,7 +229,12 @@ export async function linkResults(
       )
     ).rows[0];
     if (!result)
-      throw new DomainError('NOT_FOUND', '关联结果不属于本项目。', 404);
+      throw new DomainError(
+        'NOT_FOUND',
+        '所选执行结果已不可用，请重新选择或移除。',
+        404,
+        { field: 'resultIds' },
+      );
     await tx.query(
       'INSERT INTO app.issue_result_links(project_id,issue_id,result_id,source_revision_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [projectId, issueId, id, result.current_revision_id],

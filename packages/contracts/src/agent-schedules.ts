@@ -5,6 +5,7 @@ import {
   persistedRowVersionSchema,
 } from './base.js';
 import { modelSelectionV2Schema } from './model-configuration-v2.js';
+import { queryPageSizeSchema } from './query-pagination.js';
 import { dataScopeSchema } from './conversations.js';
 import { schedulePointSchema, scheduleRuleSchema } from './schedules.js';
 import {
@@ -164,8 +165,20 @@ export const agentScheduleOccurrenceSchema = z.strictObject({
   missedThrough: z.iso.datetime().nullable(),
   automaticReplay: z.literal(false),
 });
+export const agentScheduleStateFilterSchema = z.union([
+  z.literal('all'),
+  agentScheduleStateSchema,
+]);
+export const agentScheduleListQuerySchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().pipe(queryPageSizeSchema).default(20),
+  state: agentScheduleStateFilterSchema.default('all'),
+});
 export const agentScheduleListSchema = z.strictObject({
   schedules: z.array(agentScheduleSchema),
+  page: z.number().int().positive(),
+  pageSize: queryPageSizeSchema,
+  total: z.number().int().nonnegative(),
 });
 export const agentScheduleReceiptSchema = z.strictObject({
   schedule: agentScheduleSchema,

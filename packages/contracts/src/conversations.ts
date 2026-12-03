@@ -303,13 +303,31 @@ const groupFields = {
 };
 export const requirementGroupSchema = z.strictObject({
   ...groupFields,
-  conversations: z.array(conversationSchema),
+  conversationCount: z.number().int().nonnegative(),
+});
+export const conversationSidebarEntrySchema = conversationSchema.extend({
+  parentHidden: z.boolean(),
 });
 export const conversationSidebarSchema = z.strictObject({
+  projectId: idSchema.nullable(),
   groups: z.array(requirementGroupSchema),
-  pinned: z.array(conversationSchema.extend({ parentHidden: z.boolean() })),
-  recent: z.array(conversationSchema),
+  focused: z.array(conversationSidebarEntrySchema),
 });
+export const conversationSidebarPageSchema = z.strictObject({
+  conversations: z.array(conversationSidebarEntrySchema),
+  nextCursor: z.string().nullable(),
+});
+export const conversationSidebarPageQuerySchema = z
+  .strictObject({
+    projectId: idSchema.optional(),
+    section: z.enum(['pinned', 'recent', 'requirement']),
+    requirementId: idSchema.optional(),
+    cursor: z.string().min(1).max(640).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine(({ projectId, section, requirementId }) =>
+    section === 'requirement' ? Boolean(projectId && requirementId) : !requirementId,
+  );
 export const requirementGroupCandidatesSchema = z.strictObject({
   groups: z.array(z.strictObject({ ...groupFields, groupExists: z.boolean() })),
 });
@@ -659,6 +677,7 @@ export const platformUsageSchema = z.strictObject({
 
 export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
 export type ConversationSidebar = z.infer<typeof conversationSidebarSchema>;
+export type ConversationSidebarPage = z.infer<typeof conversationSidebarPageSchema>;
 export type ConversationDetail = z.infer<typeof conversationDetailSchema>;
 export type RequirementGroupCandidates = z.infer<
   typeof requirementGroupCandidatesSchema

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  App,
   Button,
   Card,
   Checkbox,
@@ -24,6 +23,7 @@ import {
   type Project,
 } from '../../../packages/contracts/src/identity';
 import { api, describeError, isUncertainMutationError } from './api';
+import { useConfirmation } from './confirmation';
 import { roleLabels, roleOptions } from './types';
 import type { ProjectMember, Role } from './types';
 import { uiLayers } from './ui-layers';
@@ -282,15 +282,16 @@ export function ProjectSettings({
   onMembershipChanged: () => Promise<void>;
   onCloseDialog?: () => void;
 }) {
-  const { modal } = App.useApp();
+  const confirm = useConfirmation();
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<ProjectMember | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const [removalNotice, setRemovalNotice] = useState<string>();
 
-  async function load(signal?: AbortSignal) {
+  async function load(signal?: AbortSignal, afterWrite = false) {
     setLoading(true);
     try {
       const result = await api(
@@ -301,20 +302,24 @@ export function ProjectSettings({
       if (!signal?.aborted) {
         setMembers(result.members);
         setError(undefined);
+        setRemovalNotice(undefined);
+        return true;
       }
     } catch (err) {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && !afterWrite) {
         setMembers([]);
         setError(describeError(err));
       }
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
+    return false;
   }
   useEffect(() => {
     const controller = new AbortController();
     setMembers([]);
     setEditorOpen(false);
+    setRemovalNotice(undefined);
     void load(controller.signal);
     return () => controller.abort();
   }, [project.id]);
@@ -324,14 +329,14 @@ export function ProjectSettings({
     await load();
   }
   function remove(member: ProjectMember) {
+    if (removalNotice) return;
     const projectId = project.id;
-    setConfirmingRemoval(true);
-    modal.confirm({
+    const opened = confirm({
       title: `移除「${member.displayName}（${member.account}）」？`,
-      content: `将移除其在「${project.name}」的成员身份和本项目业务角色。平台管理员的继承权限按平台身份判定。历史记录保留，需求参与关系失效，已指派缺陷保留原负责人。`,
+      content: `该成员将失去「${project.name}」的成员角色和需求参与权限。历史记录保留。`,
       okText: '移除成员',
       cancelText: '取消',
-      okButtonProps: { danger: true },
+      danger: true,
       zIndex: uiLayers.confirmation,
       afterClose: () => setConfirmingRemoval(false),
       onOk: async () => {
@@ -340,13 +345,24 @@ export function ProjectSettings({
             `/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(member.userId)}?rowVersion=${member.rowVersion}`,
             { method: 'DELETE' },
           );
-          await saved();
         } catch (err) {
-          setError(describeError(err));
-          throw err;
+          if (!isUncertainMutationError(err)) throw err;
+          setRemovalNotice('成员移除结果待核对。');
+          return;
         }
+        setMembers((current) =>
+          current.filter((known) => known.userId !== member.userId),
+        );
+        try {
+          await onMembershipChanged();
+          if (await load(undefined, true)) return;
+        } catch {
+          // The removal receipt is already known; only the follow-up read failed.
+        }
+        setRemovalNotice('成员已移除，名单暂未刷新。');
       },
     });
+    if (opened) setConfirmingRemoval(true);
   }
 
   const addMember = canManage && (
@@ -375,6 +391,22 @@ export function ProjectSettings({
           action={
             <Button loading={loading} onClick={() => void load()}>
               重新读取成员
+            </Button>
+          }
+        />
+      )}
+      {removalNotice && (
+        <Alert
+          type="warning"
+          showIcon
+          className="section-alert"
+          title={removalNotice}
+          action={
+            <Button
+              loading={loading}
+              onClick={() => void load(undefined, true)}
+            >
+              刷新成员名单
             </Button>
           }
         />
@@ -435,6 +467,7 @@ export function ProjectSettings({
                           type="text"
                           danger
                           icon={<DeleteOutlined />}
+                          disabled={loading || Boolean(removalNotice)}
                           onClick={() => remove(member)}
                         >
                           移除
@@ -709,10 +742,14 @@ export function PlatformProjects({
           columns={[
             { title: '项目名称', dataIndex: 'name' },
             {
-              title: '项目 ID',
-              dataIndex: 'id',
-              render: (id: string) => (
-                <Typography.Text code>{id}</Typography.Text>
+              title: '技术信息',
+              render: (_, project) => (
+                <details className="caption">
+                  <summary>项目编号</summary>
+                  <Typography.Text copyable code>
+                    {project.id}
+                  </Typography.Text>
+                </details>
               ),
             },
             {

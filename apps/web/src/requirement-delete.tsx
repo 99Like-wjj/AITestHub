@@ -75,9 +75,9 @@ export interface RequirementDeleteTarget {
   recovery?: PendingRequirementDeletion;
 }
 const fileActions = {
-  deleteExclusiveFile: '删除独有资源；字节清理排队',
-  retainReferencedFile: '保留被其他记录引用的资源和原件',
-  deleteResourceKeepSharedBytes: '删除本资源记录；保留共享原件字节',
+  deleteExclusiveFile: '删除文件',
+  retainReferencedFile: '保留文件和引用',
+  deleteResourceKeepSharedBytes: '移除此处的文件，共享原件保留',
 };
 export function RequirementDeleteDialog({
   userId,
@@ -86,6 +86,7 @@ export function RequirementDeleteDialog({
   blocked,
   target,
   onClose,
+  onArchive,
   onDeleted,
 }: {
   userId: string;
@@ -94,6 +95,7 @@ export function RequirementDeleteDialog({
   blocked: boolean;
   target: RequirementDeleteTarget;
   onClose: () => void;
+  onArchive?: () => void;
   onDeleted: (requirementId: string) => void;
 }) {
   const [original] = useState(() => {
@@ -264,9 +266,7 @@ export function RequirementDeleteDialog({
       } else if (outcome.state === 'rejected') {
         rejectedRecord.current = record;
         setPreview(null);
-        setNotice(
-          '服务已明确拒绝本次删除。请重新读取影响；新版本和权限以服务端为准。',
-        );
+        setError('删除影响已变化，请重新查看。');
       }
     }
   }
@@ -305,29 +305,33 @@ export function RequirementDeleteDialog({
   }
   if (!tester) return null;
   const expired = preview ? Date.parse(preview.expiresAt) <= now : false;
+  const allowed = preview && requirementCanBeDeleted(preview);
+  const retained = preview?.files.filter(
+    (file) => file.action !== 'deleteExclusiveFile',
+  ).length;
   return (
     <Modal
       open
       centered
       title={
         uncertain
-          ? '核对原需求删除回执'
+          ? '核对删除结果'
           : receipt
-            ? '需求删除回执'
-            : '检查需求永久删除影响'
+            ? '删除完成'
+            : `永久删除「${target.name ?? '需求'}」？`
       }
-      width={1030}
+      width={650}
       zIndex={uiLayers.dialog}
       onCancel={() => {
         if (!pending) onClose();
       }}
       closable={!pending}
-      maskClosable={!pending}
+      mask={{ closable: false }}
       keyboard={!pending}
       footer={
         <Space wrap>
-          <Button disabled={pending} onClick={onClose}>
-            关闭
+          <Button autoFocus disabled={pending} onClick={onClose}>
+            {uncertain || receipt ? '关闭' : '取消'}
           </Button>
           {uncertain ? (
             <Button
@@ -335,19 +339,30 @@ export function RequirementDeleteDialog({
               loading={pending}
               onClick={() => void recover()}
             >
-              只读查询原删除回执
+              核对删除结果
             </Button>
           ) : (
             !receipt && (
               <>
-                <Button
-                  disabled={pending || blocked}
-                  onClick={() => void loadPreview()}
-                  loading={pending && !preview}
-                >
-                  重新读取删除影响
-                </Button>
-                {preview && requirementCanBeDeleted(preview) && (
+                {(expired || (!preview && error)) && (
+                  <Button
+                    disabled={pending || blocked}
+                    onClick={() => void loadPreview()}
+                    loading={pending && !preview}
+                  >
+                    重新查看删除影响
+                  </Button>
+                )}
+                {preview && !allowed && onArchive && (
+                  <Button
+                    type="primary"
+                    disabled={blocked || pending}
+                    onClick={onArchive}
+                  >
+                    归档需求
+                  </Button>
+                )}
+                {allowed && (
                   <Button
                     danger
                     type="primary"
@@ -355,7 +370,7 @@ export function RequirementDeleteDialog({
                     disabled={blocked || expired}
                     onClick={() => void commit()}
                   >
-                    永久删除此需求及 {preview.versionCount} 个资料版本
+                    永久删除
                   </Button>
                 )}
               </>
@@ -364,8 +379,9 @@ export function RequirementDeleteDialog({
         </Space>
       }
     >
-      <h2>{target.name ?? '原需求删除操作'}</h2>
-      <p className="caption">需求 {target.requirementId}</p>
+      {pending && !preview && !receipt && !uncertain && (
+        <p role="status">正在读取删除影响…</p>
+      )}
       {error && !uncertain && (
         <Alert type="error" showIcon className="section-alert" title={error} />
       )}
@@ -377,7 +393,7 @@ export function RequirementDeleteDialog({
       {uncertain && (
         <RecoveryBlock
           variant="pending"
-          title="核对需求删除回执"
+          title="删除结果待核对"
           reference={command.current}
           description={notice ?? error ?? '请查询原删除结果。'}
         />
@@ -385,83 +401,65 @@ export function RequirementDeleteDialog({
       {receipt && (
         <div className="notice mt" role="status">
           <p>
-            原回执已确认：需求已于{' '}
-            {new Date(receipt.deletedAt).toLocaleString('zh-CN')} 永久删除。
+            {target.name ? `已永久删除「${target.name}」` : '需求已永久删除。'}
           </p>
-          <p>
-            删除资料版本 {receipt.removedVersionCount} 个 · 独有资源{' '}
-            {receipt.exclusiveFileCount} 个 · 保留引用资源{' '}
-            {receipt.retainedFileCount} 个。
-          </p>
-          {receipt.exclusiveFileCount > 0 && (
-            <p className="caption">独有文件进入清理队列。</p>
-          )}
+          <details>
+            <summary>回执详情</summary>
+            <p>
+              {new Date(receipt.deletedAt).toLocaleString('zh-CN')} · 删除{' '}
+              {receipt.removedVersionCount} 个资料版本
+            </p>
+            <p>
+              后台清理 {receipt.exclusiveFileCount} 个文件，保留{' '}
+              {receipt.retainedFileCount} 个被引用的文件。
+            </p>
+          </details>
         </div>
       )}
       {preview && (
         <>
-          {!requirementCanBeDeleted(preview) ? (
-            <div className="notice amber mt">
-              <b>此需求不符合永久删除条件，请使用归档。</b>
-              <p>
-                存在需要保护的历史或引用，原资料、版本和关联继续保留。归档不改变生命周期。
-              </p>
-            </div>
+          {allowed ? (
+            <p>
+              将删除此需求及 {preview.versionCount}{' '}
+              个资料版本。删除后无法在平台找回。
+            </p>
           ) : (
-            <div className="notice amber mt">
-              <b>将永久删除此需求及全部 {preview.versionCount} 个资料版本。</b>
-              <p>
-                当前检查未发现受保护历史。确认后不可在平台内撤销；被其他记录引用的资料与共享原件按下列实际影响保留。
-              </p>
-            </div>
-          )}
-          <p className="caption mt">
-            实际资料版本 {preview.versionCount} 个 · 相关文件资源{' '}
-            {preview.files.length} 个 · 本次影响有效至{' '}
-            {new Date(preview.expiresAt).toLocaleString('zh-CN')}
-          </p>
-          {expired && (
-            <p className="notice amber mt">
-              本次影响预览已过期，请重新读取后再决定。
+            <p>
+              此需求有受保护的历史或引用，无法永久删除。
+              {onArchive && '可归档以保留资料和记录。'}
             </p>
           )}
-          <div className="tablewrap mt">
-            <table>
-              <thead>
-                <tr>
-                  <th>文件资源</th>
-                  <th>字节</th>
-                  <th>实际处理</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.files.map((file) => (
-                  <tr key={file.id}>
-                    <td>
-                      {file.originalName}
-                      <details className="caption">
-                        <summary>资源校验信息</summary>
-                        <span className="mono">
-                          {file.id}
-                          <br />
-                          {file.sha256}
-                        </span>
-                      </details>
-                    </td>
-                    <td>{file.bytes}</td>
-                    <td>{fileActions[file.action]}</td>
-                  </tr>
-                ))}
-                {!preview.files.length && (
-                  <tr>
-                    <td colSpan={3}>
-                      本次影响中没有文件资源；来源链接随对应资料版本处理，不代表平台已读取其内容。
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          {allowed && Boolean(retained) && (
+            <p>仍被引用或共享的 {retained} 个文件原件会保留。</p>
+          )}
+          {expired && (
+            <p className="notice amber mt">删除影响已过期，请重新查看。</p>
+          )}
+          {allowed && preview.files.length > 0 && (
+            <details className="mt">
+              <summary>
+                查看 {preview.files.length} 个关联文件的处理方式
+              </summary>
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>文件资源</th>
+                      <th>实际处理</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.files.map((file) => (
+                      <tr key={file.id}>
+                        <td>{file.originalName}</td>
+                        <td>{fileActions[file.action]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
         </>
       )}
     </Modal>

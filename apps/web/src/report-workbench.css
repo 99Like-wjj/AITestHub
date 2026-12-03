@@ -298,6 +298,7 @@
 
 .report-review-status > div {
   display: grid;
+  align-content: start;
   justify-items: start;
   gap: 4px;
   padding: 6px;
@@ -312,10 +313,23 @@
   color: var(--muted);
 }
 
-.report-review-status .ant-tag {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+.report-review-status .semantic-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 300px) {
+  .report-review-status {
+    grid-template-columns: 1fr;
+  }
+  .report-review-status > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .report-review-status > div + div {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+  }
 }
 
 .report-review-candidate,
@@ -331,7 +345,6 @@
   margin-block-end: 8px;
 }
 
-.report-review-status .ant-tag,
 .report-review-candidate-heading .ant-tag {
   margin-inline-end: 0;
 }
@@ -359,6 +372,10 @@
 
 .report-result-review .caption {
   margin: 4px 0 7px;
+}
+
+.report-result-review {
+  container-type: inline-size;
 }
 
 .report-retest-preview,

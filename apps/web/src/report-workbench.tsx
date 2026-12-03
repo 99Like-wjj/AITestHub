@@ -39,7 +39,7 @@ import { UI_BLOCKAGE_POLICY } from '../../../packages/contracts/src/ui-blockage-
 import { ReportReviewPanel, reportProblemLabel } from './report-review';
 import type { Project } from './types';
 import { BeijingTime } from './beijing-time';
-import { DeliveryStatusTag } from './semantic-status';
+import { DeliveryStatusTag, StatusTag } from './semantic-status';
 import { ResultFilters, ResultPagination } from './result-list';
 import { storedExplorerSetting, storeExplorerSetting } from './explorer-tree';
 
@@ -714,9 +714,11 @@ export function ReportWorkbench({
               </div>
               <div>
                 <span>人工最终结论</span>
-                <ResultOutcomeTag
-                  outcome={result.finalOutcome ?? 'notAssessed'}
-                />
+                {result.finalOutcome ? (
+                  <ResultOutcomeTag outcome={result.finalOutcome} />
+                ) : (
+                  <StatusTag>未登记</StatusTag>
+                )}
               </div>
             </div>
           }

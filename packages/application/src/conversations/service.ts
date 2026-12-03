@@ -21,6 +21,8 @@ import {
   aiPreferencesInputSchema,
   sendMessageInputSchema,
   deletionCommitInputSchema,
+  conversationDeletedSchema,
+  conversationSidebarPageQuerySchema,
   historySearchInputSchema,
   taskAcceptedSchema,
   conversationCreatedSchema,
@@ -70,6 +72,7 @@ import {
   type PrivacyDeletion,
   type PrivacyLedgerPort,
 } from './privacy.js';
+import { readSidebarFocus, readSidebarPage } from './sidebar.js';
 
 interface GroupRow {
   project_id: string;
@@ -86,6 +89,7 @@ interface GroupRow {
   hidden: boolean;
   archived_at: Date | null;
   row_version: number;
+  conversation_count?: number;
 }
 const workspaceNameColumns = `to_jsonb(r)->>'workspace_name' workspace_name,to_jsonb(r)->>'workspace_name_title_hash' workspace_name_title_hash`;
 function generatedGroupName(group: GroupRow) {
@@ -644,14 +648,14 @@ export class ConversationsService {
       },
     );
   }
-  async sidebar(actor: ActorContext, projectId?: string) {
+  async sidebar(actor: ActorContext, projectId?: string, focusId?: string) {
     return this.db.transaction(async (tx) => {
       await personalActor(tx, actor);
       if (projectId) {
         await requireProject(tx, actor, projectId, 'project.read');
         await tx.query(
-          `INSERT INTO app.ai_requirement_groups(owner_id,project_id,requirement_id)
-          SELECT $1,r.project_id,r.id FROM app.requirements r JOIN app.requirement_participants rp ON rp.requirement_id=r.id
+          `INSERT INTO app.ai_requirement_groups(owner_id,project_id,requirement_id,expanded)
+           SELECT $1,r.project_id,r.id,false FROM app.requirements r JOIN app.requirement_participants rp ON rp.requirement_id=r.id
           WHERE r.project_id=$2 AND rp.user_id=$1 AND rp.active ON CONFLICT DO NOTHING`,
           [actor.userId, projectId],
         );
@@ -659,21 +663,21 @@ export class ConversationsService {
       const groups = projectId
         ? (
             await tx.query<GroupRow>(
-              `SELECT g.*,r.title,${workspaceNameColumns} FROM app.ai_requirement_groups g JOIN app.requirements r ON r.id=g.requirement_id
+              `SELECT g.*,r.title,${workspaceNameColumns},COALESCE(counts.total,0) conversation_count
+         FROM app.ai_requirement_groups g JOIN app.requirements r ON r.id=g.requirement_id
         JOIN app.requirement_participants rp ON rp.requirement_id=r.id AND rp.user_id=g.owner_id AND rp.active
+         LEFT JOIN (
+           SELECT c.requirement_id,count(*)::integer total FROM app.ai_conversations c
+           WHERE c.owner_id=$1 AND c.project_id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
+           GROUP BY c.requirement_id
+         ) counts ON counts.requirement_id=g.requirement_id
         WHERE g.owner_id=$1 AND g.project_id=$2 AND NOT g.hidden AND g.archived_at IS NULL ORDER BY g.pinned_at DESC NULLS LAST,g.sort_order,g.requirement_id`,
               [actor.userId, projectId],
             )
           ).rows
         : [];
-      const conversations = (
-        await tx.query<ConversationRow>(
-          `SELECT c.*,${conversationRequirementTitleSql},${conversationFirstUserTitleSql},(SELECT t.state FROM app.ai_tasks t WHERE t.conversation_id=c.id AND t.owner_id=$1 AND t.state IN ('accepted','running','cancelling') ORDER BY t.created_at DESC,t.id DESC LIMIT 1) active_task_status
-          FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL AND (c.project_id=$2 OR c.project_id IS NULL) ORDER BY c.pinned_at DESC NULLS LAST,c.updated_at DESC,c.id`,
-          [actor.userId, projectId ?? null],
-        )
-      ).rows;
       return {
+        projectId: projectId ?? null,
         groups: groups.map((group) => ({
           projectId: group.project_id,
           requirementId: group.requirement_id,
@@ -686,34 +690,19 @@ export class ConversationsService {
           hidden: group.hidden,
           archivedAt: group.archived_at?.toISOString() ?? null,
           rowVersion: group.row_version,
-          conversations: conversations
-            .filter(
-              (conversation) =>
-                conversation.requirement_id === group.requirement_id &&
-                !conversation.pinned_at,
-            )
-            .map(conversationDto),
+          conversationCount: group.conversation_count ?? 0,
         })),
-        pinned: conversations
-          .filter((conversation) => conversation.pinned_at)
-          .map((conversation) => ({
-            ...conversationDto(conversation),
-            parentHidden: Boolean(
-              conversation.requirement_id &&
-              !groups.some(
-                (group) => group.requirement_id === conversation.requirement_id,
-              ),
-            ),
-          })),
-        recent: conversations
-          .filter(
-            (conversation) =>
-              !conversation.project_id &&
-              !conversation.requirement_id &&
-              !conversation.pinned_at,
-          )
-          .map(conversationDto),
+        focused: await readSidebarFocus(tx, actor, projectId, focusId),
       };
+    });
+  }
+  async sidebarPage(actor: ActorContext, raw: unknown) {
+    const query = conversationSidebarPageQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      await personalActor(tx, actor);
+      if (query.projectId)
+        await requireProject(tx, actor, query.projectId, 'project.read');
+      return readSidebarPage(tx, actor, query);
     });
   }
   async updateGroup(
@@ -1521,6 +1510,54 @@ export class ConversationsService {
         gcState: result.gcState,
       };
     }
+  }
+  async deleteReceipt(
+    actor: ActorContext,
+    commandId: string,
+    target: Pick<PrivacyDeletion, 'targetType' | 'targetId'>,
+  ) {
+    await this.db.transaction((tx) => personalActor(tx, actor));
+    const { command } = await this.#operations.get(actor, {
+      operation: 'conversations.delete',
+      key: commandId,
+    });
+    const receipt = z
+      .object({
+        deleted: z.literal(true),
+        deletion: z.object({
+          id: z.uuid(),
+          ownerId: z.uuid(),
+          targetType: z.enum(['conversation', 'resource']),
+          targetId: z.uuid(),
+        }),
+        gcState: conversationDeletedSchema.shape.gcState,
+      })
+      .safeParse(command.response);
+    if (command.status !== 'completed' || !receipt.success)
+      throw new DomainError(
+        'OPERATION_RESULT_UNKNOWN',
+        '暂未取得本次删除结果。',
+        409,
+      );
+    const { deletion, gcState } = receipt.data;
+    if (
+      deletion.ownerId !== actor.userId ||
+      deletion.targetType !== target.targetType ||
+      deletion.targetId !== target.targetId
+    )
+      throw new DomainError('NOT_FOUND', '没有此对象的删除记录。', 404);
+    const replica = (
+      await this.db.query<{ state: 'pending' | 'recorded' }>(
+        'SELECT state FROM app.privacy_deletion_replication WHERE event_id=$1',
+        [deletion.id],
+      )
+    ).rows[0];
+    return conversationDeletedSchema.parse({
+      deleted: true,
+      deletionEventId: deletion.id,
+      controlLedger: replica?.state ?? 'pending',
+      gcState,
+    });
   }
   /** Internal local replication only. Never exposed as a model/MCP or user-selected file path action. */
   async replicatePendingDeletionControls(): Promise<{

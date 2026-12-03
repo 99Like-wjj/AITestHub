@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Alert,
-  App,
   Button,
   Form,
   Input,
@@ -12,6 +11,7 @@ import {
   Typography,
 } from 'antd';
 import { api, describeError } from './api';
+import { useConfirmation } from './confirmation';
 import {
   agentMemoryListSchema,
   type AgentMemoryEntry,
@@ -19,7 +19,7 @@ import {
 import type { z } from 'zod';
 
 export function AgentMemoryPanel() {
-  const { modal } = App.useApp();
+  const confirm = useConfirmation();
   const [data, setData] = useState<z.infer<typeof agentMemoryListSchema>>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -126,10 +126,10 @@ export function AgentMemoryPanel() {
             danger
             disabled={pending}
             onClick={() =>
-              modal.confirm({
+              confirm({
                 title: '忘记这条缺失记忆？',
-                content:
-                  '正文未保存在此备份中；此操作保留当前忘记决定，不会重建原文。',
+                content: '忘记后，将不再提示补充这条记忆。',
+                danger: true,
                 okText: '忘记',
                 cancelText: '取消',
                 onOk: () =>
@@ -184,10 +184,10 @@ export function AgentMemoryPanel() {
                   danger
                   disabled={pending}
                   onClick={() =>
-                    modal.confirm({
+                    confirm({
                       title: '删除这条个人记忆？',
-                      content:
-                        '后续对话将不再重新注入此条，历史消息保持原记录。',
+                      content: '这条记忆将不再用于后续对话。',
+                      danger: true,
                       okText: '删除',
                       cancelText: '取消',
                       onOk: () =>

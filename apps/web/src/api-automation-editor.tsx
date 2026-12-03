@@ -23,6 +23,7 @@ import {
   debugHistorySchema,
 } from '../../../packages/contracts/src/api-execution';
 import { api, describeError } from './api';
+import { useConfirmation } from './confirmation';
 import { ApiCaseFields } from './api-case-fields';
 import { ApiCaseComposition } from './api-case-composition';
 import {
@@ -116,7 +117,8 @@ export function ApiAutomationEditor({
   onArchive?: (() => void) | undefined;
   onOpenRevision: (caseId: string, revisionId?: string) => void;
 }) {
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
   const [draft, setDraft] = useState(() =>
     initialDraft(
       asset,
@@ -235,11 +237,11 @@ export function ApiAutomationEditor({
       return;
     return registerNavigationBlocker((proceed) => {
       if (diagnosticBusy || command.pending || cloneCommand.pending) return;
-      modal.confirm({
+      confirm({
         title: command.uncertain
           ? '保存回执待核对，离开编辑？'
-          : '放弃尚未保存的编排修改？',
-        okText: '离开',
+          : '放弃未保存的修改？',
+        okText: command.uncertain ? '离开' : '放弃修改',
         cancelText: '继续编辑',
         onOk: proceed,
       });
@@ -250,7 +252,7 @@ export function ApiAutomationEditor({
     command.pending,
     command.uncertain,
     cloneCommand.pending,
-    modal,
+    confirm,
   ]);
   useEffect(
     () => setRestore(restoration ?? null),

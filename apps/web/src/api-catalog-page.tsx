@@ -52,6 +52,7 @@ import {
 import { idSchema } from '../../../packages/contracts/src/base';
 import { z } from 'zod';
 import { api, describeError } from './api';
+import { useConfirmation } from './confirmation';
 import {
   ApiCatalogDefinitionEditor,
   buildCatalogDefinition,
@@ -204,7 +205,8 @@ export function ApiCatalogPage({
   userId: string;
   onNavigate: (hash: string) => void;
 }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
   const [route, setRoute] = useState(() => routeState(project.id));
   const [search, setSearch] = useExplorerSearch(
     `explorer:catalog:${userId}:${project.id}:search`,
@@ -220,6 +222,7 @@ export function ApiCatalogPage({
   const [details, setDetails] = useState<ApiCatalogGetResult>();
 
   const [detailError, setDetailError] = useState<string>();
+  const [savedRevision, setSavedRevision] = useState<ApiCatalogNode>();
 
   const [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog>();
@@ -326,14 +329,14 @@ export function ApiCatalogPage({
     if (!dirty && !save.pending) return;
     return registerNavigationBlocker((proceed) => {
       if (save.pending) return;
-      modal.confirm({
-        title: '放弃未保存的接口定义？',
+      confirm({
+        title: '放弃未保存的修改？',
         okText: '放弃修改',
         cancelText: '继续编辑',
         onOk: proceed,
       });
     });
-  }, [dirty, save.pending, modal]);
+  }, [dirty, save.pending, confirm]);
 
   function navigate(
     id: string | null,
@@ -378,6 +381,7 @@ export function ApiCatalogPage({
   }
   async function saveRevision() {
     if (!details?.node.currentRevisionId || !revision) return;
+    setSavedRevision(undefined);
     const result = await save.run((commandId) =>
       api(
         base,
@@ -399,6 +403,7 @@ export function ApiCatalogPage({
       ),
     );
     if (result) {
+      setSavedRevision(result);
       changed(result);
     }
   }
@@ -596,7 +601,32 @@ export function ApiCatalogPage({
             </nav>
           )}
           {error && <Alert type="error" title={error} showIcon />}
-          {detailError && <Alert type="error" title={detailError} showIcon />}
+          {detailError && (
+            <Alert
+              type={
+                savedRevision?.id === route.id && !route.revisionId
+                  ? 'warning'
+                  : 'error'
+              }
+              title={
+                savedRevision?.id === route.id && !route.revisionId
+                  ? '接口已保存，页面暂未刷新。'
+                  : detailError
+              }
+              showIcon
+              action={
+                savedRevision?.id === route.id &&
+                !route.revisionId && (
+                  <Button
+                    size="small"
+                    onClick={() => setReload((count) => count + 1)}
+                  >
+                    刷新接口
+                  </Button>
+                )
+              }
+            />
+          )}
           {route.runId &&
             route.attemptId &&
             !loading &&
@@ -630,6 +660,13 @@ export function ApiCatalogPage({
                       {revision.revisionNumber} ·{' '}
                       {revision.definition.serviceKey}
                     </p>
+                    {savedRevision?.id === details.node.id &&
+                      savedRevision.currentRevisionId === revision.id &&
+                      !dirty && (
+                        <p className="caption" role="status">
+                          接口已保存 · r{savedRevision.revisionNumber}
+                        </p>
+                      )}
                   </div>
                   <Space wrap>
                     <Button

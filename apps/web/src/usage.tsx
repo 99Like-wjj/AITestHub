@@ -35,6 +35,13 @@ const count = (value: string | null | undefined) =>
   value === null || value === undefined
     ? '未记录'
     : BigInt(value).toLocaleString('zh-CN');
+const taskDuration = (milliseconds: string) => {
+  const value = BigInt(milliseconds);
+  if (value < 1000n) return `${value} 毫秒`;
+  const seconds = value / 1000n;
+  if (seconds < 60n) return `${seconds} 秒`;
+  return `${(seconds / 60n).toLocaleString('zh-CN')} 分 ${seconds % 60n} 秒`;
+};
 
 export function Heatmap({
   days,
@@ -261,22 +268,25 @@ export function PersonalUsagePanel() {
                 {count(data.summary?.active_days)}
               </Typography.Title>
               <Typography.Text type="secondary">
-                已知最长平台AI/辅助任务{' '}
+                最长单次任务{' '}
                 {data.longestTaskPolicy ===
                   'worker-start-to-matching-terminal-event' &&
                 data.summary?.longest_task_ms != null
-                  ? `${count(data.summary.longest_task_ms)} 毫秒`
+                  ? taskDuration(data.summary.longest_task_ms)
                   : data.longestTaskPolicy ===
                       'worker-start-to-matching-terminal-event'
                     ? '暂无可核时长'
                     : '统计口径尚未取得'}
               </Typography.Text>
-              <Typography.Text type="secondary">
-                {data.longestTaskPolicy ===
-                'worker-start-to-matching-terminal-event'
-                  ? `仅计算实际处理时长：${count(data.summary?.known_task_durations)}项已知、${count(data.summary?.unknown_task_durations)}项未知不计入最长、${count(data.summary?.not_started_tasks)}项未开始即已结束。排队和原任务结束后的人工等待不算入。`
-                  : '当前服务未提供可核的开始/终态时长口径，请刷新至一致版本后查看；不推算未知时长。'}
-              </Typography.Text>
+              <details>
+                <summary>统计细则</summary>
+                <Typography.Text type="secondary">
+                  {data.longestTaskPolicy ===
+                  'worker-start-to-matching-terminal-event'
+                    ? `仅计算已记录的实际处理时长。已记录 ${count(data.summary?.known_task_durations)} 项，无法确定时长 ${count(data.summary?.unknown_task_durations)} 项，未启动 ${count(data.summary?.not_started_tasks)} 项。排队和结束后的人工等待时间不计入。`
+                    : '当前无法确定任务的实际处理时长。'}
+                </Typography.Text>
+              </details>
             </Card>
           </div>
           <Card title="年度 Token 热力图" size="small">

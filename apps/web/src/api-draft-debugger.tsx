@@ -66,8 +66,8 @@ export interface DiagnosticDraft {
 }
 export type DiagnosticRestoration = { kind: 'command' | 'run'; id: string };
 const diagnosticLookupOptions = [
-  { value: 'run', label: '原诊断轮次 ID' },
-  { value: 'command', label: '原提交 ID' },
+  { value: 'run', label: '调试轮次编号' },
+  { value: 'command', label: '提交编号' },
 ];
 const attemptLabels: Record<string, string> = {
   intent: '已登记',
@@ -1212,11 +1212,12 @@ export function CatalogDiagnosticLookup({
   onLookup: (kind: 'command' | 'run', id: string) => void;
 }) {
   const [form] = Form.useForm<{ kind: 'command' | 'run'; id: string }>();
+  const lookupKind = Form.useWatch('kind', form);
   const [error, setError] = useState<string>();
   return (
     <RecoveryBlock
-      title="查询原接口诊断"
-      description="按原诊断轮次或提交标识查看当前项目的调试记录。"
+      title="查找调试记录"
+      description="按调试轮次编号或提交编号查找当前项目的记录。"
     >
       {error && <Alert type="error" title={error} showIcon />}
       <RecoveryQueryForm
@@ -1225,7 +1226,11 @@ export function CatalogDiagnosticLookup({
         onFinish={(values) => {
           const parsed = idSchema.safeParse(values.id);
           if (!parsed.success) {
-            setError('请输入有效的原提交或原轮次 UUID。');
+            setError(
+              values.kind === 'run'
+                ? '请输入有效的调试轮次编号。'
+                : '请输入有效的提交编号。',
+            );
             return;
           }
           setError(undefined);
@@ -1235,12 +1240,16 @@ export function CatalogDiagnosticLookup({
         <Form.Item name="kind" label="记录类型">
           <Select options={diagnosticLookupOptions} />
         </Form.Item>
-        <Form.Item name="id" label="原标识" rules={[{ required: true }]}>
-          <Input autoComplete="off" placeholder="输入原记录标识" />
+        <Form.Item
+          name="id"
+          label={lookupKind === 'run' ? '调试轮次编号' : '提交编号'}
+          rules={[{ required: true, message: '请输入原记录的编号。' }]}
+        >
+          <Input autoComplete="off" placeholder="粘贴原记录的编号" />
         </Form.Item>
         <Form.Item className="recovery-query-submit">
           <Button htmlType="submit" type="primary">
-            查询原记录
+            查询记录
           </Button>
         </Form.Item>
       </RecoveryQueryForm>

@@ -10,6 +10,7 @@ import {
   issueListQuerySchema,
   problemListQuerySchema,
   issueCountsQuerySchema,
+  webSingleIssueLifecycleInputSchema,
 } from '../../../packages/contracts/src/issues.js';
 import { IdentityService } from '../../../packages/application/src/identity/service.js';
 import { IssueService } from '../../../packages/application/src/issues/service.js';
@@ -160,6 +161,10 @@ export class IssuesController {
           );
       }
     } else {
+      if (path === 'result-candidates' && req.method === 'GET')
+        return res.json(
+          await this.issues.resultCandidates(actor, projectId, req.query),
+        );
       if (path === 'file-from-report' && req.method === 'POST')
         return res.json(
           await this.issues.fileFromReport(actor, projectId, req.body),
@@ -242,10 +247,19 @@ export class IssuesController {
               req.body,
             ),
           );
-        if (match[2] === 'lifecycle' && req.method === 'POST')
+        if (match[2] === 'lifecycle' && req.method === 'POST') {
+          const { expectedVerificationId, ...input } =
+            webSingleIssueLifecycleInputSchema.parse(req.body);
           return res.json(
-            await this.lifecycle.single(actor, projectId, id, req.body),
+            await this.lifecycle.single(
+              actor,
+              projectId,
+              id,
+              input,
+              expectedVerificationId,
+            ),
           );
+        }
       }
     }
     throw new DomainError('NOT_FOUND', '没有此问题/缺陷操作入口。', 404);

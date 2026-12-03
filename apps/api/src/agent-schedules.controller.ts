@@ -35,7 +35,7 @@ export class AgentSchedulesController {
       .replace(/^\/api\/v1\/me\/agent-schedules\/?/, '')
       .replace(/\/$/, '');
     if (!path && req.method === 'GET')
-      return res.json(await this.schedules.list(actor));
+      return res.json(await this.schedules.list(actor, req.query));
     if (!path && req.method === 'POST')
       return res.status(201).json(await this.schedules.create(actor, req.body));
     if (path === 'preview' && req.method === 'POST')

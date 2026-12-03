@@ -34,7 +34,8 @@ type Notification = z.infer<
 >['notifications'][number];
 type Lane = z.infer<typeof notificationLaneSchema>;
 type ReadSelection =
-  { group: Pick<Group, 'key' | 'readThrough'> } | { itemId: string };
+  | { group: Pick<Group, 'key' | 'readThrough'> }
+  | { itemId: string; groupKey: string };
 
 const notificationLabels: Record<Notification['kind'], string> = {
   requirementReview: '需求资料',
@@ -100,18 +101,21 @@ function NotificationGroupItems({
   pending,
   onOpen,
   onMark,
+  readRevision,
 }: {
   group: Group;
   lane: Lane;
   pending: boolean;
   onOpen: (row: Notification) => void;
   onMark: (itemId: string) => void;
+  readRevision: number;
 }) {
   const [rows, setRows] = useState(group.preview);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const generation = useRef(0);
+  const loadedPages = useRef(1);
 
   const load = useCallback(
     async (nextCursor?: string | null, signal?: AbortSignal) => {
@@ -123,30 +127,37 @@ function NotificationGroupItems({
         lane,
         limit: '20',
       });
-      if (nextCursor) query.set('cursor', nextCursor);
       try {
-        const response = await api(
-          `/me/notifications/groups?${query}`,
-          signal ? { signal } : {},
-          notificationGroupItemsSchema,
-        );
-        if (signal?.aborted || epoch !== generation.current) return;
+        const found: Notification[] = [];
+        let after = nextCursor ?? null;
+        let pages = 0;
+        do {
+          if (after) query.set('cursor', after);
+          const response = await api(
+            `/me/notifications/groups?${query}`,
+            signal ? { signal } : {},
+            notificationGroupItemsSchema,
+          );
+          if (signal?.aborted || epoch !== generation.current) return;
+          found.push(...response.notifications);
+          after = response.nextCursor;
+          pages += 1;
+        } while (after && !nextCursor && pages < loadedPages.current);
         setRows((previous) =>
           nextCursor
             ? [
                 ...previous,
-                ...response.notifications.filter(
+                ...found.filter(
                   (row) => !previous.some((existing) => existing.id === row.id),
                 ),
               ]
-            : response.notifications,
+            : found,
         );
-        setCursor(response.nextCursor);
+        setCursor(after);
+        loadedPages.current = nextCursor ? loadedPages.current + 1 : pages;
       } catch (failure) {
         if (signal?.aborted || epoch !== generation.current) return;
         setError(describeError(failure));
-        setRows([]);
-        setCursor(null);
       } finally {
         if (!signal?.aborted && epoch === generation.current) setLoading(false);
       }
@@ -161,7 +172,7 @@ function NotificationGroupItems({
       generation.current += 1;
       controller.abort();
     };
-  }, [load]);
+  }, [load, readRevision]);
 
   return (
     <div className="notification-group-items">
@@ -234,25 +245,28 @@ function NotificationGroupItems({
 function GroupSummary({ group }: { group: Group }) {
   const context = [
     group.projectName,
-    group.requirementTitle,
-    group.requirementVersionNo === null
-      ? null
-      : `v${group.requirementVersionNo}`,
-  ].filter(Boolean);
+    group.requirementTitle === group.title ? null : group.requirementTitle,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <span className="notification-group-summary">
-      <span className="notification-title-line">
-        <strong>{group.title}</strong>
-        {group.title !== notificationLabels[group.kind] && (
-          <Tag>{notificationLabels[group.kind]}</Tag>
+      <span className="notification-group-title">
+        {group.unreadCount > 0 && (
+          <span
+            className="notification-unread-dot"
+            role="img"
+            aria-label="未读"
+          />
         )}
-      </span>
-      <span className="notification-muted">
-        <span>{group.itemCount} 条</span>
-        {group.unreadCount > 0 && <span>{group.unreadCount} 条未读</span>}
-        {context.length > 0 && <span>{context.join(' · ')}</span>}
+        <strong title={group.title}>{group.title}</strong>
         <BeijingTime value={group.latestAt} />
       </span>
+      {context && (
+        <span className="notification-group-context" title={context}>
+          {context}
+        </span>
+      )}
     </span>
   );
 }
@@ -298,7 +312,26 @@ function NotificationGroupCard({
         )}
       </header>
       <div id={detailId} hidden={!expanded}>
-        {expanded && children}
+        {expanded && (
+          <>
+            <div className="notification-group-detail">
+              <strong>{group.title}</strong>
+              <div className="notification-muted">
+                <Tag>{notificationLabels[group.kind]}</Tag>
+                <span>{group.itemCount} 条</span>
+                {group.unreadCount > 0 && (
+                  <span>{group.unreadCount} 条未读</span>
+                )}
+                {group.requirementVersionNo !== null && (
+                  <span>需求 v{group.requirementVersionNo}</span>
+                )}
+                <BeijingTime value={group.latestAt} detail />
+              </div>
+              {group.projectName && <small>{group.projectName}</small>}
+            </div>
+            {children}
+          </>
+        )}
       </div>
     </article>
   );
@@ -321,14 +354,17 @@ export function NotificationPanel({
   const [expanded, setExpanded] = useState<string[]>([]);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [detailsVersion, setDetailsVersion] = useState(0);
+  const [readRevisions, setReadRevisions] = useState<Record<string, number>>(
+    {},
+  );
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const generation = useRef(0);
+  const loadedPages = useRef(1);
 
   const load = useCallback(
-    async (cursor?: string | null, signal?: AbortSignal) => {
+    async (cursor?: string | null, signal?: AbortSignal, keepPages = false) => {
       const epoch = ++generation.current;
       setLoading(true);
       setError(undefined);
@@ -337,33 +373,44 @@ export function NotificationPanel({
         limit: open ? '30' : '1',
         unreadOnly: String(open && unreadOnly),
       });
-      if (cursor) query.set('cursor', cursor);
       try {
-        const response = await api(
-          `/me/notifications?${query}`,
-          signal ? { signal } : {},
-          notificationListSchema,
-        );
-        if (signal?.aborted || epoch !== generation.current) return;
-        onUnreadCount(response.unreadCount);
-        setBadgeCount(response.unreadCount);
+        const found = new Map<string, Group>();
+        let after = cursor ?? null;
+        let pages = 0;
+        let unreadCount = 0;
+        const pageLimit = open && keepPages ? loadedPages.current : 1;
+        do {
+          if (after) query.set('cursor', after);
+          const response = await api(
+            `/me/notifications?${query}`,
+            signal ? { signal } : {},
+            notificationListSchema,
+          );
+          if (signal?.aborted || epoch !== generation.current) return;
+          unreadCount = response.unreadCount;
+          for (const group of response.groups) found.set(group.key, group);
+          after = response.nextCursor;
+          pages += 1;
+        } while (after && pages < pageLimit);
+        onUnreadCount(unreadCount);
+        setBadgeCount(unreadCount);
         if (!open) return;
         setGroups((previous) =>
           cursor
             ? [
                 ...previous,
-                ...response.groups.filter(
+                ...Array.from(found.values()).filter(
                   (group) =>
                     !previous.some((existing) => existing.key === group.key),
                 ),
               ]
-            : response.groups,
+            : Array.from(found.values()),
         );
-        setNextCursor(response.nextCursor);
-        if (!cursor) setDetailsVersion((value) => value + 1);
+        setNextCursor(after);
+        loadedPages.current = cursor ? loadedPages.current + 1 : pages;
       } catch (failure) {
         if (signal?.aborted || epoch !== generation.current) return;
-        if (!cursor) {
+        if (!cursor && !keepPages) {
           setGroups([]);
           setNextCursor(null);
         }
@@ -376,6 +423,8 @@ export function NotificationPanel({
     },
     [lane, open, unreadOnly, onUnreadCount],
   );
+  const refreshCurrent = useRef(load);
+  refreshCurrent.current = load;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -416,7 +465,13 @@ export function NotificationPanel({
           markNotificationsReadReceiptSchema,
         );
       }
-      await load();
+      const groupKey =
+        'group' in selection ? selection.group.key : selection.groupKey;
+      setReadRevisions((current) => ({
+        ...current,
+        [groupKey]: (current[groupKey] ?? 0) + 1,
+      }));
+      await refreshCurrent.current(null, undefined, true);
     } catch (failure) {
       setError(`${describeError(failure)}。请重新读取通知核对已读状态。`);
     } finally {
@@ -485,7 +540,7 @@ export function NotificationPanel({
               <Button
                 loading={loading}
                 disabled={pending}
-                onClick={() => void load()}
+                onClick={() => void load(null, undefined, true)}
               >
                 重新读取通知
               </Button>
@@ -526,12 +581,14 @@ export function NotificationPanel({
                 disabled={pending || loading}
               >
                 <NotificationGroupItems
-                  key={detailsVersion}
                   group={group}
                   lane={lane}
                   pending={pending || loading}
                   onOpen={openSource}
-                  onMark={(itemId) => void mark({ itemId })}
+                  onMark={(itemId) =>
+                    void mark({ itemId, groupKey: group.key })
+                  }
+                  readRevision={readRevisions[group.key] ?? 0}
                 />
               </NotificationGroupCard>
             ))}

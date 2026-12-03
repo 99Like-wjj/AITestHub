@@ -7,6 +7,7 @@ import {
 } from '../../../packages/contracts/src/agent-workspace';
 import type { PreviewEntry } from './file-preview';
 import { api, describeError, isUncertainMutationError } from './api';
+import { useConfirmation } from './confirmation';
 import { uiLayers } from './ui-layers';
 
 /** Metadata management applies only to AI artifacts and unclassified historical files. */
@@ -17,7 +18,8 @@ export function FileEntryActions({
   entry: PreviewEntry;
   onChanged?: () => void;
 }) {
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
+  const confirm = useConfirmation();
   const [rename, setRename] = useState(false),
     [path, setPath] = useState(entry.path),
     [pending, setPending] = useState(false),
@@ -71,10 +73,9 @@ export function FileEntryActions({
           danger
           disabled={pending || Boolean(commandId)}
           onClick={() =>
-            modal.confirm({
-              title: '移除此成果？',
-              content:
-                '仅关闭该成果的当前文件入口；原件保持不变，个人内容清理仍按既有规则处理。',
+            confirm({
+              title: `移除「${entry.path}」？`,
+              content: '移除后，这条成果将从对话文件列表隐藏。',
               okText: '移除',
               cancelText: '取消',
               zIndex: uiLayers.confirmation,

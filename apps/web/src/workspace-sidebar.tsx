@@ -34,6 +34,11 @@ import type {
   Conversation,
   ConversationSidebar,
 } from '../../../packages/contracts/src/conversations';
+import {
+  requirementSection,
+  type SidebarSection,
+  type WorkspaceSidebarPages,
+} from './workspace-sidebar-pages';
 
 export type RequirementGroup = ConversationSidebar['groups'][number];
 export type ConversationAction =
@@ -342,6 +347,7 @@ export function WorkspaceSidebar({
   notificationBell,
   displayName,
   sidebar,
+  pages,
   loading,
   error,
   sortFeedback,
@@ -361,9 +367,9 @@ export function WorkspaceSidebar({
   projectName: string | null;
   projects?: readonly { id: string; name: string }[];
   notificationBell: ReactNode;
-  projectSelect?: ReactNode;
   displayName: string;
   sidebar: ConversationSidebar | null;
+  pages: WorkspaceSidebarPages;
   loading: boolean;
   error: string | undefined;
   sortFeedback?: ReactNode;
@@ -392,6 +398,55 @@ export function WorkspaceSidebar({
   onSettings: () => void;
 }) {
   const normal = sidebar?.groups.filter((group) => !group.pinnedAt) ?? [];
+  const pinned = pages.itemsFor('pinned');
+  function renderRows(section: SidebarSection, focusedOnly = false) {
+    return pages
+      .itemsFor(section, focusedOnly)
+      .map((conversation) => (
+        <ConversationRow
+          error={
+            actionError?.id === conversation.id ? actionError.text : undefined
+          }
+          personalBadge={section === 'pinned'}
+          key={conversation.id}
+          conversation={conversation}
+          projects={projects}
+          selected={selectedId === conversation.id}
+          pending={pending}
+          onOpen={onOpen}
+          onAction={onConversationAction}
+        />
+      ));
+  }
+  function renderMore(section: SidebarSection, label: string) {
+    const view = pages.windowFor(section);
+    if (view?.error)
+      return (
+        <div className="sidebar-page-feedback">
+          <small role="alert">{view.error}</small>
+          <Button
+            type="text"
+            size="small"
+            onClick={() => void pages.refresh(section)}
+          >
+            重读列表
+          </Button>
+        </div>
+      );
+    if (!view?.nextCursor) return null;
+    return (
+      <Button
+        className="sidebar-load-more"
+        type="text"
+        size="small"
+        loading={view.loadingMore ?? false}
+        aria-label={`加载更多${label}`}
+        onClick={() => void pages.loadMore(section)}
+      >
+        加载更多
+      </Button>
+    );
+  }
   return (
     <aside className="workspace-sidebar live-sidebar chat-sidebar user-workspace-sidebar">
       <div className="workspace-heading ai-side-head">
@@ -415,29 +470,13 @@ export function WorkspaceSidebar({
         ) : (
           sidebar && (
             <>
-              {!!sidebar.pinned.length && (
+              {(pinned.length > 0 || pages.windowFor('pinned')?.error) && (
                 <section aria-label="置顶对话">
                   <div className="group-heading">
                     <span>置顶</span>
-                    <small>{sidebar.pinned.length}</small>
                   </div>
-                  {sidebar.pinned.map((conversation) => (
-                    <ConversationRow
-                      error={
-                        actionError?.id === conversation.id
-                          ? actionError.text
-                          : undefined
-                      }
-                      personalBadge
-                      key={conversation.id}
-                      conversation={conversation}
-                      projects={projects}
-                      selected={selectedId === conversation.id}
-                      pending={pending}
-                      onOpen={onOpen}
-                      onAction={onConversationAction}
-                    />
-                  ))}
+                  {renderRows('pinned')}
+                  {renderMore('pinned', '置顶对话')}
                 </section>
               )}
               <section aria-label="本人需求分组">
@@ -470,6 +509,7 @@ export function WorkspaceSidebar({
                   )}
                 </div>
                 {sidebar.groups.map((group) => {
+                  const section = requirementSection(group.requirementId);
                   const title =
                     group.alias ?? group.generatedName ?? group.formalTitle;
                   return (
@@ -537,7 +577,15 @@ export function WorkspaceSidebar({
                             if (destination) onMoveGroup(group, destination);
                           }}
                         >
-                          {title}
+                          <span className="sidebar-conversation-label">
+                            {title}
+                          </span>
+                          <span
+                            className="sidebar-group-count"
+                            aria-label={`${group.conversationCount} 条未置顶对话`}
+                          >
+                            {group.conversationCount}
+                          </span>
                         </Button>
                         <span className="sidebar-row-actions">
                           <RequirementMenu
@@ -560,25 +608,26 @@ export function WorkspaceSidebar({
                       {actionError?.id === group.requirementId && (
                         <small role="alert">{actionError.text}</small>
                       )}
-                      {group.expanded && (
+                      {(group.expanded ||
+                        pages.itemsFor(section, true).length > 0) && (
                         <div className="requirement-chat-conversations req-children">
-                          {group.conversations.map((conversation) => (
-                            <ConversationRow
-                              error={
-                                actionError?.id === conversation.id
-                                  ? actionError.text
-                                  : undefined
-                              }
-                              key={conversation.id}
-                              conversation={conversation}
-                              projects={projects}
-                              selected={selectedId === conversation.id}
-                              pending={pending}
-                              onOpen={onOpen}
-                              onAction={onConversationAction}
-                            />
-                          ))}
-                          {!group.conversations.length && (
+                          {renderRows(
+                            section,
+                            !group.expanded || !group.conversationCount,
+                          )}
+                          {group.expanded &&
+                            group.conversationCount > 0 &&
+                            renderMore(section, `${title}下的对话`)}
+                          {group.expanded &&
+                            group.conversationCount > 0 &&
+                            !pages.windowFor(section) && (
+                              <Skeleton
+                                active
+                                title={false}
+                                paragraph={{ rows: 1 }}
+                              />
+                            )}
+                          {group.expanded && !group.conversationCount && (
                             <Typography.Text
                               type="secondary"
                               className="small-empty"
@@ -607,29 +656,20 @@ export function WorkspaceSidebar({
               </section>
               <section aria-label="个人最近对话">
                 <div className="group-heading">最近</div>
-                {sidebar.recent.map((conversation) => (
-                  <ConversationRow
-                    error={
-                      actionError?.id === conversation.id
-                        ? actionError.text
-                        : undefined
-                    }
-                    key={conversation.id}
-                    conversation={conversation}
-                    projects={projects}
-                    selected={selectedId === conversation.id}
-                    pending={pending}
-                    onOpen={onOpen}
-                    onAction={onConversationAction}
-                  />
-                ))}
-                {!sidebar.recent.length && (
-                  <ResultListState
-                    state="empty"
-                    size="compact"
-                    title="暂无个人对话"
-                  />
+                {renderRows('recent')}
+                {renderMore('recent', '个人对话')}
+                {!pages.windowFor('recent') && (
+                  <Skeleton active title={false} paragraph={{ rows: 1 }} />
                 )}
+                {!!pages.windowFor('recent') &&
+                  !pages.windowFor('recent')?.error &&
+                  !pages.itemsFor('recent').length && (
+                    <ResultListState
+                      state="empty"
+                      size="compact"
+                      title="暂无个人对话"
+                    />
+                  )}
               </section>
             </>
           )

@@ -5,7 +5,12 @@ import type {
   issueDetailSchema,
 } from '../../../packages/contracts/src/issues';
 import type { IssueSelection } from './issue-detail';
-import type { EditorTarget, ActionTarget, HandlingAction } from './issue-forms';
+import {
+  isVerificationObservation,
+  type EditorTarget,
+  type ActionTarget,
+  type HandlingAction,
+} from './issue-forms';
 import type { MergeTarget } from './issue-batch';
 import type { EvidenceType } from './evidence-gallery';
 import type { Project } from './types';
@@ -36,7 +41,8 @@ interface Props {
   describeActor: (id: string | null) => string;
   returnReport: string | undefined;
   refreshing: boolean;
-  onRefresh: () => void;
+  actionFeedback?: { message: string; stale: boolean } | undefined;
+  onRefresh: () => void | Promise<boolean>;
   onSelect: (selection: IssueSelection) => void;
   onEdit: (target: EditorTarget) => void;
   onAction: (target: ActionTarget) => void;
@@ -193,6 +199,13 @@ function VerificationBody({
     </div>
   );
 }
+function locateIssueVerification(id: string) {
+  const row = document.getElementById('issue-round-' + id);
+  if (row instanceof HTMLDetailsElement) row.open = true;
+  row?.scrollIntoView({ block: 'start' });
+  row?.focus({ preventScroll: true });
+}
+
 function IssueRounds({
   data,
   project,
@@ -208,17 +221,15 @@ function IssueRounds({
   const basisIndex = data.verifications.findIndex(
     (verification) => verification.id === basis.verificationId,
   );
-  function locateBasis() {
-    if (!basis.verificationId) return;
-    const row = document.getElementById('issue-round-' + basis.verificationId);
-    if (row instanceof HTMLDetailsElement) row.open = true;
-    row?.scrollIntoView({ block: 'start' });
-    row?.focus({ preventScroll: true });
-  }
+  const usedBasis =
+    data.issue.state === 'closed'
+      ? data.events.findLast((event) => event.action === 'closed')?.payload
+          .verificationId
+      : null;
   return (
     <section className="issue-pane">
       <div className="issue-pane-heading">
-        <h2>修复后复测</h2>
+        <h2>复测记录</h2>
         <small>共 {data.verifications.length} 轮</small>
       </div>
       <div className="issue-pane-body">
@@ -229,7 +240,14 @@ function IssueRounds({
               轮是本次提修的最新有效复测。
               {basis.eligible ? '可按已修复关闭。' : basis.reason + '。'}
             </span>
-            <Button type="link" size="small" onClick={locateBasis}>
+            <Button
+              type="link"
+              size="small"
+              onClick={() => {
+                if (basis.verificationId)
+                  locateIssueVerification(basis.verificationId);
+              }}
+            >
               查看该轮
             </Button>
           </div>
@@ -238,8 +256,13 @@ function IssueRounds({
           const header = (
             <>
               <b>第 {data.verifications.length - index} 轮</b>
-              {verification.id === basis.verificationId && (
-                <Tag>{basis.eligible ? '修复关闭依据' : '本次提修判定'}</Tag>
+              {(verification.id === basis.verificationId ||
+                verification.id === usedBasis) && (
+                <Tag>
+                  {basis.eligible || verification.id === usedBasis
+                    ? '修复关闭依据'
+                    : '本次提修判定'}
+                </Tag>
               )}
               <Tag
                 color={
@@ -328,10 +351,8 @@ function IssueActions({
   const handler = tester || developer,
     canManage = tester || (developer && owns);
   const choices: { key: string; label: string; run: () => void }[] = [];
-  const action = (
-    key: 'severity' | 'verification' | 'close' | 'reopen',
-    label: string,
-  ) =>
+  const requirementLabel = requirementTitle + ' · ' + versionLabel;
+  const action = (key: 'severity' | 'verification' | 'reopen', label: string) =>
     choices.push({
       key,
       label,
@@ -340,7 +361,7 @@ function IssueActions({
           session: crypto.randomUUID(),
           kind: key,
           issue,
-          requirementLabel: requirementTitle + ' · ' + versionLabel,
+          requirementLabel,
         }),
     });
   const handle = (key: HandlingAction, label: string) =>
@@ -360,8 +381,44 @@ function IssueActions({
     handle('start-processing', '开始处理');
   if (open && canManage && hasOwner && issue.state !== 'awaitingRetest')
     handle('ready-for-retest', '提交处理，等待复测');
-  if (tester) action('verification', '登记人工复测');
-  if (tester && open) action('close', '关闭缺陷');
+  if (tester)
+    action(
+      'verification',
+      isVerificationObservation(issue) ? '登记复测观察' : '登记人工复测',
+    );
+  if (tester && open)
+    choices.push({
+      key: 'close',
+      label: data.repairClosure.eligible ? '按已修复关闭' : '关闭缺陷',
+      run: () =>
+        onAction({
+          session: crypto.randomUUID(),
+          kind: 'close',
+          issue,
+          repair: data,
+          onSubmitRepair: (updatedIssue) =>
+            onAction({
+              session: crypto.randomUUID(),
+              kind: 'handling',
+              action: 'ready-for-retest',
+              issue: updatedIssue,
+            }),
+          onVerify: (updatedIssue) =>
+            onAction({
+              session: crypto.randomUUID(),
+              kind: 'verification',
+              issue: updatedIssue,
+              requirementLabel,
+            }),
+          onViewVerification: (id) => {
+            void (async () => {
+              if (!document.getElementById('issue-round-' + id))
+                await onRefresh();
+              requestAnimationFrame(() => locateIssueVerification(id));
+            })();
+          },
+        }),
+    });
   if (tester && !open) action('reopen', '重新打开');
   if (open && canManage && hasOwner) handle('transfer', '转交');
   if (tester && open) handle('assign', '指派');
@@ -475,7 +532,27 @@ export function IssueWorkbench(props: Props) {
             )}
           {returnReport && <a href={returnReport}>返回来源测试报告</a>}
         </div>
-        <IssueActions {...props} />
+        <div>
+          <IssueActions {...props} />
+          {props.actionFeedback && (
+            <div className="row wrap caption mt" role="status">
+              <span>
+                {props.actionFeedback.message}
+                {props.actionFeedback.stale && '，列表或详情暂未刷新。'}
+              </span>
+              {props.actionFeedback.stale && (
+                <Button
+                  type="link"
+                  size="small"
+                  loading={props.refreshing}
+                  onClick={props.onRefresh}
+                >
+                  重新读取
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </header>
       <div className="issue-workbench-grid">
         <aside className="issue-workbench-side">

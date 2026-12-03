@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Fragment } from 'react';
 import { groupDirectory } from './asset-directory';
 import {
@@ -62,6 +62,7 @@ import './ui-case-workbench.css';
 
 type CaseReview = z.infer<typeof uiCaseReviewDetailSchema>;
 type ApprovalReceipt = z.infer<typeof approvalCommitReceiptSchema>;
+type ApprovalConfirmation = { id: string; title: string; outside: boolean }[];
 type Detail = z.infer<typeof assetDetailSchema>;
 type SavedOrigin = z.infer<typeof caseSupplementOriginResultSchema>['origin'];
 type CaseStage = z.infer<typeof uiCaseReviewStageListSchema>['items'][number];
@@ -207,6 +208,18 @@ export function UiCaseWorkbench({
   const reopenFocus = useRef<string | undefined>(undefined);
   const [approving, setApproving] = useState(false);
   const approvalInFlight = useRef(false);
+  const approvalMounted = useRef(true);
+  const approvalDecision = useRef<(confirmed: boolean) => void>(undefined);
+  const [approvalConfirmation, setApprovalConfirmation] =
+    useState<ApprovalConfirmation>();
+  useLayoutEffect(() => {
+    approvalMounted.current = true;
+    return () => {
+      approvalMounted.current = false;
+      approvalDecision.current?.(false);
+      approvalDecision.current = undefined;
+    };
+  }, []);
   const approvalKey =
     'aitesthub:asset-approval:' + userId + ':' + scope.projectId + ':UI';
   const [recovery, setRecovery] = useState<ApprovalRecovery>();
@@ -520,13 +533,20 @@ export function UiCaseWorkbench({
   const selected = eligibleForReview.filter((asset) =>
     selectedCases.includes(asset.id),
   );
+  const matchingApprovalIds = new Set(
+    displayedRows
+      .filter((asset) => !activeScene || asset.parentId === activeScene.id)
+      .map((asset) => asset.id),
+  );
   const selectedSet = new Set(selected.map((asset) => asset.id));
   const allSelected =
     eligibleForReview.length > 0 &&
     selected.length === eligibleForReview.length;
   const selectedOutsideFilter = selected.filter(
-    (asset) => !displayedRows.some((row) => row.id === asset.id),
+    (asset) => !matchingApprovalIds.has(asset.id),
   ).length;
+  const currentApprovalFilter = useRef(matchingApprovalIds);
+  currentApprovalFilter.current = matchingApprovalIds;
   const eligibility = new Map(planItems?.map((item) => [item.caseId, item]));
   const eligible = planCases.flatMap((asset) => {
     const approvalSnapshotId = matchingApproval(
@@ -689,6 +709,30 @@ export function UiCaseWorkbench({
         await onChanged();
         return;
       }
+      if (!approvalMounted.current) return;
+      if (mode !== 'single') {
+        const eligibleItems = preview.items
+          .filter((item) => item.eligible)
+          .map((item) => ({
+            id: item.id,
+            title: item.title,
+            outside: !currentApprovalFilter.current.has(item.id),
+          }));
+        if (
+          eligibleItems.some((item) => item.outside) &&
+          !(await new Promise<boolean>((resolve) => {
+            approvalDecision.current = resolve;
+            setApprovalConfirmation(eligibleItems);
+          }))
+        )
+          return;
+      }
+      if (!approvalMounted.current) return;
+      const unresolved = readApprovalRecovery(approvalKey);
+      if (unresolved) {
+        setRecovery(unresolved);
+        return;
+      }
       const target = mode === 'single' ? targets[0] : undefined;
       const draft = target && drafts[draftKey(target)];
       const record = {
@@ -732,8 +776,15 @@ export function UiCaseWorkbench({
       setApprovalError(describeError(failure));
     } finally {
       approvalInFlight.current = false;
-      setApproving(false);
+      if (approvalMounted.current) setApproving(false);
     }
+  }
+
+  function finishApprovalConfirmation(confirmed: boolean) {
+    const decision = approvalDecision.current;
+    approvalDecision.current = undefined;
+    setApprovalConfirmation(undefined);
+    decision?.(confirmed);
   }
 
   async function recoverApproval() {
@@ -812,7 +863,7 @@ export function UiCaseWorkbench({
                   void approveCases(eligibleForReview, 'remaining')
                 }
               >
-                评审通过剩余用例（{eligibleForReview.length}）
+                评审通过本需求版本剩余用例（{eligibleForReview.length}）
               </Button>
             )}
             <Button
@@ -856,9 +907,9 @@ export function UiCaseWorkbench({
               全选本需求可审批用例
             </Checkbox>
             <span role="status" className="caption">
-              已选 {selected.length} / 可审批 {eligibleForReview.length}
+              已选 {selected.length} 条 · 可审批 {eligibleForReview.length} 条
               {selectedOutsideFilter > 0 &&
-                ' · ' + selectedOutsideFilter + ' 条在当前筛选外'}
+                ' · 其中 ' + selectedOutsideFilter + ' 条在当前筛选外'}
             </span>
             {selected.length > 0 && (
               <details className="ui-case-selected-list">
@@ -1086,12 +1137,6 @@ export function UiCaseWorkbench({
                                     <span className="ui-case-directory-revision">
                                       r{asset.revisionNo}
                                     </span>
-                                    <span
-                                      className="ui-case-asset-code"
-                                      title={asset.id}
-                                    >
-                                      {asset.id}
-                                    </span>
                                     <UiCaseStageBadge
                                       stage={caseStage(asset)}
                                     />
@@ -1219,12 +1264,6 @@ export function UiCaseWorkbench({
                     ) : active ? (
                       <>
                         <div className="ui-case-reading-meta">
-                          <span
-                            className="ui-case-asset-code"
-                            title={active.id}
-                          >
-                            {active.id}
-                          </span>
                           <span>
                             {scenarios.get(active.parentId ?? '') ?? '用例场景'}
                           </span>
@@ -1239,6 +1278,12 @@ export function UiCaseWorkbench({
                         <h2 className="ui-case-reading-title">
                           {displayTitle}
                         </h2>
+                        <details className="caption">
+                          <summary>用例编号</summary>
+                          <Typography.Text copyable code>
+                            {active.id}
+                          </Typography.Text>
+                        </details>
                         {latestRevision && revisionId && revisions.length ? (
                           <UiCaseReader
                             key={active.id}
@@ -1360,9 +1405,6 @@ export function UiCaseWorkbench({
                     {active && (
                       <div className="ui-case-review-current">
                         <strong>{displayTitle ?? active.title}</strong>
-                        <span className="ui-case-asset-code" title={active.id}>
-                          {active.id}
-                        </span>
                         <div className="ui-case-review-summary">
                           <UiCaseStageBadge
                             stage={caseStage(currentAsset ?? active)}
@@ -1422,6 +1464,38 @@ export function UiCaseWorkbench({
           )
         )}
       </div>
+      <Modal
+        title="审批包含筛选外用例？"
+        open={Boolean(approvalConfirmation)}
+        onCancel={() => finishApprovalConfirmation(false)}
+        onOk={() => finishApprovalConfirmation(true)}
+        cancelText="取消"
+        okText={`确认通过 ${approvalConfirmation?.length ?? 0} 条`}
+      >
+        {approvalConfirmation && (
+          <div className="stack">
+            <p>
+              {scope.title} · v{scope.versionNo}
+            </p>
+            <p>
+              可审批 {approvalConfirmation.length} 条，其中{' '}
+              {approvalConfirmation.filter((item) => item.outside).length}{' '}
+              条在当前筛选外。
+            </p>
+            <details className="ui-case-selected-list">
+              <summary>查看将通过的用例</summary>
+              <ul>
+                {approvalConfirmation.map((item) => (
+                  <li key={item.id}>
+                    {item.title}
+                    {item.outside && '（筛选外）'}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        )}
+      </Modal>
       <Modal
         title="预览 UI 计划执行范围"
         open={scopePlan}

@@ -32,6 +32,7 @@ import { requireProject } from '../access/policy.js';
 import { audit } from '../events.js';
 import { issueListFilter } from './list-filter.js';
 import { readIssueCounts } from './counts.js';
+import { readIssueResultCandidates } from './result-candidates.js';
 import { lifecycleBasis } from './lifecycle.js';
 import { OperationService } from '../operations/service.js';
 import { forbidden, DomainError, stale } from '../errors.js';
@@ -132,6 +133,9 @@ export class IssueService {
   private readonly operations: OperationService;
   constructor(readonly db: Database) {
     this.operations = new OperationService(db);
+  }
+  resultCandidates(actor: ActorContext, projectId: string, raw: unknown) {
+    return readIssueResultCandidates(this.db, actor, projectId, raw);
   }
   async create(actor: ActorContext, projectId: string, raw: unknown) {
     assertSafeResultContent(raw);

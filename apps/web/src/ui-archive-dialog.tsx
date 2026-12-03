@@ -11,7 +11,7 @@ import {
   uiArchiveResultReceiptSchema,
   uiArchiveResultSubmissionSchema,
 } from '../../../packages/contracts/src/ui-archives';
-import { api, describeError, isUncertainMutationError } from './api';
+import { api, ApiError, describeError, isUncertainMutationError } from './api';
 import { previewUploadMediaType } from '../../../packages/contracts/src/file-preview';
 import { fileReceiptSchema } from '../../../packages/contracts/src/files';
 import type { Project } from './types';
@@ -23,6 +23,23 @@ const importSchema = z.strictObject({
   results: z.array(archiveLocalResultSchema).min(1).max(10000),
   evidence: z.array(archiveLocalEvidenceSchema).max(100).default([]),
 });
+const archiveError = (failure: unknown) =>
+  failure instanceof z.ZodError ||
+  (failure instanceof ApiError && failure.code === 'READ_SCHEMA_MISMATCH')
+    ? '暂时无法核对归档，请稍后重试。'
+    : describeError(failure);
+type ArchiveReceipt = z.infer<typeof resultSubmissionReceiptSchema>;
+function completeReceipt(
+  receipt: ArchiveReceipt,
+  expected: number,
+): receipt is ArchiveReceipt & { reportId: string } {
+  return (
+    Boolean(receipt.reportId) &&
+    receipt.resultsAccepted === expected &&
+    receipt.perItemResults.length === expected &&
+    receipt.perItemResults.every((row) => row.status === 'accepted')
+  );
+}
 type Preview = {
   digest: string;
   input: z.infer<typeof importSchema>;
@@ -44,61 +61,103 @@ export function UiArchiveDialog({
   onSaved: (id: string) => void;
 }) {
   const [text, setText] = useState('');
+  const [fileName, setFileName] = useState<string>();
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<string>();
   const [working, setWorking] = useState(false);
   const [uncertain, setUncertain] = useState<'archive' | 'submission'>();
+  const [partialReceipt, setPartialReceipt] = useState<ArchiveReceipt>();
   const fileStatus = useRef<Record<string, string>>({});
   const registration = useRef<
     z.infer<typeof uiArchiveReceiptSchema> | undefined
   >(undefined);
   const busy = useRef(false);
+  const sourceGeneration = useRef(0);
+  const [readingFile, setReadingFile] = useState(false);
 
   async function chooseJson(file: File | undefined) {
     if (!file || busy.current) return;
+    const generation = ++sourceGeneration.current;
     if (file.size > 16 * 1024 * 1024) {
+      setReadingFile(false);
+      setFileName(file.name);
+      setText('');
+      setPreview(undefined);
       setError('单份归档 JSON 最大 16 MiB。');
       return;
     }
+    setReadingFile(true);
+    setError(undefined);
     try {
-      setText(await file.text());
+      const content = await file.text();
+      if (generation !== sourceGeneration.current) return;
+      setFileName(file.name);
+      setText(content);
       setPreview(undefined);
-      setError(undefined);
-    } catch (failure) {
-      setError(describeError(failure));
+      if (!content.trim())
+        setError('所选文件没有归档内容，请重新选择或粘贴 JSON。');
+    } catch {
+      if (generation !== sourceGeneration.current) return;
+      setText('');
+      setFileName(file.name);
+      setError('无法读取选中的文件，请重新选择。');
+    } finally {
+      if (generation === sourceGeneration.current) setReadingFile(false);
     }
   }
   async function prepare() {
-    if (busy.current) return;
+    if (busy.current || readingFile) return;
+    if (!text.trim()) {
+      setError('请选择归档 JSON 文件，或粘贴归档内容。');
+      return;
+    }
+    let input: unknown;
+    try {
+      input = JSON.parse(text);
+    } catch {
+      setError('无法读取这份 JSON，请检查内容或重新导出。');
+      return;
+    }
+    const parsed = importSchema.safeParse(input);
+    if (!parsed.success) {
+      setError('请选择本地测试 Skill 导出的 UI 归档 JSON。');
+      return;
+    }
+    const archive = parsed.data;
+    const valid = new Map(
+      archive.execution.items.map((item) => [
+        item.localItemId,
+        item.originalOutcome,
+      ]),
+    );
+    if (
+      new Set(archive.results.map((item) => item.localItemId)).size !==
+        valid.size ||
+      archive.results.length !== valid.size ||
+      archive.results.some(
+        (item) => item.originalOutcome !== valid.get(item.localItemId),
+      )
+    ) {
+      setError('归档清单与结果明细不一致，请重新导出同一轮归档。');
+      return;
+    }
     busy.current = true;
     setWorking(true);
     setError(undefined);
     try {
       const owner = currentIdentityOwner(),
         epoch = identityContextEpoch();
-      const input = importSchema.parse(JSON.parse(text));
-      const valid = new Map(
-        input.execution.items.map((i) => [i.localItemId, i.originalOutcome]),
-      );
-      if (
-        new Set(input.results.map((i) => i.localItemId)).size !== valid.size ||
-        input.results.length !== valid.size ||
-        input.results.some(
-          (i) => i.originalOutcome !== valid.get(i.localItemId),
-        )
-      )
-        throw new Error('每个归档项须有一条实际明细，且原始结论与归档项一致。');
       const reply = await api(
         `/projects/${project.id}/ui-archives/preview`,
-        { method: 'POST', body: input.execution },
+        { method: 'POST', body: archive.execution, readOnly: true },
         uiArchivePreviewSchema,
       );
       if (owner !== currentIdentityOwner() || epoch !== identityContextEpoch())
         throw new Error('账号已切换，请重新选择归档范围。');
       setPreview({
         digest: reply.previewDigest,
-        input,
+        input: archive,
         reply,
         registrationId: crypto.randomUUID(),
         submissionId: crypto.randomUUID(),
@@ -106,14 +165,14 @@ export function UiArchiveDialog({
         epoch,
       });
     } catch (failure) {
-      setError(describeError(failure));
+      setError(archiveError(failure));
     } finally {
       busy.current = false;
       setWorking(false);
     }
   }
   async function confirm() {
-    if (!preview || busy.current) return;
+    if (!preview || busy.current || partialReceipt) return;
     const p = preview;
     busy.current = true;
     setWorking(true);
@@ -138,21 +197,21 @@ export function UiArchiveDialog({
         );
         checkIdentity();
         if (receipt.submissionId !== p.submissionId)
-          throw new Error('提交回执与原归档提交不一致。');
-        if (
-          receipt.reportId &&
-          receipt.perItemResults.every((row) => row.status === 'accepted')
-        ) {
+          throw new Error('回执与本次提交不匹配，请核对原提交结果。');
+        if (completeReceipt(receipt, p.input.results.length)) {
           setUncertain(undefined);
           setPreview(undefined);
           setText('');
+          setFileName(undefined);
           setFiles([]);
           fileStatus.current = {};
           registration.current = undefined;
           onSaved(receipt.reportId);
           return;
         }
-        throw new Error('原提交已取得，但尚无正式归档报告。');
+        setPartialReceipt(receipt);
+        setUncertain(undefined);
+        return;
       }
       if (!registration.current && uncertain === 'archive') {
         registration.current = await api(
@@ -160,7 +219,9 @@ export function UiArchiveDialog({
           {},
           uiArchiveReceiptSchema,
         );
+        checkIdentity();
         setUncertain(undefined);
+        return;
       }
       if (!registration.current) dispatched = 'archive';
       const archived =
@@ -235,22 +296,35 @@ export function UiArchiveDialog({
         resultSubmissionReceiptSchema,
       );
       checkIdentity();
-      if (
-        receipt.submissionId !== p.submissionId ||
-        !receipt.reportId ||
-        receipt.perItemResults.some((row) => row.status !== 'accepted')
-      )
-        throw new Error('归档未全部接收，请查看执行记录和原提交回执。');
+      if (receipt.submissionId !== p.submissionId) {
+        setUncertain('submission');
+        setError('回执与本次提交不匹配，请核对原提交结果。');
+        return;
+      }
+      if (!completeReceipt(receipt, p.input.results.length)) {
+        setPartialReceipt(receipt);
+        return;
+      }
       setText('');
+      setFileName(undefined);
       setPreview(undefined);
       setFiles([]);
       fileStatus.current = {};
       registration.current = undefined;
       onSaved(receipt.reportId);
     } catch (failure) {
-      if (dispatched && isUncertainMutationError(failure))
+      if (dispatched && isUncertainMutationError(failure)) {
         setUncertain(dispatched);
-      setError(describeError(failure));
+        setError('本次导入结果待核对。');
+      } else if (
+        uncertain &&
+        failure instanceof ApiError &&
+        failure.status === 404
+      ) {
+        setError('暂未查到本次导入的回执。');
+      } else {
+        setError(archiveError(failure));
+      }
     } finally {
       busy.current = false;
       setWorking(false);
@@ -258,6 +332,19 @@ export function UiArchiveDialog({
   }
   function close() {
     if (working) return;
+    if (readingFile) {
+      sourceGeneration.current += 1;
+      setReadingFile(false);
+    }
+    if (partialReceipt) {
+      setPartialReceipt(undefined);
+      setText('');
+      setFileName(undefined);
+      setPreview(undefined);
+      setFiles([]);
+      fileStatus.current = {};
+      registration.current = undefined;
+    }
     onClose();
   }
   return (
@@ -266,13 +353,27 @@ export function UiArchiveDialog({
       title="上传本地 UI 独立归档"
       width={820}
       onCancel={close}
+      footer={
+        partialReceipt ? <Button onClick={close}>关闭</Button> : undefined
+      }
       confirmLoading={working}
       onOk={() => void (preview ? confirm() : prepare())}
-      okText={uncertain ? '核对原回执' : preview ? '确认并上传' : '核对归档'}
+      okText={
+        uncertain
+          ? '核对本次导入结果'
+          : registration.current
+            ? '继续导入'
+            : preview
+              ? '确认导入'
+              : '核对归档'
+      }
+      okButtonProps={{
+        disabled:
+          readingFile || (!preview && !text.trim() && Boolean(fileName)),
+      }}
       cancelText="返回"
     >
       <Space direction="vertical" style={{ width: '100%' }}>
-        {error && <Alert type="error" title={error} showIcon />}
         {!preview && (
           <>
             <Typography.Text>
@@ -283,22 +384,84 @@ export function UiArchiveDialog({
               <input
                 type="file"
                 accept=".json,application/json"
+                disabled={working}
                 onChange={(event) => void chooseJson(event.target.files?.[0])}
               />
             </label>
+            {fileName && (
+              <Typography.Text type="secondary">
+                已选文件 · {fileName}
+              </Typography.Text>
+            )}
             <Input.TextArea
               rows={5}
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              disabled={working}
+              onChange={(event) => {
+                sourceGeneration.current += 1;
+                setReadingFile(false);
+                setText(event.target.value);
+                setFileName(undefined);
+                setPreview(undefined);
+                setError(undefined);
+              }}
               placeholder="也可粘贴本地归档 JSON"
             />
+            {error && <Alert type="error" title={error} showIcon />}
           </>
         )}
-        {preview && (
+        {partialReceipt && preview && (
           <>
+            <Alert
+              type="warning"
+              showIcon
+              title={`已接收 ${partialReceipt.resultsAccepted} / ${preview.input.results.length} 条归档结果`}
+              description="请在执行与报告核对本次归档记录及条目结果。"
+            />
+            <details className="caption">
+              <summary>提交回执详情</summary>
+              <p>
+                提交编号{' '}
+                <Typography.Text code copyable>
+                  {partialReceipt.submissionId}
+                </Typography.Text>
+              </p>
+              {registration.current && (
+                <p>
+                  执行编号{' '}
+                  <Typography.Text code copyable>
+                    {registration.current.runId}
+                  </Typography.Text>
+                </p>
+              )}
+            </details>
+          </>
+        )}
+        {preview && !partialReceipt && (
+          <>
+            {error && (
+              <Alert
+                type={uncertain ? 'warning' : 'error'}
+                title={error}
+                showIcon
+              />
+            )}
             <Typography.Text strong>
               {preview.input.execution.title} · {preview.reply.environment.name}
             </Typography.Text>
+            {!registration.current && !uncertain && (
+              <Button
+                type="link"
+                disabled={working}
+                onClick={() => {
+                  setPreview(undefined);
+                  setFiles([]);
+                  setError(undefined);
+                }}
+              >
+                返回修改归档内容
+              </Button>
+            )}
             <Table
               rowKey="localItemId"
               pagination={{ pageSize: 8 }}

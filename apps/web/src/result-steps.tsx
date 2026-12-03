@@ -10,6 +10,7 @@ import type { resultScopeItemSchema } from '../../../packages/contracts/src/ui-r
 import { EvidenceGallery } from './evidence-gallery';
 import type { EvidenceGalleryItem } from './evidence-gallery';
 import { StatusTag } from './semantic-status';
+import { AppIcon } from './app-icon';
 
 type Content = z.infer<typeof resultItemSchema>;
 type Scope = z.infer<typeof resultScopeItemSchema>;
@@ -316,17 +317,35 @@ export function ResultUiSteps({
                     aria-current={
                       ordinal === entry.ordinal ? 'step' : undefined
                     }
+                    aria-label={
+                      `步骤 ${entry.ordinal}，${entry.label}` +
+                      (byAction &&
+                      content.resultSummary?.focusActionOrdinal ===
+                        entry.ordinal
+                        ? '，问题步骤'
+                        : '')
+                    }
                     onClick={() => select(entry.ordinal)}
                   >
                     <span className="result-review-step-number">
                       {entry.ordinal}
                     </span>
-                    <span className="result-review-step-body">
-                      <strong>{entry.label}</strong>
-                      {content.resultSummary?.focusActionOrdinal ===
-                        entry.ordinal &&
-                        byAction && <Tag>问题步骤</Tag>}
-                    </span>
+                    <strong
+                      className="result-review-step-title"
+                      title={entry.label}
+                    >
+                      {entry.label}
+                    </strong>
+                    {byAction &&
+                      content.resultSummary?.focusActionOrdinal ===
+                        entry.ordinal && (
+                        <span
+                          className="result-review-step-issue"
+                          title="问题步骤"
+                        >
+                          <AppIcon name="bug" />
+                        </span>
+                      )}
                   </button>
                 </li>
               ))}

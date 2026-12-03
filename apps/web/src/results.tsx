@@ -40,7 +40,7 @@ import {
   RecoveryDrawer,
   RecoveryQueryForm,
 } from './recovery-block';
-import { formatBeijingTime } from './beijing-time';
+import { BeijingTime, formatBeijingTime } from './beijing-time';
 import { DeliveryStatusTag, ExecutionStateTag } from './semantic-status';
 import {
   currentIdentityOwner,
@@ -728,8 +728,47 @@ export function ResultsPage({
                   },
                   {
                     key: 'progress',
-                    label: '进度声明',
-                    children: `${run.completedItems}/${run.totalItems} · sequence ${run.progressSequence} · ${run.progressClosedAt ? '平台进度展示已关闭，仍按协议接收上报' : '平台进度展示未关闭'}`,
+                    label: '用例进度',
+                    children: `已完成 ${run.completedItems}/${run.totalItems}`,
+                  },
+                  {
+                    key: 'last-progress',
+                    label: '最后上报',
+                    children: run.lastProgressAt ? (
+                      <BeijingTime value={run.lastProgressAt} detail />
+                    ) : (
+                      '尚未收到进度'
+                    ),
+                  },
+                  ...(run.progressClosedAt
+                    ? [
+                        {
+                          key: 'closed-progress',
+                          label: '进度展示',
+                          children: (
+                            <>
+                              已关闭 ·{' '}
+                              <BeijingTime
+                                value={run.progressClosedAt}
+                                detail
+                              />
+                              <div className="caption">
+                                平台仍可接收进度和结果。
+                              </div>
+                            </>
+                          ),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'progress-reference',
+                    label: '进度记录',
+                    children: (
+                      <details>
+                        <summary>查看上报序号</summary>
+                        {run.progressSequence}
+                      </details>
+                    ),
                   },
                   {
                     key: 'delivery',

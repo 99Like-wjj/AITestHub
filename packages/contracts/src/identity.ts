@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelSelectionV2Schema } from './model-configuration-v2.js';
+import { queryPageSizeSchema } from './query-pagination.js';
 import {
 idSchema,
 persistedRowVersionSchema,
@@ -243,8 +244,17 @@ export const adminUserPageSchema = usersListSchema.safeExtend({
 export const membersListSchema = z.strictObject({
   members: z.array(projectMemberSchema),
 });
+export const personalKeyStateFilterSchema = z.enum(['all', 'active', 'revoked']);
+export const keysListQuerySchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().pipe(queryPageSizeSchema).default(20),
+  state: personalKeyStateFilterSchema.default('all'),
+});
 export const keysListSchema = z.strictObject({
   keys: z.array(personalKeySchema),
+  page: z.number().int().positive(),
+  pageSize: queryPageSizeSchema,
+  total: z.number().int().nonnegative(),
 });
 
 export type RegisterInput = z.infer<typeof registerInputSchema>;

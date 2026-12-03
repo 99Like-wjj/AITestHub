@@ -58,7 +58,52 @@
   overflow-wrap: anywhere;
 }
 
-.notification-title-line,
+.notification-group-summary {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.notification-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notification-group-title strong,
+.notification-group-context {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-group-title .beijing-time {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.notification-unread-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.notification-group-title .beijing-time,
+.notification-group-context,
+.notification-group-detail > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.notification-group-detail {
+  display: grid;
+  gap: 3px;
+  padding: 0 13px 10px;
+  overflow-wrap: anywhere;
+}
+
 .notification-muted {
   display: flex;
   flex-wrap: wrap;
@@ -71,7 +116,6 @@
   font-size: 12px;
 }
 
-.notification-title-line + .notification-muted,
 .notification-item-copy > .notification-muted {
   margin-top: 4px;
 }
