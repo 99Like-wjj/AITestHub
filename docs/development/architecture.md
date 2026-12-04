@@ -42,10 +42,18 @@
 - [服务端构建器](../../scripts/build-server.mjs) 校验固定输出根并清理旧 dist。不得恢复宽泛 scripts include，把历史 helper 自动编入运行包。
 - 本地 client 用自己的 package.json 和 --ignore-workspace 构建，不能靠平台 dist 中的旧产物或本机绝对路径运行。
 - 平台 quality:check 额外调用 quality:client，按独立 client 的 tsconfig 做类型检查；打包仍走其自身明确入口。
-- 三个 Skill 通过自身固定契约及注入的可信端口集成，不运行时跨仓库 import。规则共享不代表共享秘密或放开权限。
+- 独立 Skill 通过各自固定的契约和注入的可信端口集成。各仓库可独立构建，权限仍由平台业务服务校验。
 
 Windows 平台命令可使用现有 deploy/local/Invoke-Pnpm.ps1 包装器；它使用已安装的项目 pnpm，不另行安装或下载一个 latest。
 
 ## ARCH05 模型协议与能力
 
 模型接入使用协议适配与明确的模型能力声明。可选参数未设置时保持省略；不按供应商域名或模型名称注入未选择的采样值。协议结构正规化不得删除原输入约束、放宽业务校验或改变资料授权；历史参数观察仍按其冻结版本读取。
+
+<a id="skill-guidance"></a>
+
+## ARCH06 平台内置 Skill 指引
+
+v0.1.14 随构建提供用例设计 `ath-case-design@0.1.15`、项目知识 `ath-project-knowledge@0.1.1` 和接口回归 `ath-api-regression@0.1.9` 的静态指引。平台 AI 在任务开始时固定规则版本及摘要，实际读取由该任务的工具记录标明。本地 UI 执行使用用户本机的 `ath-web-execute` 和 Ego。
+
+更新内置指引时，用经过核对的 Skill 发行包及摘要配置来源，再运行规则导出脚本。常规构建编译仓库中已生成的规则，历史任务沿用原绑定的版本。 [来源模板](../../scripts/skill-rule-sources.example.json) · [规则导出](../../scripts/export-shared-skill-rules.mjs)
