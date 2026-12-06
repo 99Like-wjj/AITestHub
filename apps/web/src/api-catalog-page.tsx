@@ -60,6 +60,7 @@ import {
   statusLabels,
 } from './api-catalog-definition';
 import { ApiCatalogImportDialog } from './api-catalog-import';
+import { ApiScriptLibraryPanel } from './api-script-library';
 import { CatalogDiagnosticLookup } from './api-draft-debugger';
 import { ApiStageFields } from './api-stage-fields';
 import {
@@ -97,6 +98,8 @@ const allowedTabs: CatalogTab[] = [
   'revisions',
 ];
 type EditKind = ApiCatalogNode['kind'];
+type ApiAssetView = 'catalog' | 'scripts' | 'database-reads';
+const apiAssetViews: ApiAssetView[] = ['catalog', 'scripts', 'database-reads'];
 type DiagnosticOrigin = { runId: string; attemptId: string };
 type Dialog = { session: string } & (
   | {
@@ -117,6 +120,26 @@ type Dialog = { session: string } & (
 
 function query() {
   return new URLSearchParams(window.location.hash.split('?')[1]);
+}
+function readApiAssetView(): ApiAssetView {
+  if (window.location.hash.split('?')[0] === '#api-scripts') return 'scripts';
+  const value = query().get('assetTab');
+  return apiAssetViews.find((view) => view === value) ?? 'catalog';
+}
+function apiAssetHash(projectId: string, view: ApiAssetView) {
+  const params = query();
+  params.set('projectId', projectId);
+  params.set('assetTab', view);
+  for (const key of [
+    'nodeId',
+    'endpointId',
+    'revisionId',
+    'tab',
+    'diagnosticRunId',
+    'diagnosticAttemptId',
+  ])
+    params.delete(key);
+  return `#api-catalog?${params.toString()}`;
 }
 function routeState(projectId: string) {
   const location = query();
@@ -197,6 +220,68 @@ function download(name: string, type: string, content: string) {
 }
 
 export function ApiCatalogPage({
+  project,
+  userId,
+  onNavigate,
+}: {
+  project: Project;
+  userId: string;
+  onNavigate: (hash: string) => void;
+}) {
+  const [assetView, setAssetView] = useState(readApiAssetView);
+  useEffect(() => {
+    const sync = () => setAssetView(readApiAssetView());
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  useEffect(() => {
+    if (window.location.hash.split('?')[0] !== '#api-scripts') return;
+    onNavigate(apiAssetHash(project.id, 'scripts'));
+  }, [onNavigate, project.id]);
+  function changeAssetView(view: string) {
+    const picked = apiAssetViews.find((item) => item === view);
+    if (!picked) return;
+    setAssetView(picked);
+    onNavigate(apiAssetHash(project.id, picked));
+  }
+  return (
+    <>
+      <PageHeading primaryLayout title="接口管理" />
+      <Tabs
+        activeKey={assetView}
+        destroyOnHidden={false}
+        onChange={changeAssetView}
+        items={[
+          {
+            key: 'catalog',
+            label: '接口目录',
+            children: (
+              <ApiCatalogView
+                project={project}
+                userId={userId}
+                onNavigate={onNavigate}
+              />
+            ),
+          },
+          {
+            key: 'scripts',
+            label: '共享脚本',
+            children: <ApiScriptLibraryPanel project={project} tab="scripts" />,
+          },
+          {
+            key: 'database-reads',
+            label: '数据库只读定义',
+            children: (
+              <ApiScriptLibraryPanel project={project} tab="database-reads" />
+            ),
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+function ApiCatalogView({
   project,
   userId,
   onNavigate,
@@ -504,34 +589,29 @@ export function ApiCatalogPage({
   }
   return (
     <>
-      <PageHeading
-        primaryLayout
-        title="接口管理"
-        actions={
-          <>
-            <Button type="text" onClick={() => setHistory(true)}>
-              请求历史
-            </Button>
-            <Button
-              icon={<UploadOutlined />}
-              disabled={!allowed || !folders.length}
-              onClick={() =>
-                setDialog({ kind: 'import', session: crypto.randomUUID() })
-              }
-            >
-              导入 OpenAPI
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              disabled={!allowed || !folders.length}
-              onClick={() => create('interface', folder ?? undefined)}
-            >
-              新建接口
-            </Button>
-          </>
-        }
-      />
+      <div className="toolbar mb api-asset-toolbar">
+        <Button type="text" onClick={() => setHistory(true)}>
+          请求历史
+        </Button>
+        <Button
+          icon={<UploadOutlined />}
+          disabled={!allowed || !folders.length}
+          onClick={() =>
+            setDialog({ kind: 'import', session: crypto.randomUUID() })
+          }
+        >
+          导入 OpenAPI
+        </Button>
+        <Button
+          className="api-asset-create"
+          type="primary"
+          icon={<PlusOutlined />}
+          disabled={!allowed || !folders.length}
+          onClick={() => create('interface', folder ?? undefined)}
+        >
+          新建接口
+        </Button>
+      </div>
       <div className="requirement-directory-layout api-assets-layout">
         <RequirementDirectory
           title="接口目录"

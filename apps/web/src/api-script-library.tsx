@@ -7,11 +7,15 @@ import {
   Modal,
   Space,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { z } from 'zod';
 import {
   apiSharedScriptGetResultSchema,
@@ -21,8 +25,8 @@ import {
 import { apiDatabaseReadSchema } from '../../../packages/contracts/src/api-database-reads';
 import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
+import { BeijingTime } from './beijing-time';
 import { FilterToggle } from './filter-toggle';
-import { PageHeading } from './page-heading';
 import { ResultListState } from './result-list';
 import type { Project } from './types';
 
@@ -363,8 +367,18 @@ function ScriptLifecycleDialog({
   );
 }
 
-export function ApiScriptLibraryPage({ project }: { project: Project }) {
+export type ApiScriptLibraryTab = 'scripts' | 'database-reads';
+
+export function ApiScriptLibraryPanel({
+  project,
+  tab,
+}: {
+  project: Project;
+  tab: ApiScriptLibraryTab;
+}) {
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -380,7 +394,10 @@ export function ApiScriptLibraryPage({ project }: { project: Project }) {
     setError('');
     try {
       const result = await api(
-        `/projects/${project.id}/shared-scripts?includeArchived=${includeArchived}`,
+        `/projects/${project.id}/shared-scripts?${new URLSearchParams({
+          includeArchived: String(includeArchived),
+          ...(search ? { keyword: search } : {}),
+        })}`,
         signal ? { signal } : {},
         apiSharedScriptListResultSchema,
       );
@@ -392,143 +409,142 @@ export function ApiScriptLibraryPage({ project }: { project: Project }) {
     }
   }
   useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+  useEffect(() => {
+    if (tab !== 'scripts') return;
     const abort = new AbortController();
     void load(abort.signal);
     return () => abort.abort();
-  }, [project.id, includeArchived]);
+  }, [project.id, includeArchived, search, tab]);
+  if (tab === 'database-reads') return <DatabaseReads projectId={project.id} />;
   return (
     <>
-      <PageHeading
-        primaryLayout
-        title="接口资产"
-        actions={
-          tester && (
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setEditor(null)}
-            >
-              新建共享脚本
-            </Button>
-          )
-        }
-      />
-      <Tabs
-        items={[
+      <div className="toolbar mb api-script-toolbar">
+        <Input
+          allowClear
+          className="api-script-search"
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="检索共享脚本名称"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+        />
+        <FilterToggle
+          label="显示已归档脚本"
+          checked={includeArchived}
+          onChange={setIncludeArchived}
+        />
+        {tester && (
+          <Button
+            className="api-script-create"
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => setEditor(null)}
+          >
+            新建共享脚本
+          </Button>
+        )}
+      </div>
+      <Typography.Paragraph type="secondary">
+        供接口用例前置、后置和流程节点复用的同步受限脚本，引用时固定 scriptId 与
+        scriptRevisionId。
+      </Typography.Paragraph>
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={<Button onClick={() => void load()}>重新读取</Button>}
+        />
+      )}
+      <Table<Script>
+        rowKey="scriptId"
+        loading={loading}
+        dataSource={scripts}
+        pagination={false}
+        locale={{
+          emptyText: (
+            <ResultListState
+              state={error ? 'error' : 'empty'}
+              title={
+                error
+                  ? '共享脚本读取失败'
+                  : search
+                    ? '没有匹配的共享脚本'
+                    : '暂无共享脚本'
+              }
+            />
+          ),
+        }}
+        columns={[
           {
-            key: 'scripts',
-            label: '共享脚本',
-            children: (
-              <>
-                <div className="toolbar mb">
-                  <FilterToggle
-                    label="显示已归档脚本"
-                    checked={includeArchived}
-                    onChange={setIncludeArchived}
-                  />
-                </div>
-                {error && (
-                  <Alert
-                    type="error"
-                    showIcon
-                    title={error}
-                    action={
-                      <Button onClick={() => void load()}>重新读取</Button>
-                    }
-                  />
+            title: '脚本名称',
+            dataIndex: 'title',
+            render: (title: string, script) => (
+              <div>
+                <Typography.Text strong>{title}</Typography.Text>
+                {script.archivedAt && (
+                  <Tag className="ml" color="orange">
+                    已归档
+                  </Tag>
                 )}
-                <Table<Script>
-                  rowKey="scriptId"
-                  loading={loading}
-                  dataSource={scripts}
-                  pagination={false}
-                  locale={{
-                    emptyText: (
-                      <ResultListState
-                        state={error ? 'error' : 'empty'}
-                        title={error ? '共享脚本读取失败' : '暂无共享脚本'}
-                      />
-                    ),
-                  }}
-                  columns={[
-                    {
-                      title: '脚本名称',
-                      dataIndex: 'title',
-                      render: (title: string, script) => (
-                        <div>
-                          <Typography.Text strong>{title}</Typography.Text>
-                          {script.archivedAt && (
-                            <Tag className="ml" color="orange">
-                              已归档
-                            </Tag>
-                          )}
-                        </div>
-                      ),
-                    },
-                    {
-                      title: '当前修订',
-                      render: (_, script) => `r${script.revisionNo}`,
-                    },
-                    {
-                      title: '操作',
-                      render: (_, script) => (
-                        <Space wrap>
-                          <Button
-                            size="small"
-                            onClick={() => setViewing(script)}
-                          >
-                            查看
-                          </Button>
-                          {tester && (
-                            <>
-                              <Button
-                                size="small"
-                                icon={<EditOutlined />}
-                                disabled={Boolean(script.archivedAt)}
-                                onClick={() => setEditor(script)}
-                              >
-                                编辑
-                              </Button>
-                              <Button
-                                size="small"
-                                onClick={() =>
-                                  setLifecycle({
-                                    script,
-                                    action: script.archivedAt
-                                      ? 'restore'
-                                      : 'archive',
-                                  })
-                                }
-                              >
-                                {script.archivedAt ? '恢复' : '归档'}
-                              </Button>
-                              <Button
-                                size="small"
-                                danger
-                                icon={<DeleteOutlined />}
-                                onClick={() =>
-                                  setLifecycle({
-                                    script,
-                                    action: 'delete',
-                                  })
-                                }
-                              >
-                                删除
-                              </Button>
-                            </>
-                          )}
-                        </Space>
-                      ),
-                    },
-                  ]}
-                />
-              </>
+              </div>
             ),
           },
           {
-            key: 'database-reads',
-            label: '数据库只读定义',
-            children: <DatabaseReads projectId={project.id} />,
+            title: '当前修订',
+            render: (_, script) => `r${script.revisionNo}`,
+          },
+          {
+            title: '最近更新',
+            render: (_, script) => <BeijingTime value={script.updatedAt} />,
+          },
+          {
+            title: '操作',
+            render: (_, script) => (
+              <Space wrap>
+                <Button size="small" onClick={() => setViewing(script)}>
+                  查看
+                </Button>
+                {tester && (
+                  <>
+                    <Button
+                      size="small"
+                      icon={<EditOutlined />}
+                      disabled={Boolean(script.archivedAt)}
+                      onClick={() => setEditor(script)}
+                    >
+                      编辑
+                    </Button>
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        setLifecycle({
+                          script,
+                          action: script.archivedAt ? 'restore' : 'archive',
+                        })
+                      }
+                    >
+                      {script.archivedAt ? '恢复' : '归档'}
+                    </Button>
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={() =>
+                        setLifecycle({
+                          script,
+                          action: 'delete',
+                        })
+                      }
+                    >
+                      删除
+                    </Button>
+                  </>
+                )}
+              </Space>
+            ),
           },
         ]}
       />

@@ -2,6 +2,22 @@
   margin-block-start: 0;
 }
 
+.api-asset-toolbar {
+  justify-content: flex-end;
+}
+
+.api-script-toolbar {
+  align-items: center;
+}
+
+.api-script-search {
+  width: min(420px, 100%);
+}
+
+.api-script-create {
+  margin-inline-start: auto;
+}
+
 .api-catalog-stack {
   display: grid;
   align-content: start;
@@ -194,6 +210,19 @@
 }
 
 @media (max-width: 650px) {
+  .api-script-toolbar {
+    align-items: stretch;
+  }
+
+  .api-script-search {
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  .api-script-create {
+    margin-inline-start: 0;
+  }
+
   .api-catalog-form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
