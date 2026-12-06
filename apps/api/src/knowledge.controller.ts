@@ -59,6 +59,7 @@ export class KnowledgeController {
         await this.knowledge.tree(actor, projectId, {
           query: req.query.query ?? '',
           includeArchived: req.query.includeArchived === 'true',
+          includeDeleted: req.query.includeDeleted === 'true',
           ...(req.query.limit ? { limit: Number(req.query.limit) } : {}),
         }),
       );

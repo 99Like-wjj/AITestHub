@@ -40,6 +40,7 @@ import {
   entryRow,
   indexDto,
   parseContent,
+  parseStoredContent,
   revisionDto,
   type EntryRow,
 } from './repository.js';
@@ -234,8 +235,11 @@ export class KnowledgeService {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
       const spaces = (
-        await tx.query<SpacePathRow>(`${spacePathCte}
-          SELECT * FROM visible_spaces ORDER BY path_ids,position,id`)
+        await tx.query<SpacePathRow>(
+          `${spacePathCte}
+          SELECT * FROM visible_spaces ORDER BY path_ids,position,id`,
+          [projectId],
+        )
       ).rows;
       const entries = (
         await tx.query<EntryPathRow>(
@@ -244,9 +248,9 @@ export class KnowledgeService {
           FROM app.knowledge_entries e
           JOIN app.knowledge_revisions r ON r.id=e.current_revision_id
           JOIN visible_spaces v ON v.id=e.space_id
-          WHERE e.project_id=$1 AND NOT e.deleted
-          ORDER BY v.path_ids,e.id LIMIT $2`,
-          [projectId, input.limit],
+          WHERE e.project_id=$1 AND ($2 OR NOT e.deleted)
+          ORDER BY v.path_ids,e.id LIMIT $3`,
+          [projectId, input.includeDeleted, input.limit],
         )
       ).rows;
       const visibleSpaces = spaces.filter(
@@ -343,7 +347,7 @@ export class KnowledgeService {
             childCount: 0,
             entryCount: 0,
             archived: entry.effective_archived || entry.archived_at !== null,
-            deleted: false,
+            deleted: entry.deleted,
           }),
         );
       }
@@ -727,6 +731,7 @@ export class KnowledgeService {
         await requireProject(tx, actor, projectId, 'knowledge.write');
       },
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         await this.assertEditableSpace(tx, projectId, input.spaceId);
         const row = await appendRevision(
           tx,
@@ -765,6 +770,7 @@ export class KnowledgeService {
         await requireProject(tx, actor, projectId, 'knowledge.write');
       },
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.deleted)
           throw new DomainError(
@@ -817,6 +823,7 @@ export class KnowledgeService {
         await requireProject(tx, actor, projectId, 'knowledge.write');
       },
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.archived_at)
           throw new DomainError(
@@ -834,7 +841,7 @@ export class KnowledgeService {
           actor,
           projectId,
           current.space_id,
-          parseContent(current.content),
+          parseStoredContent(current.content),
           { current, deleted: true },
         );
         return {
@@ -862,6 +869,7 @@ export class KnowledgeService {
           () => undefined,
         ),
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.deleted)
           throw new DomainError(
@@ -918,6 +926,7 @@ export class KnowledgeService {
           () => undefined,
         ),
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.deleted)
           throw new DomainError(
@@ -965,6 +974,7 @@ export class KnowledgeService {
           () => undefined,
         ),
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.deleted)
           throw new DomainError(
@@ -1036,6 +1046,7 @@ export class KnowledgeService {
         await requireProject(tx, actor, projectId, 'knowledge.write');
       },
       async (tx) => {
+        await this.lockKnowledgeProject(tx, projectId);
         const current = await entryRow(tx, projectId, id, true);
         if (current.archived_at)
           throw new DomainError(
@@ -1103,10 +1114,13 @@ export class KnowledgeService {
   }
 
   private async lockKnowledgeProject(tx: SqlExecutor, projectId: string) {
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `knowledge:${projectId}`,
+    ]);
     if (
       !(
         await tx.query(
-          'SELECT id FROM app.projects WHERE id=$1 AND active AND deleted_at IS NULL FOR UPDATE',
+          'SELECT id FROM app.projects WHERE id=$1 AND active AND deleted_at IS NULL',
           [projectId],
         )
       ).rowCount
@@ -1243,17 +1257,27 @@ export class KnowledgeService {
   ) {
     const spaces = (
       await tx.query<SpacePathRow>(
-        `${spacePathCte}
-        SELECT * FROM visible_spaces ORDER BY path_ids,id`,
-        [projectId],
+        `WITH RECURSIVE subtree AS (
+          SELECT space.*,0 depth,ARRAY[space.id]::uuid[] path_ids,
+            ARRAY[space.name]::text[] path_titles,
+            (space.archived_at IS NOT NULL) effective_archived
+          FROM app.knowledge_spaces space
+          WHERE space.project_id=$1 AND space.id=$2 AND space.deleted_at IS NULL
+          UNION ALL
+          SELECT child.*,parent.depth+1,parent.path_ids||child.id,
+            parent.path_titles||child.name,
+            parent.effective_archived OR child.archived_at IS NOT NULL
+          FROM app.knowledge_spaces child
+          JOIN subtree parent ON child.parent_id=parent.id
+          WHERE child.project_id=$1
+        )
+        SELECT * FROM subtree ORDER BY path_ids,id`,
+        [projectId, id],
       )
     ).rows;
     const space = spaces.find((row) => row.id === id);
     if (!space) throw this.missingSpace();
-    const descendants = spaces.filter(
-      (row) =>
-        row.id !== id && row.depth > space.depth && row.path_ids.includes(id),
-    );
+    const descendants = spaces.filter((row) => row.id !== id);
     const ids = [id, ...descendants.map((row) => row.id)];
     const entryCounts = (
       await tx.query<{ total: number; deleted: number }>(
@@ -1267,8 +1291,8 @@ export class KnowledgeService {
     const comparisonCount =
       (
         await tx.query<{ count: number }>(
-          'SELECT count(*)::integer count FROM app.knowledge_comparisons WHERE project_id=$1 AND space_id=$2',
-          [projectId, id],
+          'SELECT count(*)::integer count FROM app.knowledge_comparisons WHERE project_id=$1 AND space_id=ANY($2::uuid[])',
+          [projectId, ids],
         )
       ).rows[0]?.count ?? 0;
     const selectionCount =
@@ -1277,8 +1301,8 @@ export class KnowledgeService {
           `SELECT count(*)::integer count
            FROM app.knowledge_selections selection
            JOIN app.knowledge_comparisons comparison ON comparison.id=selection.comparison_id
-           WHERE comparison.project_id=$1 AND comparison.space_id=$2`,
-          [projectId, id],
+           WHERE comparison.project_id=$1 AND comparison.space_id=ANY($2::uuid[])`,
+          [projectId, ids],
         )
       ).rows[0]?.count ?? 0;
     const blockers = [];
@@ -1303,7 +1327,7 @@ export class KnowledgeService {
       }),
       space: spaceDto(space),
       ...counts,
-      canArchive: !space.archived_at,
+      canArchive: !space.effective_archived,
       canDelete: blockers.length === 0,
       blockers,
     });

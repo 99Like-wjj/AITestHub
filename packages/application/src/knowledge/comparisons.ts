@@ -24,6 +24,7 @@ import {
   entryRow,
   indexDto,
   parseContent,
+  parseStoredContent,
   spaceExists,
   type EntryRow,
 } from './repository.js';
@@ -160,7 +161,7 @@ export class KnowledgeComparisons {
             );
           const row = listed;
           represented.add(row.id);
-          const remoteContent = parseContent(row.content);
+          const remoteContent = parseStoredContent(row.content);
           const localContent =
             local.operation === 'upsert' ? parseContent(local.content) : null;
           const same =
@@ -349,6 +350,13 @@ export class KnowledgeComparisons {
         await requireProject(tx, actor, projectId, 'knowledge.write');
       },
       async (tx) => {
+        await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+          `knowledge:${projectId}`,
+        ]);
+        await tx.query(
+          'SELECT id FROM app.projects WHERE id=$1 AND active AND deleted_at IS NULL',
+          [projectId],
+        );
         const comparison = await this.stored(
           tx,
           actor,
@@ -362,6 +370,7 @@ export class KnowledgeComparisons {
             '知识比较摘要不一致；未执行。',
             409,
           );
+        await spaceExists(tx, projectId, comparison.spaceId);
         const items = new Map(
           comparison.items.map((item) => [item.changeId, item]),
         );
@@ -492,7 +501,9 @@ export class KnowledgeComparisons {
               selection.choice === 'merged'
                 ? selection.content
                 : deleted
-                  ? current?.content
+                  ? current
+                    ? parseStoredContent(current.content)
+                    : undefined
                   : item.localContent,
             );
             const row = await appendRevision(

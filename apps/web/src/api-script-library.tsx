@@ -4,6 +4,7 @@ import {
   Button,
   Form,
   Input,
+  Modal,
   Space,
   Table,
   Tabs,
@@ -36,6 +37,62 @@ const deletedSchema = z.object({
   deletedAt: z.iso.datetime(),
   historyRetained: z.literal(true),
 });
+
+function ScriptViewer({
+  projectId,
+  script,
+  onClose,
+}: {
+  projectId: string;
+  script: Script;
+  onClose: () => void;
+}) {
+  const [detail, setDetail] = useState<ScriptDetail>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    setDetail(undefined);
+    setError('');
+    void api(
+      `/projects/${projectId}/shared-scripts/${script.scriptId}`,
+      { signal: abort.signal },
+      apiSharedScriptGetResultSchema,
+    )
+      .then((result) => {
+        if (!abort.signal.aborted) setDetail(result);
+      })
+      .catch((failure) => {
+        if (!abort.signal.aborted) setError(describeError(failure));
+      });
+    return () => abort.abort();
+  }, [projectId, script.scriptId]);
+  return (
+    <Modal
+      open
+      title={`查看共享脚本 · ${script.title}`}
+      width={760}
+      onCancel={onClose}
+      destroyOnHidden
+      footer={<Button onClick={onClose}>关闭</Button>}
+    >
+      {error && <Alert type="error" showIcon title={error} />}
+      {detail ? (
+        <>
+          <Space wrap className="mb">
+            <Tag>r{detail.revision.revisionNo}</Tag>
+            {detail.script.archivedAt && <Tag color="orange">已归档</Tag>}
+            <Typography.Text type="secondary">
+              修订字节只读，恢复脚本不会改写历史。
+            </Typography.Text>
+          </Space>
+          <pre className="code">{detail.revision.body}</pre>
+        </>
+      ) : (
+        !error && <p className="caption">正在读取固定修订…</p>
+      )}
+    </Modal>
+  );
+}
 
 function ScriptEditor({
   projectId,
@@ -312,6 +369,7 @@ export function ApiScriptLibraryPage({ project }: { project: Project }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<Script | null>();
+  const [viewing, setViewing] = useState<Script>();
   const [lifecycle, setLifecycle] = useState<{
     script: Script;
     action: 'archive' | 'restore' | 'delete';
@@ -413,45 +471,54 @@ export function ApiScriptLibraryPage({ project }: { project: Project }) {
                     },
                     {
                       title: '操作',
-                      render: (_, script) =>
-                        tester && (
-                          <Space wrap>
-                            <Button
-                              size="small"
-                              icon={<EditOutlined />}
-                              disabled={Boolean(script.archivedAt)}
-                              onClick={() => setEditor(script)}
-                            >
-                              编辑
-                            </Button>
-                            <Button
-                              size="small"
-                              onClick={() =>
-                                setLifecycle({
-                                  script,
-                                  action: script.archivedAt
-                                    ? 'restore'
-                                    : 'archive',
-                                })
-                              }
-                            >
-                              {script.archivedAt ? '恢复' : '归档'}
-                            </Button>
-                            <Button
-                              size="small"
-                              danger
-                              icon={<DeleteOutlined />}
-                              onClick={() =>
-                                setLifecycle({
-                                  script,
-                                  action: 'delete',
-                                })
-                              }
-                            >
-                              删除
-                            </Button>
-                          </Space>
-                        ),
+                      render: (_, script) => (
+                        <Space wrap>
+                          <Button
+                            size="small"
+                            onClick={() => setViewing(script)}
+                          >
+                            查看
+                          </Button>
+                          {tester && (
+                            <>
+                              <Button
+                                size="small"
+                                icon={<EditOutlined />}
+                                disabled={Boolean(script.archivedAt)}
+                                onClick={() => setEditor(script)}
+                              >
+                                编辑
+                              </Button>
+                              <Button
+                                size="small"
+                                onClick={() =>
+                                  setLifecycle({
+                                    script,
+                                    action: script.archivedAt
+                                      ? 'restore'
+                                      : 'archive',
+                                  })
+                                }
+                              >
+                                {script.archivedAt ? '恢复' : '归档'}
+                              </Button>
+                              <Button
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                onClick={() =>
+                                  setLifecycle({
+                                    script,
+                                    action: 'delete',
+                                  })
+                                }
+                              >
+                                删除
+                              </Button>
+                            </>
+                          )}
+                        </Space>
+                      ),
                     },
                   ]}
                 />
@@ -472,6 +539,13 @@ export function ApiScriptLibraryPage({ project }: { project: Project }) {
           open
           onClose={() => setEditor(undefined)}
           onSaved={() => load()}
+        />
+      )}
+      {viewing && (
+        <ScriptViewer
+          projectId={project.id}
+          script={viewing}
+          onClose={() => setViewing(undefined)}
         />
       )}
       {lifecycle && (

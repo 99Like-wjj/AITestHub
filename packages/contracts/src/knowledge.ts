@@ -45,7 +45,7 @@ export const knowledgeSourceRefSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export const knowledgeBodyFormatSchema = z.enum(['text', 'markdown']);
-export const knowledgeContentSchema = z.strictObject({
+const knowledgeContentShape = {
   title: titleSchema,
   summary: z.string().max(2000),
   tags: z
@@ -53,7 +53,6 @@ export const knowledgeContentSchema = z.strictObject({
     .max(30)
     .refine((tags) => new Set(tags).size === tags.length, '标签不可重复'),
   body: z.string().max(100_000),
-  bodyFormat: knowledgeBodyFormatSchema.default('text'),
   configurationRefs: z
     .array(
       z.strictObject({
@@ -68,6 +67,14 @@ export const knowledgeContentSchema = z.strictObject({
       '配置引用不可重复',
     ),
   sourceRefs: z.array(knowledgeSourceRefSchema).max(100),
+};
+export const knowledgeContentSchema = z.strictObject({
+  ...knowledgeContentShape,
+  bodyFormat: knowledgeBodyFormatSchema.default('text'),
+});
+export const knowledgeContentInputSchema = z.strictObject({
+  ...knowledgeContentShape,
+  bodyFormat: knowledgeBodyFormatSchema.default('markdown'),
 });
 export type KnowledgeContent = z.infer<typeof knowledgeContentSchema>;
 export const createKnowledgeSpaceInputSchema = z.strictObject({
@@ -86,14 +93,14 @@ export const reviseKnowledgeSpaceInputSchema = z.strictObject({
 export const createKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
   spaceId: idSchema,
-  content: knowledgeContentSchema,
+  content: knowledgeContentInputSchema,
 });
 export const reviseKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
   spaceId: idSchema.optional(),
   rowVersion: persistedRowVersionSchema,
   baseRevisionId: idSchema,
-  content: knowledgeContentSchema,
+  content: knowledgeContentInputSchema,
 });
 export const deleteKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
@@ -118,7 +125,6 @@ export const moveKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
   rowVersion: persistedRowVersionSchema,
   spaceId: idSchema,
-  position: z.number().int().min(0).max(1_000_000).default(0),
 });
 export const archiveKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
@@ -202,6 +208,7 @@ export const knowledgeIndexResponseSchema = z.strictObject({
 export const knowledgeTreeQuerySchema = z.strictObject({
   query: z.string().trim().max(200).default(''),
   includeArchived: z.boolean().default(false),
+  includeDeleted: z.boolean().default(false),
   limit: z.number().int().min(1).max(5000).default(2000),
 });
 const knowledgeTreeNodeBase = {
@@ -250,7 +257,7 @@ export const knowledgeLocalManifestItemSchema = z.discriminatedUnion(
     z.strictObject({
       operation: z.literal('upsert'),
       ...manifestIdentity,
-      content: knowledgeContentSchema,
+      content: knowledgeContentInputSchema,
     }),
     z.strictObject({
       operation: z.literal('explicitDelete'),
@@ -290,7 +297,7 @@ export const knowledgeChoiceSchema = z.discriminatedUnion('choice', [
   z.strictObject({
     changeId: idSchema,
     choice: z.literal('merged'),
-    content: knowledgeContentSchema,
+    content: knowledgeContentInputSchema,
   }),
 ]);
 export const commitKnowledgeSelectionInputSchema = z.strictObject({

@@ -1013,7 +1013,6 @@ function MoveKnowledgeDialog({
             commandId,
             rowVersion: node.rowVersion,
             spaceId: parentId,
-            position: 0,
           },
         },
         knowledgeEntryResponseSchema,
@@ -2065,6 +2064,10 @@ export function KnowledgePage({ project }: { project: Project }) {
   const [nodes, setNodes] = useState<KNode[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedEntry, setSelectedEntry] = useState<EntryReply>();
+  const [linkedRevision, setLinkedRevision] = useState<{
+    entryId: string;
+    revisionId: string;
+  }>();
   const [query, setQuery] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [includeDeleted, setIncludeDeleted] = useState(false);
@@ -2180,9 +2183,13 @@ export function KnowledgePage({ project }: { project: Project }) {
   useEffect(() => {
     setSelectedEntry(undefined);
     if (!selected || selected.kind !== 'entry' || selected.deleted) return;
+    const revisionId =
+      linkedRevision?.entryId === selected.id
+        ? linkedRevision.revisionId
+        : selected.revisionId;
     const abort = new AbortController();
     void api(
-      `${base(project.id)}/entries/${selected.id}?revisionId=${encodeURIComponent(selected.revisionId)}`,
+      `${base(project.id)}/entries/${selected.id}?revisionId=${encodeURIComponent(revisionId)}`,
       { signal: abort.signal },
       knowledgeEntryResponseSchema,
     )
@@ -2193,7 +2200,13 @@ export function KnowledgePage({ project }: { project: Project }) {
         if (!abort.signal.aborted) setError(describeError(failure));
       });
     return () => abort.abort();
-  }, [project.id, selected?.id, selected?.revisionId, selected?.deleted]);
+  }, [
+    linkedRevision,
+    project.id,
+    selected?.id,
+    selected?.revisionId,
+    selected?.deleted,
+  ]);
   function changed(target: Project) {
     if (currentProject.current === target.id) setRefresh((value) => value + 1);
   }
@@ -2239,15 +2252,22 @@ export function KnowledgePage({ project }: { project: Project }) {
     )
       return;
     const target = nodes.find(
-      (node) => node.id === entryId && node.kind === 'entry',
+      (node): node is Extract<KNode, { kind: 'entry' }> =>
+        node.id === entryId && node.kind === 'entry',
     );
     if (!target) {
       setError('目标知识当前未加载、已失权或不在所选筛选范围。');
       return;
     }
+    if (revisionId && !idSchema.safeParse(revisionId).success) {
+      setError('知识链接中的修订标识无效。');
+      return;
+    }
     setSelectedId(target.id);
-    if (revisionId && revisionId !== target.revisionId)
-      setError('链接固定的是历史修订，当前目录只加载当前修订。');
+    setLinkedRevision({
+      entryId: target.id,
+      revisionId: revisionId ?? target.revisionId,
+    });
   }
   const selectedSpace =
     selected?.kind === 'space'
@@ -2266,27 +2286,34 @@ export function KnowledgePage({ project }: { project: Project }) {
     const items =
       node.kind === 'space'
         ? [
-            {
-              key: 'create',
-              label: '新建子知识库',
-            },
-            { key: 'edit', label: '编辑目录' },
-            { key: 'move', label: '移动目录' },
-            {
-              key: node.archived ? 'restore' : 'archive',
-              label: node.archived ? '恢复目录' : '归档目录',
-            },
+            ...(!node.archived
+              ? [
+                  { key: 'create', label: '新建子知识库' },
+                  { key: 'edit', label: '编辑目录' },
+                  { key: 'move', label: '移动目录' },
+                  { key: 'archive', label: '归档目录' },
+                ]
+              : [{ key: 'restore', label: '恢复目录' }]),
             { key: 'delete', label: '删除空子库', danger: true },
           ]
         : [
-            { key: 'edit', label: '查看 / 编辑' },
-            { key: 'move', label: '移动知识' },
-            {
-              key: node.archived ? 'restore' : 'archive',
-              label: node.archived ? '恢复知识' : '归档知识',
-            },
+            ...(!node.deleted
+              ? [
+                  ...(node.archived
+                    ? [{ key: 'view', label: '只读查看' }]
+                    : [{ key: 'edit', label: '查看 / 编辑' }]),
+                  ...(!node.archived
+                    ? [
+                        { key: 'move', label: '移动知识' },
+                        { key: 'archive', label: '归档知识' },
+                      ]
+                    : [{ key: 'restore', label: '恢复知识' }]),
+                ]
+              : []),
             { key: 'history', label: '版本历史' },
-            { key: 'delete', label: '删除知识', danger: true },
+            ...(!node.deleted && !node.archived
+              ? [{ key: 'delete', label: '删除知识', danger: true }]
+              : []),
           ];
     return (
       <Dropdown
@@ -2317,6 +2344,10 @@ export function KnowledgePage({ project }: { project: Project }) {
                     },
                   })
                 : edit(node);
+            if (key === 'view') {
+              setSelectedId(node.id);
+              setLinkedRevision(undefined);
+            }
             if (key === 'move') setMoving(node);
             if (key === 'archive' || key === 'restore')
               setArchiving({ node, action: key });
@@ -2438,7 +2469,10 @@ export function KnowledgePage({ project }: { project: Project }) {
           <ExplorerTree
             nodes={treeNodes}
             selected={selectedId ?? null}
-            onSelect={setSelectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setLinkedRevision(undefined);
+            }}
             search={query}
             label="项目知识目录"
             renderAction={nodeMenu}
@@ -2466,14 +2500,18 @@ export function KnowledgePage({ project }: { project: Project }) {
                     </p>
                   </div>
                   <div className="row wrap">
-                    {selected.kind === 'entry' && !selected.deleted && (
-                      <Button kind="small" onClick={() => edit(selected)}>
-                        编辑
+                    {selected.kind === 'entry' &&
+                      !selected.deleted &&
+                      !selected.archived && (
+                        <Button kind="small" onClick={() => edit(selected)}>
+                          编辑
+                        </Button>
+                      )}
+                    {!selected.deleted && !selected.archived && (
+                      <Button kind="small" onClick={() => setMoving(selected)}>
+                        移动
                       </Button>
                     )}
-                    <Button kind="small" onClick={() => setMoving(selected)}>
-                      移动
-                    </Button>
                     {selected.kind === 'entry' && (
                       <Button
                         kind="small"
@@ -2488,24 +2526,26 @@ export function KnowledgePage({ project }: { project: Project }) {
                         {selected.deleted ? '恢复条目' : '版本历史'}
                       </Button>
                     )}
-                    <Button
-                      kind="small"
-                      onClick={() =>
-                        setArchiving({
-                          node: selected,
-                          action: selected.archived ? 'restore' : 'archive',
-                        })
-                      }
-                    >
-                      {selected.archived ? '恢复' : '归档'}
-                    </Button>
+                    {!selected.deleted && (
+                      <Button
+                        kind="small"
+                        onClick={() =>
+                          setArchiving({
+                            node: selected,
+                            action: selected.archived ? 'restore' : 'archive',
+                          })
+                        }
+                      >
+                        {selected.archived ? '恢复' : '归档'}
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="row wrap mt">
                   <span className="badge">
                     {selected.kind === 'space'
                       ? '子知识库'
-                      : `r${selected.revisionNo}`}
+                      : `r${selectedEntry?.revision.revisionNo ?? selected.revisionNo}`}
                   </span>
                   {selected.tags.map((tag) => (
                     <span key={tag} className="badge">

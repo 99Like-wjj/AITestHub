@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  knowledgeContentInputSchema,
   knowledgeContentSchema,
   knowledgeIndexItemSchema,
   knowledgeRevisionSchema,
@@ -53,6 +54,11 @@ export const indexDto = (
     updatedAt: row.updated_at.toISOString(),
   });
 export function parseContent(raw: unknown): KnowledgeContent {
+  const content = knowledgeContentInputSchema.parse(raw);
+  assertSafeModelInput(content);
+  return content;
+}
+export function parseStoredContent(raw: unknown): KnowledgeContent {
   const content = knowledgeContentSchema.parse(raw);
   assertSafeModelInput(content);
   return content;
@@ -65,7 +71,22 @@ export async function spaceExists(
   if (
     !(
       await tx.query(
-        'SELECT 1 FROM app.knowledge_spaces WHERE id=$1 AND project_id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR SHARE',
+        `WITH RECURSIVE ancestors AS (
+          SELECT space.id,space.parent_id,space.row_version,
+            space.archived_at,space.deleted_at,1 depth
+          FROM app.knowledge_spaces space
+          WHERE space.id=$1 AND space.project_id=$2 AND space.deleted_at IS NULL
+          UNION ALL
+          SELECT parent.id,parent.parent_id,parent.row_version,
+            parent.archived_at,parent.deleted_at,child.depth+1
+          FROM app.knowledge_spaces parent
+          JOIN ancestors child ON child.parent_id=parent.id
+          WHERE parent.project_id=$2 AND child.depth<8
+        )
+        SELECT 1 FROM ancestors
+        HAVING max(depth)<=8
+          AND count(*) FILTER (WHERE parent_id IS NULL)=1
+          AND bool_and(archived_at IS NULL AND deleted_at IS NULL)`,
         [spaceId, projectId],
       )
     ).rowCount
@@ -127,7 +148,7 @@ export async function revisionDto(
     id: row.id,
     entryId: row.entry_id,
     revisionNo: row.revision_no,
-    content: row.content,
+    content: parseStoredContent(row.content),
     contentDigest: row.content_digest,
     deleted: row.deleted,
     restoredFromRevisionId: row.restored_from_revision_id,

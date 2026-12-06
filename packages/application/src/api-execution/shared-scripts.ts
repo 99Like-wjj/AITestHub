@@ -20,6 +20,7 @@ import { requireProject, requireProjectDraftWrite } from '../access/policy.js';
 import { DomainError } from '../errors.js';
 import { canonicalJson, OperationService } from '../operations/service.js';
 import { assertSafeModelInput } from '../security/model-input.js';
+import { audit } from '../events.js';
 
 interface ScriptRow {
   id: string;
@@ -195,6 +196,17 @@ export class ApiSharedScriptService {
             actor.userId,
           ],
         );
+        await audit(
+          tx,
+          actor,
+          'api-catalog.script-created',
+          scriptId,
+          projectId,
+          {
+            revisionId,
+            revisionNo: 1,
+          },
+        );
         return readScript(tx, projectId, { scriptId, revisionId });
       },
       projectId,
@@ -265,6 +277,17 @@ export class ApiSharedScriptService {
             actor.userId,
           ],
         );
+        await audit(
+          tx,
+          actor,
+          'api-catalog.script-revised',
+          input.scriptId,
+          projectId,
+          {
+            revisionId,
+            revisionNo: updated.revision_number,
+          },
+        );
         return readScript(tx, projectId, {
           scriptId: input.scriptId,
           revisionId,
@@ -308,6 +331,16 @@ export class ApiSharedScriptService {
              WHERE project_id=$1 AND id=$2`,
             [projectId, input.scriptId, actor.userId],
           );
+        await audit(
+          tx,
+          actor,
+          'api-catalog.script-archived',
+          input.scriptId,
+          projectId,
+          {
+            rowVersion: current.row_version,
+          },
+        );
         return readScript(tx, projectId, { scriptId: input.scriptId });
       },
       projectId,
@@ -341,6 +374,16 @@ export class ApiSharedScriptService {
              WHERE project_id=$1 AND id=$2`,
             [projectId, input.scriptId],
           );
+        await audit(
+          tx,
+          actor,
+          'api-catalog.script-restored',
+          input.scriptId,
+          projectId,
+          {
+            rowVersion: current.row_version,
+          },
+        );
         return readScript(tx, projectId, { scriptId: input.scriptId });
       },
       projectId,
@@ -392,6 +435,17 @@ export class ApiSharedScriptService {
             [projectId, input.scriptId, actor.userId],
           )
         ).rows[0]!;
+        await audit(
+          tx,
+          actor,
+          'api-catalog.script-deleted',
+          input.scriptId,
+          projectId,
+          {
+            rowVersion: current.row_version,
+            scopeDigest: impact.scopeDigest,
+          },
+        );
         return {
           scriptId: input.scriptId,
           deletedAt: deleted.deleted_at.toISOString(),
@@ -450,9 +504,30 @@ export class ApiSharedScriptService {
       (
         await tx.query<{ count: number }>(
           `SELECT (
-            (SELECT count(*) FROM app.asset_revisions WHERE project_id=$1 AND position($2 in content::text)>0)
-            + (SELECT count(*) FROM app.plan_revisions WHERE project_id=$1 AND (position($2 in items::text)>0 OR position($2 in coalesce(ui_snapshot,'{}'::jsonb)::text)>0))
-            + (SELECT count(*) FROM app.runs WHERE project_id=$1 AND position($2 in scope_snapshot::text)>0)
+            (SELECT count(*) FROM app.asset_revisions
+              WHERE project_id=$1 AND position($2 in content::text)>0)
+            + (SELECT count(*) FROM app.plan_revisions
+              WHERE project_id=$1
+                AND (position($2 in items::text)>0
+                  OR position($2 in coalesce(ui_snapshot,'{}'::jsonb)::text)>0))
+            + (SELECT count(*) FROM app.approval_snapshots
+              WHERE project_id=$1 AND position($2 in snapshot::text)>0)
+            + (SELECT count(*) FROM app.runs
+              WHERE project_id=$1 AND position($2 in scope_snapshot::text)>0)
+            + (SELECT count(*) FROM app.run_items
+              WHERE project_id=$1 AND position($2 in snapshot::text)>0)
+            + (SELECT count(*) FROM app.result_revisions revision
+              JOIN app.results result ON result.id=revision.result_id
+              WHERE result.project_id=$1
+                AND position($2 in revision.content::text)>0)
+            + (SELECT count(*) FROM app.report_revisions revision
+              JOIN app.reports report ON report.id=revision.report_id
+              WHERE report.project_id=$1
+                AND position($2 in revision.facts::text)>0)
+            + (SELECT count(*) FROM app.result_submissions submission
+              JOIN app.runs run ON run.id=submission.run_id
+              WHERE run.project_id=$1
+                AND position($2 in submission.payload::text)>0)
           )::integer count`,
           [projectId, scriptId],
         )
