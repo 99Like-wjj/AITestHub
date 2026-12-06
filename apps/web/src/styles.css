@@ -105,6 +105,12 @@ a:focus-visible {
   width: 100%;
   min-width: 0;
 }
+.knowledge-filters > .field-label input.field:focus,
+.knowledge-filters > .field-label input.field:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: none;
+}
 .knowledge-filter-actions {
   max-width: 100%;
 }
