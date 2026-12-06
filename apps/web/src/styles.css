@@ -212,6 +212,7 @@ a:focus-visible {
   margin-bottom: 18px;
 }
 .project-management-toolbar {
+  justify-content: space-between;
   margin-bottom: 18px;
 }
 .project-management-toolbar .list-search {
