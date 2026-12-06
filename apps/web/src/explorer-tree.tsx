@@ -32,17 +32,27 @@ function RequirementDocumentIcon({ className }: { className?: string }) {
 export type ExplorerNode = {
   id: string;
   title: string;
-  kind?: 'all' | 'endpoint' | 'issue' | 'requirement' | 'ui-case';
+  kind?:
+    | 'all'
+    | 'endpoint'
+    | 'issue'
+    | 'requirement'
+    | 'ui-case'
+    | 'knowledge-space'
+    | 'knowledge-entry';
   detail?: string;
   count?: ReactNode;
   archived?: boolean;
   searchText?: string;
   children?: ExplorerNode[];
   hasUnloadedChildren?: boolean;
+  branch?: boolean;
 };
 
 function hasBranch(node: ExplorerNode) {
-  return Boolean(node.children?.length || node.hasUnloadedChildren);
+  return Boolean(
+    node.branch || node.children?.length || node.hasUnloadedChildren,
+  );
 }
 
 export function storedExplorerSetting(key: string): string | null {
@@ -270,7 +280,7 @@ export function ExplorerTree({
       const hasChildren = hasBranch(node);
       const action = renderAction?.(node);
       const Icon =
-        node.children || node.hasUnloadedChildren
+        node.branch || node.children || node.hasUnloadedChildren
           ? expanded
             ? FolderOpenOutlined
             : FolderOutlined
@@ -282,7 +292,9 @@ export function ExplorerTree({
                 ? ProfileOutlined
                 : node.kind === 'requirement'
                   ? RequirementDocumentIcon
-                  : FileTextOutlined;
+                  : node.kind === 'knowledge-entry'
+                    ? FileTextOutlined
+                    : FileTextOutlined;
       return (
         <li
           aria-expanded={hasChildren ? expanded : undefined}

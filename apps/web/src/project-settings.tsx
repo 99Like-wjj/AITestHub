@@ -18,6 +18,7 @@ import { z } from 'zod';
 import {
   membersListSchema,
   memberCandidatesSchema,
+  projectDeletionPreviewSchema,
   projectSchema,
   userSummarySchema,
   type Project,
@@ -30,6 +31,7 @@ import { uiLayers } from './ui-layers';
 import { AppIcon } from './app-icon';
 import { noAvailableProjects } from './project-availability';
 import { ResultListState } from './result-list';
+import { CommandDialog, useBusinessCommand } from './business-command';
 
 const userSearchSchema = z.object({ users: z.array(userSummarySchema) });
 const projectListSchema = z.object({ projects: z.array(projectSchema) });
@@ -527,6 +529,12 @@ export function ProjectSettings({
 }
 
 const createdProjectSchema = z.object({ project: projectSchema });
+const updatedProjectSchema = z.object({ project: projectSchema });
+const deletedProjectSchema = z.object({
+  projectId: z.uuid(),
+  deletedAt: z.iso.datetime(),
+  historyRetained: z.literal(true),
+});
 
 export function CreateProjectDialog({
   open,
@@ -659,6 +667,191 @@ export function CreateProjectDialog({
   );
 }
 
+function RenameProjectDialog({
+  project,
+  open,
+  onClose,
+  onSaved,
+}: {
+  project: Project;
+  open: boolean;
+  onClose: () => void;
+  onSaved: (project: Project) => Promise<void>;
+}) {
+  const [form] = Form.useForm<{ name: string }>();
+  const [dirty, setDirty] = useState(false);
+  const command = useBusinessCommand(
+    open ? `project-rename:${project.id}` : null,
+  );
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({ name: project.name });
+    setDirty(false);
+  }, [form, open, project.name]);
+  async function save() {
+    const values = await form.validateFields();
+    const result = await command.run((commandId) =>
+      api(
+        `/projects/${encodeURIComponent(project.id)}/name`,
+        {
+          method: 'PUT',
+          body: {
+            commandId,
+            name: values.name,
+            rowVersion: project.rowVersion,
+          },
+        },
+        updatedProjectSchema,
+      ),
+    );
+    if (result) {
+      await onSaved(result.project);
+      onClose();
+    }
+  }
+  return (
+    <CommandDialog
+      open={open}
+      title="编辑项目名称"
+      command={command}
+      dirty={dirty}
+      onClose={onClose}
+      onSave={() => void save()}
+      saveLabel="保存名称"
+      width={610}
+    >
+      <Form form={form} layout="vertical">
+        <Form.Item
+          name="name"
+          label="项目名称"
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              max: 200,
+              message: '请输入项目名称（不超过 200 字符）',
+            },
+          ]}
+        >
+          <Input autoFocus maxLength={200} onChange={() => setDirty(true)} />
+        </Form.Item>
+      </Form>
+      <Typography.Paragraph type="secondary">
+        项目编号、创建人、创建时间和已有历史身份保持不变。
+      </Typography.Paragraph>
+    </CommandDialog>
+  );
+}
+
+function DeleteProjectDialog({
+  project,
+  open,
+  onClose,
+  onDeleted,
+}: {
+  project: Project;
+  open: boolean;
+  onClose: () => void;
+  onDeleted: (projectId: string) => Promise<void>;
+}) {
+  const command = useBusinessCommand(
+    open ? `project-delete:${project.id}` : null,
+  );
+  const [preview, setPreview] =
+    useState<z.infer<typeof projectDeletionPreviewSchema>>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setPreview(undefined);
+    setError(undefined);
+    setLoading(true);
+    void api(
+      `/projects/${encodeURIComponent(project.id)}/deletion-preview`,
+      { signal: controller.signal },
+      projectDeletionPreviewSchema,
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setPreview(result);
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setError(describeError(failure));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [open, project.id]);
+  async function remove() {
+    if (!preview?.canDelete) return;
+    const result = await command.run((commandId) =>
+      api(
+        `/projects/${encodeURIComponent(project.id)}/delete`,
+        {
+          method: 'POST',
+          body: {
+            commandId,
+            rowVersion: preview.project.rowVersion,
+            scopeDigest: preview.scopeDigest,
+          },
+        },
+        deletedProjectSchema,
+      ),
+    );
+    if (result) {
+      await onDeleted(result.projectId);
+      onClose();
+    }
+  }
+  return (
+    <CommandDialog
+      open={open}
+      title={`删除项目 · ${project.name}`}
+      command={command}
+      dirty={false}
+      onClose={onClose}
+      onSave={() => void remove()}
+      saveLabel="删除空项目"
+      allowSave={Boolean(preview?.canDelete) && !loading}
+      busy={loading}
+      width={610}
+    >
+      {error && <Alert type="error" showIcon title={error} />}
+      {loading && (
+        <Typography.Paragraph>正在核对项目影响…</Typography.Paragraph>
+      )}
+      {preview && (
+        <>
+          <Alert
+            type={preview.canDelete ? 'warning' : 'error'}
+            showIcon
+            title={
+              preview.canDelete
+                ? '这是空项目，删除后将退出平台和顶部项目选择器。'
+                : '项目仍有其他成员或业务数据，不能删除。'
+            }
+            description={
+              preview.canDelete
+                ? '项目 UUID、创建审计和不可变历史继续保留。'
+                : preview.blockers.join('；')
+            }
+          />
+          {preview.categories.length > 0 && (
+            <Space wrap className="section-alert">
+              {preview.categories.map((category) => (
+                <Tag key={category.key}>
+                  {category.label} · {category.count}
+                </Tag>
+              ))}
+            </Space>
+          )}
+        </>
+      )}
+    </CommandDialog>
+  );
+}
+
 export function PlatformProjects({
   onRefresh,
 }: {
@@ -669,6 +862,8 @@ export function PlatformProjects({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState<Project>();
+  const [deleting, setDeleting] = useState<Project>();
   async function load(signal?: AbortSignal) {
     setLoading(true);
     try {
@@ -694,6 +889,17 @@ export function PlatformProjects({
   }, []);
   async function refreshProjects() {
     await load();
+    await onRefresh();
+  }
+  async function savedProject(project: Project) {
+    setProjects((rows) =>
+      rows.map((row) => (row.id === project.id ? project : row)),
+    );
+    await onRefresh();
+  }
+  async function deletedProject(projectId: string) {
+    setProjects((rows) => rows.filter((row) => row.id !== projectId));
+    setSelectedId((current) => (current === projectId ? undefined : current));
     await onRefresh();
   }
   const selected =
@@ -723,6 +929,8 @@ export function PlatformProjects({
         )}
         <Table<Project>
           rowKey="id"
+          tableLayout="fixed"
+          scroll={{ x: 720 }}
           loading={loading}
           dataSource={projects}
           locale={{
@@ -740,24 +948,53 @@ export function PlatformProjects({
           }}
           pagination={{ pageSize: 15 }}
           columns={[
-            { title: '项目名称', dataIndex: 'name' },
+            {
+              title: '项目名称',
+              dataIndex: 'name',
+              width: '38%',
+              render: (name: string) => (
+                <Typography.Text ellipsis={{ tooltip: name }}>
+                  {name}
+                </Typography.Text>
+              ),
+            },
             {
               title: '技术信息',
+              width: '32%',
               render: (_, project) => (
-                <details className="caption">
-                  <summary>项目编号</summary>
-                  <Typography.Text copyable code>
-                    {project.id}
-                  </Typography.Text>
-                </details>
+                <Typography.Text
+                  copyable={{ text: project.id }}
+                  ellipsis={{ tooltip: project.id }}
+                  code
+                  style={{ maxWidth: '100%' }}
+                >
+                  {project.id}
+                </Typography.Text>
               ),
             },
             {
               title: '管理',
+              width: '30%',
               render: (_, project) => (
-                <Button onClick={() => setSelectedId(project.id)}>
-                  管理成员
-                </Button>
+                <Space wrap>
+                  <Button
+                    type="primary"
+                    icon={<EditOutlined />}
+                    onClick={() => setRenaming(project)}
+                  >
+                    编辑
+                  </Button>
+                  <Button onClick={() => setSelectedId(project.id)}>
+                    成员
+                  </Button>
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={() => setDeleting(project)}
+                  >
+                    删除
+                  </Button>
+                </Space>
               ),
             },
           ]}
@@ -778,6 +1015,22 @@ export function PlatformProjects({
         onCreated={refreshProjects}
         onRefresh={refreshProjects}
       />
+      {renaming && (
+        <RenameProjectDialog
+          open
+          project={renaming}
+          onClose={() => setRenaming(undefined)}
+          onSaved={savedProject}
+        />
+      )}
+      {deleting && (
+        <DeleteProjectDialog
+          open
+          project={deleting}
+          onClose={() => setDeleting(undefined)}
+          onDeleted={deletedProject}
+        />
+      )}
     </Space>
   );
 }

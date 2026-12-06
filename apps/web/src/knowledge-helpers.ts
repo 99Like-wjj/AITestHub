@@ -14,6 +14,7 @@ export type KnowledgeDraft = {
   summary: string;
   tags: string;
   body: string;
+  bodyFormat: 'text' | 'markdown';
   configurationRefs: string;
   sourceRefs: string;
 };
@@ -22,6 +23,7 @@ export const emptyKnowledgeDraft = (): KnowledgeDraft => ({
   summary: '',
   tags: '',
   body: '',
+  bodyFormat: 'markdown',
   configurationRefs: '[]',
   sourceRefs: '[]',
 });
@@ -32,6 +34,7 @@ export const draftFromKnowledge = (
   summary: content.summary,
   tags: content.tags.join('\n'),
   body: content.body,
+  bodyFormat: content.bodyFormat,
   configurationRefs: JSON.stringify(content.configurationRefs, null, 2),
   sourceRefs: JSON.stringify(content.sourceRefs, null, 2),
 });
@@ -53,6 +56,7 @@ export function parseKnowledgeDraft(draft: KnowledgeDraft): KnowledgeContent {
       .map((value) => value.trim())
       .filter(Boolean),
     body: draft.body,
+    bodyFormat: draft.bodyFormat,
     configurationRefs: json(draft.configurationRefs, '配置引用'),
     sourceRefs: json(draft.sourceRefs, '来源引用'),
   });
@@ -62,6 +66,7 @@ export function parseKnowledgeDraft(draft: KnowledgeDraft): KnowledgeContent {
       summary: '索引摘要',
       tags: '标签',
       body: '正文',
+      bodyFormat: '正文格式',
       configurationRefs: '配置引用',
       sourceRefs: '来源引用',
     };

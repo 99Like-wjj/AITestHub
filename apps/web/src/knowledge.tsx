@@ -1,12 +1,12 @@
-import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { Modal, Tooltip } from 'antd';
+import { Dropdown, Modal } from 'antd';
 import { z } from 'zod';
 import {
   knowledgeSpacesResponseSchema,
   knowledgeSpaceResponseSchema,
-  knowledgeIndexResponseSchema,
+  knowledgeSpaceImpactSchema,
+  knowledgeTreeResponseSchema,
   knowledgeEntryResponseSchema,
   knowledgeHistoryResponseSchema,
   knowledgeRestorePreviewSchema,
@@ -25,6 +25,9 @@ import { useBusinessCommand } from './business-command';
 import { uiLayers } from './ui-layers';
 import { FilterToggle } from './filter-toggle';
 import { RecoveryBlock } from './recovery-block';
+import { AppIcon } from './app-icon';
+import { ExplorerTree, type ExplorerNode } from './explorer-tree';
+import { MarkdownDocumentPreview } from './markdown-document-preview';
 import type { Project } from './types';
 import {
   emptyKnowledgeDraft,
@@ -36,6 +39,7 @@ import {
 } from './knowledge-helpers';
 
 type KSpace = z.infer<typeof knowledgeSpaceResponseSchema>['space'];
+type KNode = z.infer<typeof knowledgeTreeResponseSchema>['nodes'][number];
 type EntryReply = z.infer<typeof knowledgeEntryResponseSchema>;
 type History = z.infer<typeof knowledgeHistoryResponseSchema>;
 type Comparison = z.infer<
@@ -330,6 +334,21 @@ function DraftFields({
           onChange={(event) => set('title', event.target.value)}
         />
       </label>
+      <label className="field-label mt">
+        正文格式
+        <select
+          value={value.bodyFormat}
+          onChange={(event) =>
+            onChange({
+              ...value,
+              bodyFormat: event.target.value === 'text' ? 'text' : 'markdown',
+            })
+          }
+        >
+          <option value="markdown">Markdown</option>
+          <option value="text">纯文本</option>
+        </select>
+      </label>
       {between}
       <label className="field-label mt">
         正文
@@ -382,7 +401,7 @@ function DraftFields({
         </div>
         <p className="caption mt">
           配置填写本项目的 configurationId 与 description。来源类型为
-          requirementVersion、file 或 url。
+          requirementVersion、file、url 或 knowledgeEntry。
         </p>
       </details>
     </>
@@ -392,12 +411,14 @@ function DraftFields({
 function SpaceEditor({
   target,
   existing,
+  initialParentId,
   onSaved,
   onClose,
   nested = false,
 }: {
   target: Target;
   existing?: KSpace;
+  initialParentId?: string;
   onSaved: (space: KSpace) => void;
   onClose: () => void;
   nested?: boolean;
@@ -418,7 +439,9 @@ function SpaceEditor({
             commandId,
             name,
             description,
-            ...(existing ? { rowVersion: existing.rowVersion } : {}),
+            ...(existing
+              ? { rowVersion: existing.rowVersion }
+              : { parentId: initialParentId ?? null }),
           },
         },
         knowledgeSpaceResponseSchema,
@@ -441,6 +464,9 @@ function SpaceEditor({
       zIndex={nested ? uiLayers.nestedDialog : uiLayers.dialog}
     >
       <p className="caption mb">写入项目：{target.project.name}</p>
+      {!existing && initialParentId && (
+        <p className="caption mb">新建在当前所选目录下。</p>
+      )}
       <fieldset
         disabled={command.pending || command.uncertain}
         style={{ border: 0, padding: 0, margin: 0 }}
@@ -930,6 +956,292 @@ function RemoveDialog({
         operation="knowledge.explicit-delete"
         command={command}
         schema={deleteKnowledgeEntryReceiptSchema}
+        onRecovered={onSaved}
+      />
+    </EditDialog>
+  );
+}
+
+function MoveKnowledgeDialog({
+  target,
+  node,
+  nodes,
+  onSaved,
+  onClose,
+}: {
+  target: Target;
+  node: KNode;
+  nodes: KNode[];
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const command = useBusinessCommand(target.session);
+  const [parentId, setParentId] = useState(node.parentId ?? '');
+  const spaces = nodes.filter(
+    (candidate): candidate is Extract<KNode, { kind: 'space' }> =>
+      candidate.kind === 'space' &&
+      !candidate.deleted &&
+      !candidate.archived &&
+      (node.kind !== 'space' ||
+        (candidate.id !== node.id &&
+          !candidate.path.some((item) => item.id === node.id))),
+  );
+  const baseline = node.parentId ?? '';
+  const operation =
+    node.kind === 'space' ? 'knowledge.spaces.move' : 'knowledge.move';
+  async function save() {
+    const result = await command.run(async (commandId) => {
+      if (node.kind === 'space')
+        return api(
+          `${base(target.project.id)}/spaces/${node.id}/move`,
+          {
+            method: 'POST',
+            body: {
+              commandId,
+              rowVersion: node.rowVersion,
+              parentId: parentId || null,
+              position: node.position,
+            },
+          },
+          knowledgeSpaceResponseSchema,
+        );
+      return api(
+        `${base(target.project.id)}/entries/${node.id}/move`,
+        {
+          method: 'POST',
+          body: {
+            commandId,
+            rowVersion: node.rowVersion,
+            spaceId: parentId,
+            position: 0,
+          },
+        },
+        knowledgeEntryResponseSchema,
+      );
+    });
+    if (result) onSaved();
+  }
+  return (
+    <EditDialog
+      title={`移动“${node.title}”`}
+      command={command}
+      dirty={parentId !== baseline}
+      onClose={onClose}
+      onSave={() => void save()}
+      saveLabel="移动"
+      allowSave={node.kind === 'space' || Boolean(parentId)}
+    >
+      <p>移动只改变目录位置，稳定 UUID、正文修订、来源和历史引用保持不变。</p>
+      <label className="field-label mt">
+        {node.kind === 'space' ? '目标父目录' : '目标子知识库'}
+        <select
+          value={parentId}
+          disabled={command.pending || command.uncertain}
+          onChange={(event) => setParentId(event.target.value)}
+        >
+          <option value="">项目知识根目录</option>
+          {spaces.map((space) => (
+            <option key={space.id} value={space.id}>
+              {space.path.map((item) => item.title).join(' / ')}
+            </option>
+          ))}
+        </select>
+      </label>
+      {node.kind === 'space' ? (
+        <Recovery
+          projectId={target.project.id}
+          operation={operation}
+          command={command}
+          schema={knowledgeSpaceResponseSchema}
+          onRecovered={onSaved}
+        />
+      ) : (
+        <Recovery
+          projectId={target.project.id}
+          operation={operation}
+          command={command}
+          schema={knowledgeEntryResponseSchema}
+          onRecovered={onSaved}
+        />
+      )}
+    </EditDialog>
+  );
+}
+
+function ArchiveKnowledgeDialog({
+  target,
+  node,
+  action,
+  onSaved,
+  onClose,
+}: {
+  target: Target;
+  node: KNode;
+  action: 'archive' | 'restore';
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const command = useBusinessCommand(target.session);
+  const operation =
+    node.kind === 'space'
+      ? action === 'archive'
+        ? 'knowledge.spaces.archive'
+        : 'knowledge.spaces.restore'
+      : action === 'archive'
+        ? 'knowledge.archive'
+        : 'knowledge.restore-entry';
+  async function save() {
+    const result = await command.run(async (commandId) => {
+      if (node.kind === 'space')
+        return api(
+          `${base(target.project.id)}/spaces/${node.id}/${action}`,
+          {
+            method: 'POST',
+            body: { commandId, rowVersion: node.rowVersion },
+          },
+          knowledgeSpaceResponseSchema,
+        );
+      return api(
+        `${base(target.project.id)}/entries/${node.id}/${action === 'archive' ? 'archive' : 'restore-entry'}`,
+        {
+          method: 'POST',
+          body: { commandId, rowVersion: node.rowVersion },
+        },
+        knowledgeEntryResponseSchema,
+      );
+    });
+    if (result) onSaved();
+  }
+  return (
+    <EditDialog
+      title={`${action === 'archive' ? '归档' : '恢复'}“${node.title}”`}
+      command={command}
+      dirty={false}
+      onClose={onClose}
+      onSave={() => void save()}
+      saveLabel={action === 'archive' ? '归档' : '恢复'}
+      danger={action === 'archive'}
+      zIndex={uiLayers.confirmation}
+    >
+      <p>
+        {action === 'archive'
+          ? node.kind === 'space'
+            ? '归档后整个子树退出普通目录、搜索和 AI 默认检索，历史引用继续保留。'
+            : '归档后此条目退出普通目录、搜索和 AI 默认检索，历史版本继续保留。'
+          : '恢复只恢复当前目录入口，不会恢复曾经单独删除的内容。'}
+      </p>
+      {node.kind === 'space' ? (
+        <Recovery
+          projectId={target.project.id}
+          operation={operation}
+          command={command}
+          schema={knowledgeSpaceResponseSchema}
+          onRecovered={onSaved}
+        />
+      ) : (
+        <Recovery
+          projectId={target.project.id}
+          operation={operation}
+          command={command}
+          schema={knowledgeEntryResponseSchema}
+          onRecovered={onSaved}
+        />
+      )}
+    </EditDialog>
+  );
+}
+
+function DeleteSpaceDialog({
+  target,
+  node,
+  onSaved,
+  onClose,
+}: {
+  target: Target;
+  node: Extract<KNode, { kind: 'space' }>;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const command = useBusinessCommand(target.session);
+  const [impact, setImpact] =
+    useState<z.infer<typeof knowledgeSpaceImpactSchema>>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    setLoading(true);
+    void api(
+      `${base(target.project.id)}/spaces/${node.id}/impact`,
+      { signal: abort.signal },
+      knowledgeSpaceImpactSchema,
+    )
+      .then((result) => {
+        if (!abort.signal.aborted) setImpact(result);
+      })
+      .catch((failure) => {
+        if (!abort.signal.aborted) setError(describeError(failure));
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setLoading(false);
+      });
+    return () => abort.abort();
+  }, [node.id, target.project.id]);
+  async function save() {
+    if (!impact?.canDelete) return;
+    const result = await command.run((commandId) =>
+      api(
+        `${base(target.project.id)}/spaces/${node.id}/delete`,
+        {
+          method: 'POST',
+          body: {
+            commandId,
+            rowVersion: node.rowVersion,
+            scopeDigest: impact.scopeDigest,
+          },
+        },
+        z.object({
+          space: knowledgeSpaceResponseSchema.shape.space,
+          historyRetained: z.literal(true),
+        }),
+      ),
+    );
+    if (result) onSaved();
+  }
+  return (
+    <EditDialog
+      title={`删除空子库“${node.title}”`}
+      command={command}
+      dirty={false}
+      onClose={onClose}
+      onSave={() => void save()}
+      saveLabel="删除空子库"
+      danger
+      allowSave={Boolean(impact?.canDelete) && !loading}
+      zIndex={uiLayers.confirmation}
+    >
+      {loading && <p>正在核对子库内容…</p>}
+      {error && <Notice error>{error}</Notice>}
+      {impact && (
+        <>
+          <p>
+            子目录 {impact.childSpaceCount}，知识条目 {impact.entryCount}
+            （含删除历史 {impact.deletedEntryCount}），比较{' '}
+            {impact.comparisonCount}
+            ，选择回执 {impact.selectionCount}。
+          </p>
+          {!impact.canDelete && (
+            <Notice error>{impact.blockers.join('；')}</Notice>
+          )}
+        </>
+      )}
+      <Recovery
+        projectId={target.project.id}
+        operation="knowledge.spaces.delete-empty"
+        command={command}
+        schema={z.object({
+          space: knowledgeSpaceResponseSchema.shape.space,
+          historyRetained: z.literal(true),
+        })}
         onRecovered={onSaved}
       />
     </EditDialog>
@@ -1624,14 +1936,10 @@ function CompareDialog({
 function ExportDialog({
   project,
   entries,
-  hasMore,
-  onMore,
   onClose,
 }: {
   project: Project;
-  entries: KnowledgeIndexItem[];
-  hasMore: boolean;
-  onMore: () => void;
+  entries: KNode[];
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -1643,7 +1951,8 @@ function ExportDialog({
     try {
       const selection = selected.map((id) => {
         const entry = entries.find((item) => item.id === id);
-        if (!entry) throw new Error('所选索引已变化，请重新核对范围。');
+        if (!entry || entry.kind !== 'entry')
+          throw new Error('所选索引已变化，请重新核对范围。');
         return { entryId: entry.id, revisionId: entry.revisionId };
       });
       const response = await fetch(
@@ -1701,7 +2010,7 @@ function ExportDialog({
       {error && <Notice error>{error}</Notice>}
       <div className="stack mt">
         {entries
-          .filter((entry) => !entry.deleted)
+          .filter((entry) => entry.kind === 'entry' && !entry.deleted)
           .map((entry) => (
             <label key={entry.id} className="row">
               <input
@@ -1724,25 +2033,41 @@ function ExportDialog({
             </label>
           ))}
       </div>
-      {hasMore && (
-        <div className="mt">
-          <Button disabled={busy} onClick={onMore}>
-            加载更多轻索引以选择范围
-          </Button>
-        </div>
-      )}
     </Dialog>
   );
 }
 
+function explorerNodes(nodes: KNode[]): ExplorerNode[] {
+  const children = new Map<string | null, KNode[]>();
+  for (const node of nodes) {
+    const key = node.parentId;
+    children.set(key, [...(children.get(key) ?? []), node]);
+  }
+  const branch = (parentId: string | null): ExplorerNode[] =>
+    (children.get(parentId) ?? []).map((node) => ({
+      id: node.id,
+      title: node.title,
+      kind: node.kind === 'space' ? 'knowledge-space' : 'knowledge-entry',
+      ...(node.kind === 'entry' && node.revisionNo
+        ? { detail: `r${node.revisionNo}` }
+        : {}),
+      archived: node.archived,
+      branch: node.kind === 'space',
+      searchText: [node.summary, ...node.tags, ...node.path.map((p) => p.title)]
+        .filter(Boolean)
+        .join(' '),
+      ...(node.kind === 'space' ? { children: branch(node.id) } : {}),
+    }));
+  return branch(null);
+}
+
 export function KnowledgePage({ project }: { project: Project }) {
-  const [spaces, setSpaces] = useState<KSpace[]>([]);
-  const [spaceId, setSpaceId] = useState('');
+  const [nodes, setNodes] = useState<KNode[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedEntry, setSelectedEntry] = useState<EntryReply>();
   const [query, setQuery] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [entries, setEntries] = useState<KnowledgeIndexItem[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -1754,6 +2079,7 @@ export function KnowledgePage({ project }: { project: Project }) {
   const [spaceEditor, setSpaceEditor] = useState<{
     target: Target;
     existing?: KSpace;
+    initialParentId?: string;
   }>();
   const [history, setHistory] = useState<{
     target: Target;
@@ -1764,6 +2090,13 @@ export function KnowledgePage({ project }: { project: Project }) {
     target: Target;
     entry: KnowledgeIndexItem;
   }>();
+  const [moving, setMoving] = useState<KNode>();
+  const [archiving, setArchiving] = useState<{
+    node: KNode;
+    action: 'archive' | 'restore';
+  }>();
+  const [deletingSpace, setDeletingSpace] =
+    useState<Extract<KNode, { kind: 'space' }>>();
   const [compare, setCompare] = useState<{
     target: Target;
     initialSpaceId: string;
@@ -1771,21 +2104,24 @@ export function KnowledgePage({ project }: { project: Project }) {
     comparison?: Comparison;
   }>();
   const [linkedHash, setLinkedHash] = useState(window.location.hash);
+  const [exporting, setExporting] = useState<Project>();
+  const currentProject = useRef(project.id);
+  currentProject.current = project.id;
   useEffect(() => {
     const follow = () => setLinkedHash(window.location.hash);
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   }, []);
   useEffect(() => {
-    const query = new URLSearchParams(linkedHash.split('?')[1]);
-    const raw = query.get('comparisonId');
+    const params = new URLSearchParams(linkedHash.split('?')[1]);
+    const raw = params.get('comparisonId');
     if (!raw) return;
     const id = idSchema.safeParse(raw);
     if (!id.success) {
       setError('知识比较链接的标识无效。');
       return;
     }
-    if (query.get('projectId') !== project.id) {
+    if (params.get('projectId') !== project.id) {
       setError('此比较链接的项目当前不可访问或尚未选中。');
       return;
     }
@@ -1807,58 +2143,30 @@ export function KnowledgePage({ project }: { project: Project }) {
         if (!abort.signal.aborted) setError(describeError(failure));
       });
     return () => abort.abort();
-  }, [project.id, linkedHash]);
-  const [exporting, setExporting] = useState<Project>();
-  const generation = useRef(0);
-  const currentProject = useRef(project.id);
-  currentProject.current = project.id;
-  useEffect(() => {
-    setSpaceId('');
-    setQuery('');
-    setEntries([]);
-    setSpaces([]);
-    setError('');
-    setExporting(undefined);
-  }, [project.id]);
+  }, [project, linkedHash]);
   useEffect(() => {
     const abort = new AbortController();
-    void api(
-      `${base(project.id)}/spaces`,
-      { signal: abort.signal },
-      knowledgeSpacesResponseSchema,
-    )
-      .then((result) => {
-        if (!abort.signal.aborted) setSpaces(result.spaces);
-      })
-      .catch((failure) => {
-        if (!abort.signal.aborted) setError(describeError(failure));
-      });
-    return () => abort.abort();
-  }, [project.id, refresh]);
-  useEffect(() => {
-    const abort = new AbortController();
-    generation.current++;
     setLoading(true);
-    setEntries([]);
-    setCursor(null);
     setError('');
     const params = new URLSearchParams({
-      query,
+      includeArchived: String(includeArchived),
       includeDeleted: String(includeDeleted),
-      limit: '50',
-      ...(spaceId ? { spaceId } : {}),
+      limit: '2000',
     });
     void api(
-      `${base(project.id)}/entries?${params}`,
+      `${base(project.id)}/tree?${params}`,
       { signal: abort.signal },
-      knowledgeIndexResponseSchema,
+      knowledgeTreeResponseSchema,
     )
       .then((result) => {
-        if (!abort.signal.aborted) {
-          setEntries(result.entries);
-          setCursor(result.nextCursor);
-          setHasMore(result.hasMore);
-        }
+        if (abort.signal.aborted) return;
+        setNodes(result.nodes);
+        setSelectedId((current) =>
+          current && result.nodes.some((node) => node.id === current)
+            ? current
+            : (result.nodes.find((node) => node.kind === 'entry')?.id ??
+              result.nodes[0]?.id),
+        );
       })
       .catch((failure) => {
         if (!abort.signal.aborted) setError(describeError(failure));
@@ -1867,49 +2175,32 @@ export function KnowledgePage({ project }: { project: Project }) {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, [project.id, spaceId, query, includeDeleted, refresh]);
-  function more() {
-    if (!cursor || loading) return;
-    const epoch = generation.current;
-    setLoading(true);
-    const params = new URLSearchParams({
-      query,
-      includeDeleted: String(includeDeleted),
-      limit: '50',
-      afterId: cursor,
-      ...(spaceId ? { spaceId } : {}),
-    });
+  }, [project.id, includeArchived, includeDeleted, refresh]);
+  const selected = nodes.find((node) => node.id === selectedId);
+  useEffect(() => {
+    setSelectedEntry(undefined);
+    if (!selected || selected.kind !== 'entry' || selected.deleted) return;
+    const abort = new AbortController();
     void api(
-      `${base(project.id)}/entries?${params}`,
-      {},
-      knowledgeIndexResponseSchema,
+      `${base(project.id)}/entries/${selected.id}?revisionId=${encodeURIComponent(selected.revisionId)}`,
+      { signal: abort.signal },
+      knowledgeEntryResponseSchema,
     )
       .then((result) => {
-        if (generation.current === epoch) {
-          setEntries((items) => [
-            ...items,
-            ...result.entries.filter(
-              (entry) => !items.some((item) => item.id === entry.id),
-            ),
-          ]);
-          setCursor(result.nextCursor);
-          setHasMore(result.hasMore);
-        }
+        if (!abort.signal.aborted) setSelectedEntry(result);
       })
       .catch((failure) => {
-        if (generation.current === epoch) setError(describeError(failure));
-      })
-      .finally(() => {
-        if (generation.current === epoch) setLoading(false);
+        if (!abort.signal.aborted) setError(describeError(failure));
       });
-  }
+    return () => abort.abort();
+  }, [project.id, selected?.id, selected?.revisionId, selected?.deleted]);
   function changed(target: Project) {
     if (currentProject.current === target.id) setRefresh((value) => value + 1);
   }
-  function edit(entry: KnowledgeIndexItem) {
+  function edit(node: Extract<KNode, { kind: 'entry' }>) {
     const target = { project, session: crypto.randomUUID() };
     void api(
-      `${base(project.id)}/entries/${entry.id}`,
+      `${base(project.id)}/entries/${node.id}`,
       {},
       knowledgeEntryResponseSchema,
     )
@@ -1921,34 +2212,137 @@ export function KnowledgePage({ project }: { project: Project }) {
             initialSpaceId: existing.entry.spaceId,
           });
       })
-      .catch((failure) => {
-        if (currentProject.current === target.project.id)
-          setError(describeError(failure));
-      });
+      .catch((failure) => setError(describeError(failure)));
   }
-  function prepareRemove(entry: KnowledgeIndexItem) {
+  function prepareRemove(node: Extract<KNode, { kind: 'entry' }>) {
     const target = { project, session: crypto.randomUUID() };
     void api(
-      `${base(project.id)}/entries/${entry.id}/history`,
+      `${base(project.id)}/entries/${node.id}/history`,
       {},
       knowledgeHistoryResponseSchema,
     )
-      .then((result) => {
-        if (result.entry.deleted) throw new Error('条目已删除，请查看历史。');
-        if (currentProject.current === target.project.id)
-          setRemove({ target, entry: result.entry });
-      })
-      .catch((failure) => {
-        if (currentProject.current === target.project.id)
-          setError(describeError(failure));
-      });
+      .then((result) => setRemove({ target, entry: result.entry }))
+      .catch((failure) => setError(describeError(failure)));
   }
-  const selectedSpace = spaces.find(
-    (space) => space.id === spaceId && space.projectId === project.id,
+  function followKnowledgeLink(href: string) {
+    const parsed = new URL(href, window.location.href);
+    if (!parsed.hash.startsWith('#knowledge?')) {
+      window.open(href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const params = new URLSearchParams(parsed.hash.split('?')[1]);
+    const entryId = params.get('entryId');
+    const revisionId = params.get('revisionId');
+    if (
+      !entryId ||
+      (params.get('projectId') && params.get('projectId') !== project.id)
+    )
+      return;
+    const target = nodes.find(
+      (node) => node.id === entryId && node.kind === 'entry',
+    );
+    if (!target) {
+      setError('目标知识当前未加载、已失权或不在所选筛选范围。');
+      return;
+    }
+    setSelectedId(target.id);
+    if (revisionId && revisionId !== target.revisionId)
+      setError('链接固定的是历史修订，当前目录只加载当前修订。');
+  }
+  const selectedSpace =
+    selected?.kind === 'space'
+      ? (selected as Extract<KNode, { kind: 'space' }>)
+      : undefined;
+  const initialSpaceId =
+    selected?.kind === 'space' ? selected.id : (selected?.parentId ?? '');
+  const treeNodes = explorerNodes(nodes);
+  const entryNodes = nodes.filter(
+    (node): node is Extract<KNode, { kind: 'entry' }> =>
+      node.kind === 'entry' && !node.deleted,
   );
-  const visibleEntries = entries.filter(
-    (entry) => entry.projectId === project.id,
-  );
+  function nodeMenu(explorerNode: ExplorerNode) {
+    const node = nodes.find((candidate) => candidate.id === explorerNode.id);
+    if (!node) return null;
+    const items =
+      node.kind === 'space'
+        ? [
+            {
+              key: 'create',
+              label: '新建子知识库',
+            },
+            { key: 'edit', label: '编辑目录' },
+            { key: 'move', label: '移动目录' },
+            {
+              key: node.archived ? 'restore' : 'archive',
+              label: node.archived ? '恢复目录' : '归档目录',
+            },
+            { key: 'delete', label: '删除空子库', danger: true },
+          ]
+        : [
+            { key: 'edit', label: '查看 / 编辑' },
+            { key: 'move', label: '移动知识' },
+            {
+              key: node.archived ? 'restore' : 'archive',
+              label: node.archived ? '恢复知识' : '归档知识',
+            },
+            { key: 'history', label: '版本历史' },
+            { key: 'delete', label: '删除知识', danger: true },
+          ];
+    return (
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items,
+          onClick: ({ key }) => {
+            if (key === 'create' && node.kind === 'space')
+              setSpaceEditor({
+                target: { project, session: crypto.randomUUID() },
+                initialParentId: node.id,
+              });
+            if (key === 'edit')
+              node.kind === 'space'
+                ? setSpaceEditor({
+                    target: { project, session: crypto.randomUUID() },
+                    existing: {
+                      id: node.id,
+                      projectId: node.projectId,
+                      parentId: node.parentId,
+                      name: node.title,
+                      description: node.summary,
+                      position: node.position,
+                      rowVersion: node.rowVersion,
+                      archived: node.archived,
+                      deleted: node.deleted,
+                      createdAt: new Date().toISOString(),
+                    },
+                  })
+                : edit(node);
+            if (key === 'move') setMoving(node);
+            if (key === 'archive' || key === 'restore')
+              setArchiving({ node, action: key });
+            if (key === 'history' && node.kind === 'entry')
+              setHistory({
+                target: { project, session: crypto.randomUUID() },
+                entryId: node.id,
+              });
+            if (key === 'delete')
+              node.kind === 'space'
+                ? setDeletingSpace(node)
+                : prepareRemove(node);
+          },
+        }}
+      >
+        <button
+          className="iconbtn"
+          type="button"
+          title="目录操作"
+          aria-label={`${node.title}操作`}
+        >
+          <AppIcon name="more" />
+        </button>
+      </Dropdown>
+    );
+  }
   return (
     <div className="knowledge-page">
       <div className="heading">
@@ -1959,9 +2353,7 @@ export function KnowledgePage({ project }: { project: Project }) {
         <div className="row wrap">
           <Button
             icon="download"
-            disabled={
-              loading || !visibleEntries.some((entry) => !entry.deleted)
-            }
+            disabled={loading || !entryNodes.length}
             onClick={() => setExporting(project)}
           >
             导出知识包
@@ -1971,7 +2363,7 @@ export function KnowledgePage({ project }: { project: Project }) {
             onClick={() =>
               setCompare({
                 target: { project, session: crypto.randomUUID() },
-                initialSpaceId: selectedSpace?.id ?? '',
+                initialSpaceId,
               })
             }
           >
@@ -1983,7 +2375,7 @@ export function KnowledgePage({ project }: { project: Project }) {
             onClick={() =>
               setEditor({
                 target: { project, session: crypto.randomUUID() },
-                initialSpaceId: selectedSpace?.id ?? '',
+                initialSpaceId,
               })
             }
           >
@@ -1992,62 +2384,36 @@ export function KnowledgePage({ project }: { project: Project }) {
         </div>
       </div>
       <div className="row wrap mb knowledge-filters">
-        <label className="field-label">
-          子知识库
-          <select
-            value={spaceId}
-            onChange={(event) => setSpaceId(event.target.value)}
-          >
-            <option value="">全部子知识库</option>
-            {spaces.map((space) => (
-              <option key={space.id} value={space.id}>
-                {space.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="field-label grow">
-          检索标题、标签或正文
+          检索标题、标签、路径或正文
           <input
             className="field"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="输入关键词，列表仅返回轻索引"
+            placeholder="输入关键词，树只展示轻索引"
           />
         </label>
-        <div className="row wrap knowledge-filter-actions">
-          <Tooltip title="显示已删除的条目" trigger={['hover', 'focus']}>
-            <span>
-              <FilterToggle
-                label="显示已删除条目"
-                checked={includeDeleted}
-                onChange={setIncludeDeleted}
-              />
-            </span>
-          </Tooltip>
-          <Button
-            icon="plus"
-            onClick={() =>
-              setSpaceEditor({
-                target: { project, session: crypto.randomUUID() },
-              })
-            }
-          >
-            新增子库
-          </Button>
-          {selectedSpace && (
-            <Button
-              onClick={() =>
-                setSpaceEditor({
-                  target: { project, session: crypto.randomUUID() },
-                  existing: selectedSpace,
-                })
-              }
-            >
-              编辑子库
-            </Button>
-          )}
-        </div>
+        <FilterToggle
+          label="显示已归档"
+          checked={includeArchived}
+          onChange={setIncludeArchived}
+        />
+        <FilterToggle
+          label="显示已删除条目"
+          checked={includeDeleted}
+          onChange={setIncludeDeleted}
+        />
+        <Button
+          icon="plus"
+          onClick={() =>
+            setSpaceEditor({
+              target: { project, session: crypto.randomUUID() },
+              ...(selectedSpace ? { initialParentId: selectedSpace.id } : {}),
+            })
+          }
+        >
+          新增子库
+        </Button>
       </div>
       {error && (
         <Notice error>
@@ -2057,98 +2423,130 @@ export function KnowledgePage({ project }: { project: Project }) {
             disabled={loading}
             onClick={() => setRefresh((value) => value + 1)}
           >
-            重新读取知识索引
+            重新读取知识树
           </Button>
         </Notice>
       )}
-      {loading && !entries.length && (
-        <div className="empty">
-          <p>正在读取轻索引…</p>
-        </div>
-      )}
-      <div className="two">
-        {visibleEntries.map((entry) => (
-          <section className="card pad" key={entry.id}>
-            <div className="between">
-              <span className="badge">
-                {spaces.find((space) => space.id === entry.spaceId)?.name ??
-                  '项目子库'}
-              </span>
-              <span className="caption">
-                r{entry.revisionNo}
-                {entry.deleted ? ' · 已删除' : ''}
-              </span>
-            </div>
-            <h2 className="mt">{entry.title}</h2>
-            <p className="caption mt">
-              {entry.summary
-                ? `${Array.from(entry.summary).slice(0, 100).join('')}${Array.from(entry.summary).length > 100 ? '…' : ''}`
-                : '尚未填写索引摘要；点击后按需读取正文。'}
-            </p>
-            <div className="row mt">
-              {!entry.deleted && (
-                <Button kind="small" onClick={() => edit(entry)}>
-                  查看 / 编辑
-                </Button>
-              )}
-              {entry.deleted && (
-                <Button
-                  kind="small"
-                  onClick={() =>
-                    setHistory({
-                      target: { project, session: crypto.randomUUID() },
-                      entryId: entry.id,
-                      restoreMode: true,
-                    })
-                  }
-                >
-                  恢复条目
-                </Button>
-              )}
-              <Button
-                kind="small"
-                onClick={() =>
-                  setHistory({
-                    target: { project, session: crypto.randomUUID() },
-                    entryId: entry.id,
-                  })
-                }
-              >
-                版本历史
-              </Button>
-              {!entry.deleted && (
-                <Button
-                  kind="small danger"
-                  onClick={() => prepareRemove(entry)}
-                >
-                  删除
-                </Button>
-              )}
-            </div>
-          </section>
-        ))}
-      </div>
-      {!loading && !error && !entries.length && (
-        <div className="card">
-          <ResultListState
-            state={query ? 'no-match' : 'empty'}
-            title={query ? '没有匹配的知识条目' : '暂无项目知识'}
-            icon={<Icon name="book" />}
-            description={
-              query ? '调整检索条件后重新查看。' : '可以新增或导入知识条目。'
-            }
+      <div className="knowledge-tree-layout">
+        <section className="knowledge-tree-panel">
+          <div className="knowledge-tree-head">
+            <strong>知识目录</strong>
+            <span className="caption">
+              {nodes.length} 个节点{loading ? ' · 正在读取…' : ''}
+            </span>
+          </div>
+          <ExplorerTree
+            nodes={treeNodes}
+            selected={selectedId ?? null}
+            onSelect={setSelectedId}
+            search={query}
+            label="项目知识目录"
+            renderAction={nodeMenu}
+            emptyText={query ? '没有匹配的知识节点' : '暂无项目知识'}
           />
-        </div>
-      )}
-      <div className="between mt">
-        <span className="caption">
-          已加载 {entries.length} 条{hasMore ? '，仍有更多条目' : ''}。
-        </span>
-        {hasMore && (
-          <Button disabled={loading} onClick={more}>
-            {loading ? '正在加载…' : '加载更多'}
-          </Button>
-        )}
+        </section>
+        <section className="knowledge-detail-panel">
+          {!selected ? (
+            <div className="empty">
+              <Icon name="book" />
+              <h2>暂无项目知识</h2>
+              <p>可以新增知识或导入比较。</p>
+            </div>
+          ) : (
+            <>
+              <div className="knowledge-detail-head">
+                <div className="caption">
+                  {selected.path.map((item) => item.title).join(' / ')}
+                </div>
+                <div className="between">
+                  <div>
+                    <h2>{selected.title}</h2>
+                    <p className="caption">
+                      {selected.summary || '尚未填写索引摘要。'}
+                    </p>
+                  </div>
+                  <div className="row wrap">
+                    {selected.kind === 'entry' && !selected.deleted && (
+                      <Button kind="small" onClick={() => edit(selected)}>
+                        编辑
+                      </Button>
+                    )}
+                    <Button kind="small" onClick={() => setMoving(selected)}>
+                      移动
+                    </Button>
+                    {selected.kind === 'entry' && (
+                      <Button
+                        kind="small"
+                        onClick={() =>
+                          setHistory({
+                            target: { project, session: crypto.randomUUID() },
+                            entryId: selected.id,
+                            restoreMode: selected.deleted,
+                          })
+                        }
+                      >
+                        {selected.deleted ? '恢复条目' : '版本历史'}
+                      </Button>
+                    )}
+                    <Button
+                      kind="small"
+                      onClick={() =>
+                        setArchiving({
+                          node: selected,
+                          action: selected.archived ? 'restore' : 'archive',
+                        })
+                      }
+                    >
+                      {selected.archived ? '恢复' : '归档'}
+                    </Button>
+                  </div>
+                </div>
+                <div className="row wrap mt">
+                  <span className="badge">
+                    {selected.kind === 'space'
+                      ? '子知识库'
+                      : `r${selected.revisionNo}`}
+                  </span>
+                  {selected.tags.map((tag) => (
+                    <span key={tag} className="badge">
+                      {tag}
+                    </span>
+                  ))}
+                  {selected.archived && (
+                    <span className="badge amber">已归档</span>
+                  )}
+                  {selected.deleted && (
+                    <span className="badge red">已删除</span>
+                  )}
+                </div>
+              </div>
+              <div className="knowledge-detail-body">
+                {selected.kind === 'space' ? (
+                  <div className="empty">
+                    <Icon name="book" />
+                    <h2>{selected.title}</h2>
+                    <p>{selected.summary || '这个目录还没有说明。'}</p>
+                    <p className="caption">
+                      {selected.childCount} 个子目录 · {selected.entryCount}{' '}
+                      条知识
+                    </p>
+                  </div>
+                ) : selected.deleted ? (
+                  <Notice>此条目已删除，可从版本历史恢复。</Notice>
+                ) : selectedEntry && selectedEntry.entry.id === selected.id ? (
+                  <MarkdownDocumentPreview
+                    text={
+                      selectedEntry.revision.content.body || '此修订没有正文。'
+                    }
+                    onLink={followKnowledgeLink}
+                  />
+                ) : (
+                  <p className="caption">正在读取正文…</p>
+                )}
+              </div>
+            </>
+          )}
+        </section>
       </div>
       {editor && (
         <EntryEditor
@@ -2199,6 +2597,41 @@ export function KnowledgePage({ project }: { project: Project }) {
           }}
         />
       )}
+      {moving && (
+        <MoveKnowledgeDialog
+          target={{ project, session: crypto.randomUUID() }}
+          node={moving}
+          nodes={nodes}
+          onClose={() => setMoving(undefined)}
+          onSaved={() => {
+            changed(project);
+            setMoving(undefined);
+          }}
+        />
+      )}
+      {archiving && (
+        <ArchiveKnowledgeDialog
+          target={{ project, session: crypto.randomUUID() }}
+          node={archiving.node}
+          action={archiving.action}
+          onClose={() => setArchiving(undefined)}
+          onSaved={() => {
+            changed(project);
+            setArchiving(undefined);
+          }}
+        />
+      )}
+      {deletingSpace && (
+        <DeleteSpaceDialog
+          target={{ project, session: crypto.randomUUID() }}
+          node={deletingSpace}
+          onClose={() => setDeletingSpace(undefined)}
+          onSaved={() => {
+            changed(project);
+            setDeletingSpace(undefined);
+          }}
+        />
+      )}
       {compare && (
         <CompareDialog
           key={compare.target.session}
@@ -2223,18 +2656,13 @@ export function KnowledgePage({ project }: { project: Project }) {
               setLinkedHash(window.location.hash);
             }
           }}
-          onChanged={() => {
-            if (currentProject.current === compare.target.project.id)
-              setRefresh((value) => value + 1);
-          }}
+          onChanged={() => changed(compare.target.project)}
         />
       )}
       {exporting && (
         <ExportDialog
           project={exporting}
-          entries={visibleEntries}
-          hasMore={hasMore}
-          onMore={more}
+          entries={nodes}
           onClose={() => setExporting(undefined)}
         />
       )}

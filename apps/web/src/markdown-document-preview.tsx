@@ -61,7 +61,13 @@ function MarkdownDiagram({
   );
 }
 
-export function MarkdownDocumentPreview({ text }: { text: string }) {
+export function MarkdownDocumentPreview({
+  text,
+  onLink,
+}: {
+  text: string;
+  onLink?: (href: string) => void;
+}) {
   const renderer = useRef<MarkdownDiagramRenderer | null>(null);
   const [dark, setDark] = useState(
     () => document.documentElement.dataset.theme === 'dark',
@@ -105,9 +111,20 @@ export function MarkdownDocumentPreview({ text }: { text: string }) {
         }
         return <pre>{children}</pre>;
       },
-      a: ({ children }) => (
-        <span className="markdown-document-link">{children}</span>
-      ),
+      a: ({ children, href }) =>
+        href && onLink ? (
+          <a
+            href={href}
+            onClick={(event) => {
+              event.preventDefault();
+              onLink(href);
+            }}
+          >
+            {children}
+          </a>
+        ) : (
+          <span className="markdown-document-link">{children}</span>
+        ),
       img: ({ alt }) => (
         <span className="markdown-document-link">
           [图片：{alt || '外链图片不自动载入'}]
@@ -119,7 +136,7 @@ export function MarkdownDocumentPreview({ text }: { text: string }) {
         </div>
       ),
     }),
-    [dark, render],
+    [dark, onLink, render],
   );
   return (
     <article className="markdown-document-preview">

@@ -108,6 +108,55 @@ a:focus-visible {
 .knowledge-filter-actions {
   max-width: 100%;
 }
+.knowledge-tree-layout {
+  display: grid;
+  grid-template-columns: minmax(245px, 292px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.knowledge-tree-panel,
+.knowledge-detail-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.knowledge-tree-panel {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 150px);
+  overflow: auto;
+  padding: 13px 9px;
+}
+.knowledge-tree-head,
+.knowledge-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.knowledge-tree-head {
+  padding: 6px 10px 10px;
+}
+.knowledge-detail-panel {
+  min-height: 610px;
+}
+.knowledge-detail-head {
+  padding: 20px 22px 15px;
+  border-bottom: 1px solid var(--line);
+  flex-direction: column;
+}
+.knowledge-detail-head h2,
+.knowledge-detail-head p {
+  margin: 0;
+}
+.knowledge-detail-body {
+  min-width: 0;
+}
+.knowledge-detail-body > .empty {
+  min-height: 430px;
+}
 .brand-slot {
   height: 80px;
   display: flex;
@@ -790,14 +839,20 @@ a:focus-visible {
   border-radius: 8px;
 }
 .topbar .project-select.ant-select {
-  padding: 4px 25px 4px 0 !important;
-  min-height: 28px;
-  height: auto;
+  padding: 0 !important;
+  min-height: 35px;
+  height: 35px;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
+  display: flex;
+  align-items: center;
 }
 .topbar .project-select .ant-select-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 650;
 }
@@ -1002,12 +1057,20 @@ body {
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  padding: 4px 25px 4px 0 !important;
-  height: auto;
+  padding: 0 25px 0 0 !important;
+  min-width: 0;
+  height: 35px;
+  display: flex;
+  align-items: center;
 }
 .topbar .project-select .ant-select-selection-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 650;
+  line-height: 28px;
   padding-inline-end: 0 !important;
 }
 .profile-button.ant-btn {
@@ -2490,6 +2553,26 @@ body {
   margin-top: 9px;
   font-size: 11px;
   color: var(--muted);
+}
+@media (max-width: 1000px) {
+  .knowledge-tree-layout {
+    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .knowledge-tree-layout {
+    grid-template-columns: 1fr;
+  }
+  .knowledge-tree-panel {
+    position: static;
+    max-height: 300px;
+  }
+  .knowledge-detail-panel {
+    min-height: 0;
+  }
+  .knowledge-detail-head {
+    padding: 18px 16px 14px;
+  }
 }
 @media (hover: none), (pointer: coarse) {
   .user-workspace-sidebar .sidebar-action-row {
