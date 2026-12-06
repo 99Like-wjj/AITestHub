@@ -459,6 +459,7 @@ export function ApiScriptLibraryPanel({
         />
       )}
       <Table<Script>
+        className="api-script-table"
         rowKey="scriptId"
         loading={loading}
         dataSource={scripts}
@@ -482,7 +483,7 @@ export function ApiScriptLibraryPanel({
             title: '脚本名称',
             dataIndex: 'title',
             render: (title: string, script) => (
-              <div>
+              <div className="api-script-name">
                 <Typography.Text strong>{title}</Typography.Text>
                 {script.archivedAt && (
                   <Tag className="ml" color="orange">
@@ -494,10 +495,12 @@ export function ApiScriptLibraryPanel({
           },
           {
             title: '当前修订',
+            responsive: ['sm'],
             render: (_, script) => `r${script.revisionNo}`,
           },
           {
             title: '最近更新',
+            responsive: ['sm'],
             render: (_, script) => <BeijingTime value={script.updatedAt} />,
           },
           {
