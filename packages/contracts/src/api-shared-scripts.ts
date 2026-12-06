@@ -25,6 +25,7 @@ export const apiSharedScriptSourceSchema = apiSharedScriptReferenceSchema.extend
 export const apiSharedScriptListInputSchema = z.strictObject({
   keyword: z.string().trim().min(1).max(200).optional(),
   afterScriptId: idSchema.optional(),
+  includeArchived: z.boolean().default(false),
 });
 export const apiSharedScriptGetInputSchema = z.strictObject({
   scriptId: idSchema,
@@ -37,14 +38,35 @@ export const apiSharedScriptReviseInputSchema = writable.extend({
   baseRevisionId: idSchema,
   rowVersion: persistedRowVersionSchema,
 });
+export const archiveApiSharedScriptInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  scriptId: idSchema,
+  rowVersion: persistedRowVersionSchema,
+});
+export const deleteApiSharedScriptInputSchema =
+  archiveApiSharedScriptInputSchema.safeExtend({
+    scopeDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  });
 export const apiSharedScriptSchema = z.strictObject({
   scriptId: idSchema,
   title: titleSchema,
   currentRevisionId: idSchema,
   revisionNo,
   rowVersion: persistedRowVersionSchema,
+  archivedAt: timestampSchema.nullable(),
+  deletedAt: timestampSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
+});
+export const apiSharedScriptImpactPreviewSchema = z.strictObject({
+  scopeDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  script: apiSharedScriptSchema,
+  revisionCount: z.number().int().nonnegative(),
+  currentReferenceCount: z.number().int().nonnegative(),
+  historicalReferenceCount: z.number().int().nonnegative(),
+  canArchive: z.boolean(),
+  canDelete: z.boolean(),
+  blockers: z.array(z.string().max(1000)).max(20),
 });
 const revisionSummary = z.strictObject({
   revisionId: idSchema,

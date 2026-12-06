@@ -37,7 +37,14 @@ export const knowledgeSourceRefSchema = z.discriminatedUnion('kind', [
     url: sourceUrl,
     note: z.string().max(2000),
   }),
+  z.strictObject({
+    kind: z.literal('knowledgeEntry'),
+    entryId: idSchema,
+    revisionId: idSchema.nullable(),
+    note: z.string().max(2000),
+  }),
 ]);
+export const knowledgeBodyFormatSchema = z.enum(['text', 'markdown']);
 export const knowledgeContentSchema = z.strictObject({
   title: titleSchema,
   summary: z.string().max(2000),
@@ -46,6 +53,7 @@ export const knowledgeContentSchema = z.strictObject({
     .max(30)
     .refine((tags) => new Set(tags).size === tags.length, '标签不可重复'),
   body: z.string().max(100_000),
+  bodyFormat: knowledgeBodyFormatSchema.default('text'),
   configurationRefs: z
     .array(
       z.strictObject({
@@ -66,11 +74,15 @@ export const createKnowledgeSpaceInputSchema = z.strictObject({
   commandId: commandIdSchema,
   name: titleSchema,
   description: z.string().max(2000),
+  parentId: idSchema.nullable().default(null),
+  position: z.number().int().min(0).max(1_000_000).default(0),
 });
-export const reviseKnowledgeSpaceInputSchema =
-  createKnowledgeSpaceInputSchema.safeExtend({
-    rowVersion: persistedRowVersionSchema,
-  });
+export const reviseKnowledgeSpaceInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  name: titleSchema,
+  description: z.string().max(2000),
+  rowVersion: persistedRowVersionSchema,
+});
 export const createKnowledgeEntryInputSchema = z.strictObject({
   commandId: commandIdSchema,
   spaceId: idSchema,
@@ -90,10 +102,33 @@ export const deleteKnowledgeEntryInputSchema = z.strictObject({
 });
 export const restoreKnowledgeInputSchema =
   deleteKnowledgeEntryInputSchema.safeExtend({ sourceRevisionId: idSchema });
+export const moveKnowledgeSpaceInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+  parentId: idSchema.nullable(),
+  position: z.number().int().min(0).max(1_000_000).default(0),
+});
+export const archiveKnowledgeSpaceInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+});
+export const deleteKnowledgeSpaceInputSchema =
+  archiveKnowledgeSpaceInputSchema.safeExtend({ scopeDigest: sha256Schema });
+export const moveKnowledgeEntryInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+  spaceId: idSchema,
+  position: z.number().int().min(0).max(1_000_000).default(0),
+});
+export const archiveKnowledgeEntryInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+});
 export const knowledgeIndexQuerySchema = z.strictObject({
   spaceId: idSchema.optional(),
   query: z.string().trim().max(200).default(''),
   tag: z.string().max(60).optional(),
+  includeArchived: z.boolean().default(false),
   includeDeleted: z.boolean().default(false),
   afterId: idSchema.optional(),
   limit: z.number().int().min(1).max(200).default(50),
@@ -101,15 +136,36 @@ export const knowledgeIndexQuerySchema = z.strictObject({
 export const knowledgeSpaceSchema = z.strictObject({
   id: idSchema,
   projectId: idSchema,
+  parentId: idSchema.nullable(),
   name: titleSchema,
   description: z.string(),
+  position: z.number().int().nonnegative(),
   rowVersion: persistedRowVersionSchema,
+  archived: z.boolean(),
+  deleted: z.boolean(),
   createdAt: timestampSchema,
+});
+export const knowledgeSpaceImpactSchema = z.strictObject({
+  scopeDigest: sha256Schema,
+  space: knowledgeSpaceSchema,
+  childSpaceCount: z.number().int().nonnegative(),
+  entryCount: z.number().int().nonnegative(),
+  deletedEntryCount: z.number().int().nonnegative(),
+  comparisonCount: z.number().int().nonnegative(),
+  selectionCount: z.number().int().nonnegative(),
+  canArchive: z.boolean(),
+  canDelete: z.boolean(),
+  blockers: z.array(z.string().max(1000)).max(20),
+});
+export const knowledgePathItemSchema = z.strictObject({
+  id: idSchema,
+  title: titleSchema,
 });
 export const knowledgeIndexItemSchema = z.strictObject({
   id: idSchema,
   projectId: idSchema,
   spaceId: idSchema,
+  parentId: idSchema,
   title: titleSchema,
   summary: z.string(),
   tags: z.array(z.string()),
@@ -117,7 +173,9 @@ export const knowledgeIndexItemSchema = z.strictObject({
   revisionNo: z.number().int().min(1),
   rowVersion: persistedRowVersionSchema,
   contentDigest: sha256Schema,
+  archived: z.boolean(),
   deleted: z.boolean(),
+  path: z.array(knowledgePathItemSchema).max(8),
   updatedAt: timestampSchema,
 });
 export const knowledgeRevisionSchema = z.strictObject({
@@ -140,6 +198,45 @@ export const knowledgeIndexResponseSchema = z.strictObject({
   nextCursor: idSchema.nullable(),
   hasMore: z.boolean(),
   searchMethod: z.literal('case-insensitive-substring'),
+});
+export const knowledgeTreeQuerySchema = z.strictObject({
+  query: z.string().trim().max(200).default(''),
+  includeArchived: z.boolean().default(false),
+  limit: z.number().int().min(1).max(5000).default(2000),
+});
+const knowledgeTreeNodeBase = {
+  id: idSchema,
+  projectId: idSchema,
+  parentId: idSchema.nullable(),
+  title: titleSchema,
+  summary: z.string(),
+  path: z.array(knowledgePathItemSchema).max(8),
+  rowVersion: persistedRowVersionSchema,
+  position: z.number().int().nonnegative(),
+  childCount: z.number().int().nonnegative(),
+  entryCount: z.number().int().nonnegative(),
+  archived: z.boolean(),
+  deleted: z.boolean(),
+};
+export const knowledgeTreeNodeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...knowledgeTreeNodeBase,
+    kind: z.literal('space'),
+    tags: z.array(z.string()),
+    revisionId: z.null(),
+    revisionNo: z.null(),
+  }),
+  z.strictObject({
+    ...knowledgeTreeNodeBase,
+    kind: z.literal('entry'),
+    tags: z.array(z.string()),
+    revisionId: idSchema,
+    revisionNo: z.number().int().positive(),
+  }),
+]);
+export const knowledgeTreeResponseSchema = z.strictObject({
+  nodes: z.array(knowledgeTreeNodeSchema).max(5000),
+  generatedAt: timestampSchema,
 });
 
 const manifestIdentity = {
@@ -331,8 +428,15 @@ export const knowledgeOperationLookupSchema = z.strictObject({
   operation: z.enum([
     'knowledge.spaces.create',
     'knowledge.spaces.revise',
+    'knowledge.spaces.move',
+    'knowledge.spaces.archive',
+    'knowledge.spaces.restore',
+    'knowledge.spaces.delete-empty',
     'knowledge.create',
     'knowledge.revise',
+    'knowledge.move',
+    'knowledge.archive',
+    'knowledge.restore-entry',
     'knowledge.explicit-delete',
     'knowledge.restore',
     'knowledge.compare',

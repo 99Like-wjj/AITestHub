@@ -5,6 +5,8 @@ import {
 } from '../../../contracts/src/base.js';
 import {
   createProjectInputSchema,
+  deleteProjectInputSchema,
+  updateProjectInputSchema,
   updateMemberInputSchema,
   adminUpdateUserInputSchema,
   removeAccountInputSchema,
@@ -202,6 +204,18 @@ export function registerManagementTools(
     async (actor, args) =>
       identity.businessUserPage(await authorizedWebActor(actor), args.input),
   );
+  add(
+    adminName,
+    description,
+    'project-usage',
+    z.strictObject({
+      op: z.literal('project-usage'),
+      projectId: idSchema,
+    }),
+    'read',
+    async (actor, args) =>
+      projects.deletionPreview(await authorizedWebActor(actor), args.projectId),
+  );
   adminWrite(
     'create-project',
     z.strictObject({
@@ -210,6 +224,26 @@ export function registerManagementTools(
     }),
     '确认创建项目及初始管理员。',
     (actor, args) => projects.create(actor, args.input),
+  );
+  adminWrite(
+    'rename-project',
+    z.strictObject({
+      op: z.literal('rename-project'),
+      projectId: idSchema,
+      input: updateProjectInputSchema,
+    }),
+    '确认修改项目名称，项目编号和历史身份保持不变。',
+    (actor, args) => projects.rename(actor, args.projectId, args.input),
+  );
+  adminWrite(
+    'delete-project',
+    z.strictObject({
+      op: z.literal('delete-project'),
+      projectId: idSchema,
+      input: deleteProjectInputSchema,
+    }),
+    '确认删除没有其他成员或业务数据的空项目，历史与审计继续保留。',
+    (actor, args) => projects.deactivate(actor, args.projectId, args.input),
   );
   adminWrite(
     'update-user',

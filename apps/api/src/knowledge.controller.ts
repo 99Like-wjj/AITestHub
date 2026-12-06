@@ -54,16 +54,53 @@ export class KnowledgeController {
         .json(
           await this.knowledge.saveSpace(actor, projectId, undefined, req.body),
         );
-    const space = /^spaces\/([^/]+)$/.exec(path);
-    if (space?.[1] && req.method === 'PUT')
+    if (path === 'tree' && req.method === 'GET')
       return res.json(
-        await this.knowledge.saveSpace(
-          actor,
-          projectId,
-          idSchema.parse(space[1]),
-          req.body,
-        ),
+        await this.knowledge.tree(actor, projectId, {
+          query: req.query.query ?? '',
+          includeArchived: req.query.includeArchived === 'true',
+          ...(req.query.limit ? { limit: Number(req.query.limit) } : {}),
+        }),
       );
+    const space =
+      /^spaces\/([^/]+)(?:\/(impact|move|archive|restore|delete))?$/.exec(path);
+    if (space?.[1]) {
+      const spaceId = idSchema.parse(space[1]);
+      if (!space[2] && req.method === 'PUT')
+        return res.json(
+          await this.knowledge.saveSpace(actor, projectId, spaceId, req.body),
+        );
+      if (space[2] === 'impact' && req.method === 'GET')
+        return res.json(
+          await this.knowledge.spaceImpact(actor, projectId, spaceId),
+        );
+      if (space[2] === 'move' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.moveSpace(actor, projectId, spaceId, req.body),
+        );
+      if (space[2] === 'archive' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.archiveSpace(
+            actor,
+            projectId,
+            spaceId,
+            req.body,
+          ),
+        );
+      if (space[2] === 'restore' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.restoreSpace(
+            actor,
+            projectId,
+            spaceId,
+            req.body,
+          ),
+        );
+      if (space[2] === 'delete' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.deleteSpace(actor, projectId, spaceId, req.body),
+        );
+    }
     if (path === 'entries' && req.method === 'GET')
       return res.json(
         await this.knowledge.index(
@@ -74,6 +111,7 @@ export class KnowledgeController {
             ...(req.query.afterId ? { afterId: req.query.afterId } : {}),
             ...(req.query.tag ? { tag: req.query.tag } : {}),
             ...(req.query.query ? { query: req.query.query } : {}),
+            includeArchived: req.query.includeArchived === 'true',
             includeDeleted: req.query.includeDeleted === 'true',
             ...(req.query.limit ? { limit: Number(req.query.limit) } : {}),
           }),
@@ -84,7 +122,7 @@ export class KnowledgeController {
         .status(201)
         .json(await this.knowledge.create(actor, projectId, req.body));
     const entry =
-      /^entries\/([^/]+)(?:\/(history|revisions|restore-preview|restore)(?:\/([^/]+))?)?$/.exec(
+      /^entries\/([^/]+)(?:\/(history|revisions|restore-preview|restore|move|archive|restore-entry)(?:\/([^/]+))?)?$/.exec(
         path,
       );
     if (entry?.[1]) {
@@ -118,6 +156,18 @@ export class KnowledgeController {
             id,
             idSchema.parse(entry[3]),
           ),
+        );
+      if (entry[2] === 'move' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.moveEntry(actor, projectId, id, req.body),
+        );
+      if (entry[2] === 'archive' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.archiveEntry(actor, projectId, id, req.body),
+        );
+      if (entry[2] === 'restore-entry' && req.method === 'POST')
+        return res.json(
+          await this.knowledge.restoreEntry(actor, projectId, id, req.body),
         );
       if (entry[2] === 'restore-preview' && req.method === 'GET')
         return res.json(

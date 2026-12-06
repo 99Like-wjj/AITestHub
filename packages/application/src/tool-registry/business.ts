@@ -37,7 +37,9 @@ import {
   createScopedCaseInputSchema,
 } from '../../../contracts/src/assets.js';
 import {
+  archivePlanInputSchema,
   createPlanInputSchema,
+  deletePlanInputSchema,
   revisePlanInputSchema,
   apiStartPreviewInputSchema,
   apiQueueInputSchema,
@@ -512,9 +514,10 @@ export function createBusinessRegistry(
         op: z.literal('list'),
         ...project,
         kind: kindSchema.optional(),
+        includeArchived: z.boolean().default(false),
       }),
       'read',
-      (a, i) => plans.list(a, i.projectId, i.kind),
+      (a, i) => plans.list(a, i.projectId, i.kind, i.includeArchived),
     );
     add(
       'ath_plans',
@@ -543,6 +546,48 @@ export function createBusinessRegistry(
       }),
       'write',
       (a, i) => plans.revise(a, i.projectId, i.id, i.input),
+    );
+    add(
+      'ath_plans',
+      planDescription,
+      'impact',
+      z.strictObject({ op: z.literal('impact'), ...target }),
+      'read',
+      (a, i) => plans.impact(a, i.projectId, i.id),
+    );
+    for (const op of ['archive', 'restore'] as const)
+      add(
+        'ath_plans',
+        planDescription,
+        op,
+        z.strictObject({
+          op: z.literal(op),
+          ...target,
+          input: archivePlanInputSchema,
+        }),
+        'write',
+        (a, i) =>
+          op === 'archive'
+            ? plans.archive(a, i.projectId, i.id, i.input)
+            : plans.restore(a, i.projectId, i.id, i.input),
+      );
+    add(
+      'ath_plans',
+      planDescription,
+      'delete',
+      z.strictObject({
+        op: z.literal('delete'),
+        ...target,
+        input: deletePlanInputSchema,
+      }),
+      'write',
+      (a, i) => plans.remove(a, i.projectId, i.id, i.input),
+      async (a, i) => ({
+        reason: 'impact',
+        summary: '确认删除从未运行且没有定时历史的计划；已有历史只允许归档。',
+        scope: await plans.impact(a, i.projectId, i.id),
+        links: [],
+      }),
     );
     const apiDescription =
       '接受平台接口执行请求；业务HTTP和清理不自动重试，未知写结果先查原command。重叠必须确认精确在途集合。';

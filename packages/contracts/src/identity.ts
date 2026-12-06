@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { modelSelectionV2Schema } from './model-configuration-v2.js';
 import { queryPageSizeSchema } from './query-pagination.js';
 import {
+  commandIdSchema,
 idSchema,
 persistedRowVersionSchema,
 rowVersionSchema,
+sha256Schema,
 timestampSchema,
 titleSchema,
 } from './base.js';
@@ -123,8 +125,30 @@ export const createProjectInputSchema = z.strictObject({
     }),
 });
 export const updateProjectInputSchema = z.strictObject({
+  commandId: commandIdSchema,
   name: titleSchema,
   rowVersion: persistedRowVersionSchema,
+});
+export const projectUsageCategorySchema = z.strictObject({
+  key: z.string().min(1).max(100),
+  label: z.string().min(1).max(200),
+  count: z.number().int().nonnegative(),
+});
+export const projectDeletionPreviewSchema = z.strictObject({
+  scopeDigest: sha256Schema,
+  project: z.strictObject({
+    id: idSchema,
+    name: titleSchema,
+    rowVersion: persistedRowVersionSchema,
+  }),
+  categories: z.array(projectUsageCategorySchema).max(100),
+  canDelete: z.boolean(),
+  blockers: z.array(z.string().max(1000)).max(50),
+});
+export const deleteProjectInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+  scopeDigest: sha256Schema,
 });
 export const projectMemberSchema = z.strictObject({
   userId: idSchema,

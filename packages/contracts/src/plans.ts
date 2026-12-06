@@ -91,6 +91,26 @@ export const renamePlanInputSchema = z.strictObject({
   basePlanRevisionId: idSchema,
   name: titleSchema,
 });
+export const archivePlanInputSchema = z.strictObject({
+  commandId: commandIdSchema,
+  rowVersion: persistedRowVersionSchema,
+});
+export const deletePlanInputSchema = archivePlanInputSchema.safeExtend({
+  scopeDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const planImpactPreviewSchema = z.strictObject({
+  scopeDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  plan: planSchema,
+  revisionCount: z.number().int().nonnegative(),
+  runCount: z.number().int().nonnegative(),
+  requestCount: z.number().int().nonnegative(),
+  scheduleCount: z.number().int().nonnegative(),
+  activeScheduleCount: z.number().int().nonnegative(),
+  activeRunCount: z.number().int().nonnegative(),
+  canArchive: z.boolean(),
+  canDelete: z.boolean(),
+  blockers: z.array(z.string().max(1000)).max(20),
+});
 export const uiPlanEligibilitySchema = z.strictObject({
   items: z.array(z.strictObject({
     caseId: idSchema,
@@ -139,6 +159,10 @@ export type CreatePlanInput = z.infer<typeof createPlanInputSchema>;
 export const planListSchema = z.strictObject({ plans: z.array(planSchema) });
 export const planListPageQuerySchema = z.strictObject({
   search: z.string().trim().max(200).default(''),
+  includeArchived: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((value) => value === true || value === 'true')
+    .default(false),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(15),
 });
@@ -169,6 +193,9 @@ export const planOperationLookupSchema = z.strictObject({
     'plans.create',
     'plans.revise',
     'plans.rename',
+    'plans.archive',
+    'plans.restore',
+    'plans.delete',
     'api-runs.start-preview',
     'api-runs.queue',
   ]),

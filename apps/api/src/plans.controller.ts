@@ -75,7 +75,14 @@ export class PlansController {
           ),
         );
       }
-      return res.json(await this.service.list(actor, projectId, kind));
+      return res.json(
+        await this.service.list(
+          actor,
+          projectId,
+          kind,
+          req.query.includeArchived === 'true',
+        ),
+      );
     }
     if (path === '' && req.method === 'POST')
       return res
@@ -91,7 +98,9 @@ export class PlansController {
         ),
       );
     const plan =
-      /^([^/]+)(?:\/(ui-scope|api-start-previews|api-requests))?$/.exec(path);
+      /^([^/]+)(?:\/(ui-scope|api-start-previews|api-requests|impact|archive|restore|delete))?$/.exec(
+        path,
+      );
     if (plan?.[1]) {
       const id = idSchema.parse(plan[1]);
       if (!plan[2]) {
@@ -119,6 +128,20 @@ export class PlansController {
         return res
           .status(202)
           .json(await this.service.queue(actor, projectId, id, req.body));
+      if (plan[2] === 'impact' && req.method === 'GET')
+        return res.json(await this.service.impact(actor, projectId, id));
+      if (plan[2] === 'archive' && req.method === 'POST')
+        return res.json(
+          await this.service.archive(actor, projectId, id, req.body),
+        );
+      if (plan[2] === 'restore' && req.method === 'POST')
+        return res.json(
+          await this.service.restore(actor, projectId, id, req.body),
+        );
+      if (plan[2] === 'delete' && req.method === 'POST')
+        return res.json(
+          await this.service.remove(actor, projectId, id, req.body),
+        );
     }
     throw new DomainError('NOT_FOUND', '没有此计划接口。', 404);
   }

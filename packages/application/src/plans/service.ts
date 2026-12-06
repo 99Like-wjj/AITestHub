@@ -20,6 +20,9 @@ import {
   createPlanInputSchema,
   revisePlanInputSchema,
   renamePlanInputSchema,
+  archivePlanInputSchema,
+  deletePlanInputSchema,
+  planImpactPreviewSchema,
   uiPlanTemplateSchema,
   planOperationLookupSchema,
   planningOperationStatusSchema,
@@ -58,6 +61,8 @@ interface PlanRow extends QueryResultRow {
   kind: 'UI' | 'API';
   row_version: number;
   created_by: string;
+  archived_at: Date | null;
+  deleted_at: Date | null;
   plan_revision_id: string;
   revision_no: number;
   name: string;
@@ -105,7 +110,7 @@ export interface ScheduledStartGuard {
     error: DomainError,
   ): Promise<void>;
 }
-const planSelect = `SELECT p.created_at,p.id,p.project_id,p.kind,p.row_version,p.created_by,r.id plan_revision_id,r.revision_no,r.name,r.environment_id,r.product_build,
+const planSelect = `SELECT p.created_at,p.id,p.project_id,p.kind,p.row_version,p.created_by,p.archived_at,p.deleted_at,r.id plan_revision_id,r.revision_no,r.name,r.environment_id,r.product_build,
   r.requirement_version_id,r.items,r.ui_snapshot FROM app.test_plans p JOIN app.plan_revisions r ON r.plan_id=p.id`;
 const logicalItemsSchema = z.array(z.strictObject({ caseId: z.uuid() }));
 const digest = (value: unknown) =>
@@ -157,6 +162,8 @@ export class PlanService {
       productBuild: row.product_build,
       createdBy: row.created_by,
       rowVersion: row.row_version,
+      archivedAt: row.archived_at?.toISOString() ?? null,
+      deletedAt: row.deleted_at?.toISOString() ?? null,
       items: row.items,
       ...(row.kind === 'UI'
         ? { requirementVersionId: row.requirement_version_id }
@@ -171,7 +178,7 @@ export class PlanService {
   ): Promise<PlanRow> {
     const row = (
       await transaction.query<PlanRow>(
-        `${planSelect} WHERE p.project_id=$1 AND p.id=$2 AND r.id=COALESCE($3::uuid,p.current_revision_id)`,
+        `${planSelect} WHERE p.project_id=$1 AND p.id=$2 AND p.deleted_at IS NULL AND r.id=COALESCE($3::uuid,p.current_revision_id)`,
         [projectId, id, revisionId ?? null],
       )
     ).rows[0];
@@ -179,12 +186,17 @@ export class PlanService {
       throw new DomainError('NOT_FOUND', '此项目范围内没有该计划修订。', 404);
     return row;
   }
-  async list(actor: ActorContext, projectId: string, kind?: 'UI' | 'API') {
+  async list(
+    actor: ActorContext,
+    projectId: string,
+    kind?: 'UI' | 'API',
+    includeArchived = false,
+  ) {
     return this.db.transaction(async (transaction) => {
       await requireProject(transaction, actor, projectId, 'project.read');
       const rows = await transaction.query<PlanRow>(
-        `${planSelect} WHERE p.project_id=$1 AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2) ORDER BY p.created_at DESC,p.id LIMIT 200`,
-        [projectId, kind ?? null],
+        `${planSelect} WHERE p.project_id=$1 AND p.deleted_at IS NULL AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2) AND ($3 OR p.archived_at IS NULL) ORDER BY p.created_at DESC,p.id LIMIT 200`,
+        [projectId, kind ?? null, includeArchived],
       );
       return { plans: rows.rows.map((row) => this.dto(row)) };
     });
@@ -200,7 +212,8 @@ export class PlanService {
       const rows = await tx.query<PlanRow & { total: number }>(
         `WITH matching AS (
           ${planSelect}
-          WHERE p.project_id=$1 AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2)
+          WHERE p.project_id=$1 AND p.deleted_at IS NULL AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2)
+          AND ($6 OR p.archived_at IS NULL)
           AND (
             $3::text='' OR strpos(lower(r.name),lower($3))>0 OR strpos(p.id::text,lower($3))>0
             OR EXISTS (
@@ -227,7 +240,14 @@ export class PlanService {
         )
         SELECT page_rows.*, counts.total FROM (SELECT count(*)::integer total FROM matching) counts
         LEFT JOIN page_rows ON true ORDER BY page_rows.created_at DESC, page_rows.id`,
-        [projectId, kind ?? null, query.search, query.limit, query.offset],
+        [
+          projectId,
+          kind ?? null,
+          query.search,
+          query.limit,
+          query.offset,
+          query.includeArchived,
+        ],
       );
       return {
         plans: rows.rows.filter((row) => row.id).map((row) => this.dto(row)),
@@ -376,6 +396,12 @@ export class PlanService {
           [projectId, id],
         );
         const current = await this.row(transaction, projectId, id);
+        if (current.archived_at)
+          throw new DomainError(
+            'PLAN_ARCHIVED',
+            '已归档计划只读，请先恢复。',
+            409,
+          );
         if (
           current.row_version !== input.rowVersion ||
           current.plan_revision_id !== input.basePlanRevisionId
@@ -648,6 +674,12 @@ export class PlanService {
           [projectId, id],
         );
         const current = await this.row(transaction, projectId, id);
+        if (current.archived_at)
+          throw new DomainError(
+            'PLAN_ARCHIVED',
+            '已归档计划只读，请先恢复。',
+            409,
+          );
         if (
           current.row_version !== input.rowVersion ||
           current.plan_revision_id !== input.basePlanRevisionId
@@ -715,6 +747,8 @@ export class PlanService {
   ) {
     await requireProject(transaction, actor, projectId, 'runs.organize');
     const row = await this.row(transaction, projectId, id, revisionId);
+    if (row.archived_at)
+      throw new DomainError('PLAN_ARCHIVED', '已归档计划不能领取或执行。', 409);
     if (row.kind !== 'UI')
       throw new DomainError('NOT_FOUND', '没有此UI计划修订。', 404);
     await this.configurations.executionSnapshotInTransaction(
@@ -959,6 +993,200 @@ export class PlanService {
       };
     }
   }
+  async impact(actor: ActorContext, projectId: string, id: string) {
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'project.read');
+      return this.impactInTransaction(tx, projectId, id);
+    });
+  }
+  async archive(
+    actor: ActorContext,
+    projectId: string,
+    id: string,
+    raw: unknown,
+  ) {
+    const input = archivePlanInputSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'plans.archive',
+      input.commandId,
+      { projectId, id, ...input },
+      (tx) =>
+        requireProject(tx, actor, projectId, 'plans.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        await tx.query(
+          'SELECT id FROM app.test_plans WHERE project_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE',
+          [projectId, id],
+        );
+        const current = await this.row(tx, projectId, id);
+        if (current.row_version !== input.rowVersion) stale();
+        const impact = await this.impactInTransaction(tx, projectId, id);
+        if (!impact.canArchive)
+          throw new DomainError(
+            'PLAN_HAS_ACTIVE_WORK',
+            impact.blockers.join('；') || '计划仍有活动执行或定时任务。',
+            409,
+          );
+        if (!current.archived_at)
+          await tx.query(
+            `UPDATE app.test_plans
+             SET archived_at=clock_timestamp(),archived_by=$3,
+               row_version=row_version+1,updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2`,
+            [projectId, id, actor.userId],
+          );
+        await audit(tx, actor, 'plans.archived', id, projectId);
+        return { plan: this.dto(await this.row(tx, projectId, id)) };
+      },
+      projectId,
+    );
+  }
+  async restore(
+    actor: ActorContext,
+    projectId: string,
+    id: string,
+    raw: unknown,
+  ) {
+    const input = archivePlanInputSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'plans.restore',
+      input.commandId,
+      { projectId, id, ...input },
+      (tx) =>
+        requireProject(tx, actor, projectId, 'plans.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        await tx.query(
+          'SELECT id FROM app.test_plans WHERE project_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE',
+          [projectId, id],
+        );
+        const current = await this.row(tx, projectId, id);
+        if (current.row_version !== input.rowVersion) stale();
+        if (current.archived_at)
+          await tx.query(
+            `UPDATE app.test_plans
+             SET archived_at=NULL,archived_by=NULL,row_version=row_version+1,
+               updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2`,
+            [projectId, id],
+          );
+        await audit(tx, actor, 'plans.restored', id, projectId);
+        return { plan: this.dto(await this.row(tx, projectId, id)) };
+      },
+      projectId,
+    );
+  }
+  async remove(
+    actor: ActorContext,
+    projectId: string,
+    id: string,
+    raw: unknown,
+  ) {
+    const input = deletePlanInputSchema.parse(raw);
+    return this.operations.execute(
+      actor,
+      'plans.delete',
+      input.commandId,
+      { projectId, id, ...input },
+      (tx) =>
+        requireProject(tx, actor, projectId, 'plans.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        await tx.query(
+          'SELECT id FROM app.test_plans WHERE project_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE',
+          [projectId, id],
+        );
+        const current = await this.row(tx, projectId, id);
+        if (current.row_version !== input.rowVersion) stale();
+        const impact = await this.impactInTransaction(tx, projectId, id);
+        if (impact.scopeDigest !== input.scopeDigest)
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '计划执行或定时状态已变化，请重新读取删除影响。',
+            409,
+          );
+        if (!impact.canDelete)
+          throw new DomainError(
+            'PLAN_HAS_HISTORY',
+            '计划已有运行、请求或定时历史，只能归档。',
+            409,
+          );
+        const deleted = (
+          await tx.query<{ deleted_at: Date }>(
+            `UPDATE app.test_plans
+             SET archived_at=NULL,archived_by=NULL,deleted_at=clock_timestamp(),
+               deleted_by=$3,row_version=row_version+1,updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2 RETURNING deleted_at`,
+            [projectId, id, actor.userId],
+          )
+        ).rows[0]!;
+        await audit(tx, actor, 'plans.deleted', id, projectId);
+        return {
+          planId: id,
+          deletedAt: deleted.deleted_at.toISOString(),
+          historyRetained: true as const,
+        };
+      },
+      projectId,
+    );
+  }
+  private async impactInTransaction(
+    transaction: SqlExecutor,
+    projectId: string,
+    id: string,
+  ) {
+    const current = await this.row(transaction, projectId, id);
+    const counts = (
+      await transaction.query<{
+        revision_count: number;
+        run_count: number;
+        request_count: number;
+        schedule_count: number;
+        active_schedule_count: number;
+        active_run_count: number;
+      }>(
+        `SELECT
+          (SELECT count(*)::integer FROM app.plan_revisions WHERE project_id=$1 AND plan_id=$2) revision_count,
+          (SELECT count(*)::integer FROM app.runs WHERE project_id=$1 AND plan_id=$2) run_count,
+          (SELECT count(*)::integer FROM app.api_execution_requests WHERE project_id=$1 AND plan_id=$2) request_count,
+          (SELECT count(*)::integer FROM app.api_schedules WHERE project_id=$1 AND plan_id=$2) schedule_count,
+          (SELECT count(*)::integer FROM app.api_schedules WHERE project_id=$1 AND plan_id=$2 AND status='active') active_schedule_count,
+          (SELECT count(*)::integer FROM app.runs WHERE project_id=$1 AND plan_id=$2 AND state IN ('prepared','queued','running','stopping','recoveryRequired')) active_run_count`,
+        [projectId, id],
+      )
+    ).rows[0]!;
+    const blockers = [];
+    if (counts.active_run_count)
+      blockers.push(`仍有 ${counts.active_run_count} 个活动执行`);
+    if (counts.active_schedule_count)
+      blockers.push(`仍有 ${counts.active_schedule_count} 个活动定时任务`);
+    return planImpactPreviewSchema.parse({
+      scopeDigest: digest({
+        projectId,
+        planId: id,
+        rowVersion: current.row_version,
+        ...counts,
+      }),
+      plan: this.dto(current),
+      revisionCount: counts.revision_count,
+      runCount: counts.run_count,
+      requestCount: counts.request_count,
+      scheduleCount: counts.schedule_count,
+      activeScheduleCount: counts.active_schedule_count,
+      activeRunCount: counts.active_run_count,
+      canArchive: current.archived_at === null && blockers.length === 0,
+      canDelete:
+        counts.run_count === 0 &&
+        counts.request_count === 0 &&
+        counts.schedule_count === 0,
+      blockers,
+    });
+  }
   private async overlap(
     transaction: SqlExecutor,
     projectId: string,
@@ -999,6 +1227,12 @@ export class PlanService {
           id,
           input.planRevisionId,
         );
+        if (plan.archived_at)
+          throw new DomainError(
+            'PLAN_ARCHIVED',
+            '已归档计划不能发起执行。',
+            409,
+          );
         if (plan.kind !== 'API')
           throw new DomainError('NOT_FOUND', '没有此接口计划修订。', 404);
         const items = [];
@@ -1066,6 +1300,13 @@ export class PlanService {
           'SELECT id FROM app.test_plans WHERE project_id=$1 AND id=$2 FOR UPDATE',
           [projectId, id],
         );
+        const state = await this.row(transaction, projectId, id);
+        if (state.archived_at)
+          throw new DomainError(
+            'PLAN_ARCHIVED',
+            '已归档计划不能发起执行。',
+            409,
+          );
         const stored = (
           await transaction.query<{ payload: unknown; scope_digest: string }>(
             'SELECT payload,scope_digest FROM app.api_start_previews WHERE id=$1 AND actor_id=$2 AND project_id=$3 AND plan_id=$4',
@@ -1183,6 +1424,12 @@ export class PlanService {
     environmentId: string,
   ) {
     const plan = await this.row(transaction, projectId, id, revisionId);
+    if (plan.archived_at)
+      throw new DomainError(
+        'PLAN_ARCHIVED',
+        '已归档计划不能创建或恢复定时任务。',
+        409,
+      );
     if (plan.kind !== 'API' || plan.environment_id !== environmentId)
       throw new DomainError(
         'PRECONDITIONS_MISSING',
@@ -1209,6 +1456,12 @@ export class PlanService {
   ) {
     await requireProject(transaction, actor, projectId, 'plans.write');
     const source = await this.row(transaction, projectId, id, revisionId);
+    if (source.archived_at)
+      throw new DomainError(
+        'PLAN_ARCHIVED',
+        '已归档计划不能复制为新的定时任务。',
+        409,
+      );
     if (source.kind !== 'API')
       throw new DomainError('NOT_FOUND', '此项目没有该API计划。', 404);
     await this.configurations.executionSnapshotInTransaction(
@@ -1284,6 +1537,12 @@ export class PlanService {
       [projectId, id],
     );
     const plan = await this.row(transaction, projectId, id, revisionId);
+    if (plan.archived_at)
+      return {
+        accepted: false as const,
+        reason: 'preconditionsMissing' as const,
+        details: { planArchived: true },
+      };
     if (plan.kind !== 'API')
       throw new DomainError('NOT_FOUND', '没有该API计划。', 404);
     try {

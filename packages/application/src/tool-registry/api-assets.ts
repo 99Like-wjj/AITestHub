@@ -24,6 +24,8 @@ import {
   apiAutomationRevisionsInputSchema,
 } from '../../../contracts/src/api-automation.js';
 import {
+  archiveApiSharedScriptInputSchema,
+  deleteApiSharedScriptInputSchema,
   apiSharedScriptCreateInputSchema,
   apiSharedScriptGetInputSchema,
   apiSharedScriptListInputSchema,
@@ -106,6 +108,52 @@ export function registerApiAssetTools(
     catalogInput('script-revise', apiSharedScriptReviseInputSchema),
     'write',
     (actor, args) => scripts.revise(actor, args.projectId, args.input),
+  );
+  registry.add(
+    catalog,
+    catalogDescription,
+    'script-impact',
+    z.strictObject({
+      op: z.literal('script-impact'),
+      ...project,
+      scriptId: idSchema,
+    }),
+    'read',
+    (actor, args) => scripts.impact(actor, args.projectId, args.scriptId),
+  );
+  for (const op of ['script-archive', 'script-restore'] as const)
+    registry.add(
+      catalog,
+      catalogDescription,
+      op,
+      z.strictObject({
+        op: z.literal(op),
+        ...project,
+        input: archiveApiSharedScriptInputSchema,
+      }),
+      'write',
+      (actor, args) =>
+        op === 'script-archive'
+          ? scripts.archive(actor, args.projectId, args.input)
+          : scripts.restore(actor, args.projectId, args.input),
+    );
+  registry.add(
+    catalog,
+    catalogDescription,
+    'script-delete',
+    z.strictObject({
+      op: z.literal('script-delete'),
+      ...project,
+      input: deleteApiSharedScriptInputSchema,
+    }),
+    'write',
+    (actor, args) => scripts.remove(actor, args.projectId, args.input),
+    async (actor, args) => ({
+      reason: 'impact',
+      summary: '确认删除没有被用例、计划或运行快照引用的共享脚本。',
+      scope: await scripts.impact(actor, args.projectId, args.input.scriptId),
+      links: [],
+    }),
   );
   registry.add(
     catalog,

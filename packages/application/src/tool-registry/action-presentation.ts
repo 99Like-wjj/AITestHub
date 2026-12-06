@@ -59,6 +59,8 @@ const actionTitles: Record<string, string> = {
   'ath_issues.file-from-report': '从报告登记缺陷',
   'ath_issue_lifecycle.close': '关闭缺陷',
   'ath_platform_admin.create-project': '创建项目',
+  'ath_platform_admin.rename-project': '修改项目名称',
+  'ath_platform_admin.delete-project': '删除空项目',
   'ath_platform_admin.update-user': '调整账号状态',
   'ath_platform_admin.remove-user': '停用并移除账号',
   'ath_platform_admin.update-model': '修改模型服务配置',

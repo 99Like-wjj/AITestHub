@@ -340,6 +340,30 @@ class ApiController {
       return res.json(await this.projects.list(actor));
     if (path === 'projects' && method === 'POST')
       return res.status(201).json(await this.projects.create(actor, body));
+    const projectName = /^projects\/([^/]+)\/name$/.exec(path);
+    if (projectName?.[1] && method === 'PUT')
+      return res.json(
+        await this.projects.rename(actor, idSchema.parse(projectName[1]), body),
+      );
+    const projectDeletionPreview = /^projects\/([^/]+)\/deletion-preview$/.exec(
+      path,
+    );
+    if (projectDeletionPreview?.[1] && method === 'GET')
+      return res.json(
+        await this.projects.deletionPreview(
+          actor,
+          idSchema.parse(projectDeletionPreview[1]),
+        ),
+      );
+    const projectDelete = /^projects\/([^/]+)\/delete$/.exec(path);
+    if (projectDelete?.[1] && method === 'POST')
+      return res.json(
+        await this.projects.deactivate(
+          actor,
+          idSchema.parse(projectDelete[1]),
+          body,
+        ),
+      );
     const memberPath = /^projects\/([^/]+)\/members(?:\/([^/]+))?$/.exec(path);
     const memberCandidatesProjectId =
       /^projects\/([^/]+)\/member-candidates$/.exec(path)?.[1];

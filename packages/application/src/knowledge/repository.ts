@@ -25,16 +25,21 @@ export interface EntryRow {
   summary: string;
   tags: string[];
   content_digest: string;
+  archived_at: Date | null;
   deleted: boolean;
   updated_at: Date;
   content: unknown;
 }
 export const entrySelect = `SELECT e.*,r.content FROM app.knowledge_entries e JOIN app.knowledge_revisions r ON r.id=e.current_revision_id`;
-export const indexDto = (row: EntryRow) =>
+export const indexDto = (
+  row: EntryRow,
+  path: Array<{ id: string; title: string }> = [],
+) =>
   knowledgeIndexItemSchema.parse({
     id: row.id,
     projectId: row.project_id,
     spaceId: row.space_id,
+    parentId: row.space_id,
     title: row.title,
     summary: row.summary,
     tags: row.tags,
@@ -42,7 +47,9 @@ export const indexDto = (row: EntryRow) =>
     revisionNo: row.revision_no,
     rowVersion: row.row_version,
     contentDigest: row.content_digest,
+    archived: row.archived_at !== null,
     deleted: row.deleted,
+    path,
     updatedAt: row.updated_at.toISOString(),
   });
 export function parseContent(raw: unknown): KnowledgeContent {
@@ -58,7 +65,7 @@ export async function spaceExists(
   if (
     !(
       await tx.query(
-        'SELECT 1 FROM app.knowledge_spaces WHERE id=$1 AND project_id=$2 FOR SHARE',
+        'SELECT 1 FROM app.knowledge_spaces WHERE id=$1 AND project_id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR SHARE',
         [spaceId, projectId],
       )
     ).rowCount
@@ -175,6 +182,23 @@ export async function validateReferences(
         '知识文件来源须为本项目已完整校验的文件；不读取本地路径。',
         422,
       );
+    if (ref.kind === 'knowledgeEntry') {
+      const target = (
+        await tx.query<{ current_revision_id: string }>(
+          'SELECT current_revision_id FROM app.knowledge_entries WHERE id=$1 AND project_id=$2 AND NOT deleted FOR SHARE',
+          [ref.entryId, projectId],
+        )
+      ).rows[0];
+      if (
+        !target ||
+        (ref.revisionId && ref.revisionId !== target.current_revision_id)
+      )
+        throw new DomainError(
+          'NOT_FOUND',
+          '知识条目引用须为本项目当前有效条目及对应修订。',
+          404,
+        );
+    }
   }
 }
 export async function appendRevision(

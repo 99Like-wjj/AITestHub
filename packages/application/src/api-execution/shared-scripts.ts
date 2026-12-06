@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  apiSharedScriptImpactPreviewSchema,
   apiSharedScriptCreateInputSchema,
+  archiveApiSharedScriptInputSchema,
+  deleteApiSharedScriptInputSchema,
   apiSharedScriptGetInputSchema,
   apiSharedScriptGetResultSchema,
   apiSharedScriptListInputSchema,
@@ -15,7 +18,7 @@ import type {
 } from '../../../persistence/src/database.js';
 import { requireProject, requireProjectDraftWrite } from '../access/policy.js';
 import { DomainError } from '../errors.js';
-import { OperationService } from '../operations/service.js';
+import { canonicalJson, OperationService } from '../operations/service.js';
 import { assertSafeModelInput } from '../security/model-input.js';
 
 interface ScriptRow {
@@ -24,6 +27,8 @@ interface ScriptRow {
   current_revision_id: string;
   revision_number: number;
   row_version: number;
+  archived_at: Date | null;
+  deleted_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -41,7 +46,8 @@ const pageSize = 100;
 const missing = () =>
   new DomainError('NOT_FOUND', '未找到本项目的共享脚本或所选修订。', 404);
 const selectCurrent = `
-  SELECT s.id,r.title,s.current_revision_id,s.revision_number,s.row_version,s.created_at,s.updated_at
+  SELECT s.id,r.title,s.current_revision_id,s.revision_number,s.row_version,
+    s.archived_at,s.deleted_at,s.created_at,s.updated_at
   FROM app.api_shared_scripts s
   JOIN app.api_shared_script_revisions r
     ON (r.project_id,r.script_id,r.id) = (s.project_id,s.id,s.current_revision_id)
@@ -53,6 +59,8 @@ const scriptDto = (row: ScriptRow) => ({
   currentRevisionId: row.current_revision_id,
   revisionNo: row.revision_number,
   rowVersion: row.row_version,
+  archivedAt: row.archived_at?.toISOString() ?? null,
+  deletedAt: row.deleted_at?.toISOString() ?? null,
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
 });
@@ -96,7 +104,7 @@ async function readScript(
       [projectId, input.scriptId],
     )
   ).rows[0];
-  if (!current) throw missing();
+  if (!current || current.deleted_at) throw missing();
   const revision = await requireApiSharedScriptRevision(tx, projectId, {
     scriptId: input.scriptId,
     scriptRevisionId: input.revisionId ?? current.current_revision_id,
@@ -131,9 +139,10 @@ export class ApiSharedScriptService {
       const rows = (
         await tx.query<ScriptRow>(
           selectCurrent +
-            ' WHERE s.project_id=$1 AND ($2::text IS NULL OR position(lower($2) in lower(r.title)) > 0) AND ($3::uuid IS NULL OR s.id > $3) ORDER BY s.id LIMIT $4',
+            ' WHERE s.project_id=$1 AND s.deleted_at IS NULL AND ($2::boolean OR s.archived_at IS NULL) AND ($3::text IS NULL OR position(lower($3) in lower(r.title)) > 0) AND ($4::uuid IS NULL OR s.id > $4) ORDER BY s.id LIMIT $5',
           [
             projectId,
+            input.includeArchived,
             input.keyword ?? null,
             input.afterScriptId ?? null,
             pageSize + 1,
@@ -210,6 +219,7 @@ export class ApiSharedScriptService {
             `UPDATE app.api_shared_scripts
              SET current_revision_id=$3,revision_number=revision_number+1,row_version=row_version+1,updated_at=clock_timestamp()
              WHERE project_id=$1 AND id=$2 AND current_revision_id=$4 AND row_version=$5
+               AND archived_at IS NULL AND deleted_at IS NULL
              RETURNING revision_number`,
             [
               projectId,
@@ -222,10 +232,21 @@ export class ApiSharedScriptService {
         ).rows[0];
         if (!updated) {
           const script = await tx.query(
-            'SELECT id FROM app.api_shared_scripts WHERE project_id=$1 AND id=$2',
+            'SELECT id,archived_at,deleted_at FROM app.api_shared_scripts WHERE project_id=$1 AND id=$2',
             [projectId, input.scriptId],
           );
           if (!script.rowCount) throw missing();
+          const state = script.rows[0] as {
+            archived_at: Date | null;
+            deleted_at: Date | null;
+          };
+          if (state.deleted_at) throw missing();
+          if (state.archived_at)
+            throw new DomainError(
+              'SHARED_SCRIPT_ARCHIVED',
+              '共享脚本已归档，只允许读取历史修订。',
+              409,
+            );
           throw new DomainError(
             'STALE_BASE_REVISION',
             '共享脚本已有新版本，请比较当前修订后重新提交。',
@@ -251,5 +272,215 @@ export class ApiSharedScriptService {
       },
       projectId,
     );
+  }
+
+  async impact(actor: ActorContext, projectId: string, scriptId: string) {
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'project.read');
+      return this.impactInTransaction(tx, projectId, scriptId);
+    });
+  }
+
+  async archive(actor: ActorContext, projectId: string, raw: unknown) {
+    const input = archiveApiSharedScriptInputSchema.parse(raw);
+    return this.#operations.execute(
+      actor,
+      'api-catalog.script-archive',
+      input.commandId,
+      { projectId, ...input },
+      (tx) =>
+        requireProjectDraftWrite(tx, actor, projectId, 'assets.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        const current = await this.lockScript(tx, projectId, input.scriptId);
+        if (current.row_version !== input.rowVersion)
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '共享脚本状态已变化，请重新读取。',
+            409,
+          );
+        if (!current.archived_at)
+          await tx.query(
+            `UPDATE app.api_shared_scripts
+             SET archived_at=clock_timestamp(),archived_by=$3,
+               row_version=row_version+1,updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2`,
+            [projectId, input.scriptId, actor.userId],
+          );
+        return readScript(tx, projectId, { scriptId: input.scriptId });
+      },
+      projectId,
+    );
+  }
+
+  async restore(actor: ActorContext, projectId: string, raw: unknown) {
+    const input = archiveApiSharedScriptInputSchema.parse(raw);
+    return this.#operations.execute(
+      actor,
+      'api-catalog.script-restore',
+      input.commandId,
+      { projectId, ...input },
+      (tx) =>
+        requireProjectDraftWrite(tx, actor, projectId, 'assets.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        const current = await this.lockScript(tx, projectId, input.scriptId);
+        if (current.row_version !== input.rowVersion)
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '共享脚本状态已变化，请重新读取。',
+            409,
+          );
+        if (current.archived_at)
+          await tx.query(
+            `UPDATE app.api_shared_scripts
+             SET archived_at=NULL,archived_by=NULL,row_version=row_version+1,
+               updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2`,
+            [projectId, input.scriptId],
+          );
+        return readScript(tx, projectId, { scriptId: input.scriptId });
+      },
+      projectId,
+    );
+  }
+
+  async remove(actor: ActorContext, projectId: string, raw: unknown) {
+    const input = deleteApiSharedScriptInputSchema.parse(raw);
+    return this.#operations.execute(
+      actor,
+      'api-catalog.script-delete',
+      input.commandId,
+      { projectId, ...input },
+      (tx) =>
+        requireProjectDraftWrite(tx, actor, projectId, 'assets.write').then(
+          () => undefined,
+        ),
+      async (tx) => {
+        const current = await this.lockScript(tx, projectId, input.scriptId);
+        if (current.row_version !== input.rowVersion)
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '共享脚本状态已变化，请重新读取。',
+            409,
+          );
+        const impact = await this.impactInTransaction(
+          tx,
+          projectId,
+          input.scriptId,
+        );
+        if (impact.scopeDigest !== input.scopeDigest)
+          throw new DomainError(
+            'STALE_BASE_REVISION',
+            '共享脚本引用范围已变化，请重新读取后再删除。',
+            409,
+          );
+        if (!impact.canDelete)
+          throw new DomainError(
+            'SHARED_SCRIPT_REFERENCED',
+            '共享脚本仍被用例、计划或运行快照引用，只能归档。',
+            409,
+          );
+        const deleted = (
+          await tx.query<{ deleted_at: Date }>(
+            `UPDATE app.api_shared_scripts
+             SET archived_at=NULL,archived_by=NULL,deleted_at=clock_timestamp(),
+               deleted_by=$3,row_version=row_version+1,updated_at=clock_timestamp()
+             WHERE project_id=$1 AND id=$2 RETURNING deleted_at`,
+            [projectId, input.scriptId, actor.userId],
+          )
+        ).rows[0]!;
+        return {
+          scriptId: input.scriptId,
+          deletedAt: deleted.deleted_at.toISOString(),
+          historyRetained: true as const,
+        };
+      },
+      projectId,
+    );
+  }
+
+  private async lockScript(
+    tx: SqlExecutor,
+    projectId: string,
+    scriptId: string,
+  ) {
+    const row = (
+      await tx.query<ScriptRow>(
+        `${selectCurrent} WHERE s.project_id=$1 AND s.id=$2 AND s.deleted_at IS NULL FOR UPDATE OF s`,
+        [projectId, scriptId],
+      )
+    ).rows[0];
+    if (!row) throw missing();
+    return row;
+  }
+
+  private async impactInTransaction(
+    tx: SqlExecutor,
+    projectId: string,
+    scriptId: string,
+  ) {
+    const script = (
+      await tx.query<ScriptRow>(
+        `${selectCurrent} WHERE s.project_id=$1 AND s.id=$2 AND s.deleted_at IS NULL`,
+        [projectId, scriptId],
+      )
+    ).rows[0];
+    if (!script) throw missing();
+    const revisionCount =
+      (
+        await tx.query<{ count: number }>(
+          'SELECT count(*)::integer count FROM app.api_shared_script_revisions WHERE project_id=$1 AND script_id=$2',
+          [projectId, scriptId],
+        )
+      ).rows[0]?.count ?? 0;
+    const currentReferenceCount =
+      (
+        await tx.query<{ count: number }>(
+          `SELECT count(*)::integer count
+           FROM app.test_assets asset
+           JOIN app.asset_revisions revision ON revision.id=asset.current_revision_id
+           WHERE asset.project_id=$1 AND position($2 in revision.content::text)>0`,
+          [projectId, scriptId],
+        )
+      ).rows[0]?.count ?? 0;
+    const historicalReferenceCount =
+      (
+        await tx.query<{ count: number }>(
+          `SELECT (
+            (SELECT count(*) FROM app.asset_revisions WHERE project_id=$1 AND position($2 in content::text)>0)
+            + (SELECT count(*) FROM app.plan_revisions WHERE project_id=$1 AND (position($2 in items::text)>0 OR position($2 in coalesce(ui_snapshot,'{}'::jsonb)::text)>0))
+            + (SELECT count(*) FROM app.runs WHERE project_id=$1 AND position($2 in scope_snapshot::text)>0)
+          )::integer count`,
+          [projectId, scriptId],
+        )
+      ).rows[0]?.count ?? 0;
+    const blockers =
+      historicalReferenceCount > 0
+        ? [`共享脚本仍有 ${historicalReferenceCount} 条历史或当前引用`]
+        : [];
+    return apiSharedScriptImpactPreviewSchema.parse({
+      scopeDigest: createHash('sha256')
+        .update(
+          canonicalJson({
+            projectId,
+            scriptId,
+            rowVersion: script.row_version,
+            revisionCount,
+            currentReferenceCount,
+            historicalReferenceCount,
+          }),
+        )
+        .digest('hex'),
+      script: scriptDto(script),
+      revisionCount,
+      currentReferenceCount,
+      historicalReferenceCount,
+      canArchive: script.archived_at === null,
+      canDelete: blockers.length === 0,
+      blockers,
+    });
   }
 }

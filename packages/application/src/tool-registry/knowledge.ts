@@ -2,11 +2,17 @@ import { z } from 'zod';
 import { idSchema } from '../../../contracts/src/base.js';
 import {
   knowledgeIndexQuerySchema,
+  knowledgeTreeQuerySchema,
   knowledgeExportInputSchema,
   createKnowledgeSpaceInputSchema,
   reviseKnowledgeSpaceInputSchema,
+  moveKnowledgeSpaceInputSchema,
+  archiveKnowledgeSpaceInputSchema,
+  deleteKnowledgeSpaceInputSchema,
   createKnowledgeEntryInputSchema,
   reviseKnowledgeEntryInputSchema,
+  moveKnowledgeEntryInputSchema,
+  archiveKnowledgeEntryInputSchema,
   deleteKnowledgeEntryInputSchema,
   restoreKnowledgeInputSchema,
   compareKnowledgeInputSchema,
@@ -37,6 +43,30 @@ export function registerKnowledgeTools(
     z.strictObject({ op: z.literal('spaces'), ...project }),
     'read',
     (a, i) => knowledge.spaces(a, i.projectId),
+  );
+  add(
+    'ath_knowledge',
+    description,
+    'tree',
+    z.strictObject({
+      op: z.literal('tree'),
+      ...project,
+      input: knowledgeTreeQuerySchema,
+    }),
+    'read',
+    (a, i) => knowledge.tree(a, i.projectId, i.input),
+  );
+  add(
+    'ath_knowledge',
+    description,
+    'space-impact',
+    z.strictObject({
+      op: z.literal('space-impact'),
+      ...project,
+      spaceId: idSchema,
+    }),
+    'read',
+    (a, i) => knowledge.spaceImpact(a, i.projectId, i.spaceId),
   );
   for (const op of ['list-index', 'search'] as const)
     add(
@@ -113,6 +143,55 @@ export function registerKnowledgeTools(
   add(
     'ath_knowledge_changes',
     changes,
+    'move-space',
+    z.strictObject({
+      op: z.literal('move-space'),
+      ...project,
+      spaceId: idSchema,
+      input: moveKnowledgeSpaceInputSchema,
+    }),
+    'write',
+    (a, i) => knowledge.moveSpace(a, i.projectId, i.spaceId, i.input),
+  );
+  for (const op of ['archive-space', 'restore-space'] as const)
+    add(
+      'ath_knowledge_changes',
+      changes,
+      op,
+      z.strictObject({
+        op: z.literal(op),
+        ...project,
+        spaceId: idSchema,
+        input: archiveKnowledgeSpaceInputSchema,
+      }),
+      'write',
+      (a, i) =>
+        op === 'archive-space'
+          ? knowledge.archiveSpace(a, i.projectId, i.spaceId, i.input)
+          : knowledge.restoreSpace(a, i.projectId, i.spaceId, i.input),
+    );
+  add(
+    'ath_knowledge_changes',
+    changes,
+    'delete-empty-space',
+    z.strictObject({
+      op: z.literal('delete-empty-space'),
+      ...project,
+      spaceId: idSchema,
+      input: deleteKnowledgeSpaceInputSchema,
+    }),
+    'write',
+    (a, i) => knowledge.deleteSpace(a, i.projectId, i.spaceId, i.input),
+    async (a, i) => ({
+      reason: 'impact',
+      summary: '确认删除空知识子库；有子目录、知识或比较历史时服务端拒绝。',
+      scope: await knowledge.spaceImpact(a, i.projectId, i.spaceId),
+      links: [],
+    }),
+  );
+  add(
+    'ath_knowledge_changes',
+    changes,
     'create',
     z.strictObject({
       op: z.literal('create'),
@@ -134,6 +213,34 @@ export function registerKnowledgeTools(
     'write',
     (a, i) => knowledge.revise(a, i.projectId, i.entryId, i.input),
   );
+  add(
+    'ath_knowledge_changes',
+    changes,
+    'move',
+    z.strictObject({
+      op: z.literal('move'),
+      ...target,
+      input: moveKnowledgeEntryInputSchema,
+    }),
+    'write',
+    (a, i) => knowledge.moveEntry(a, i.projectId, i.entryId, i.input),
+  );
+  for (const op of ['archive', 'restore-entry'] as const)
+    add(
+      'ath_knowledge_changes',
+      changes,
+      op,
+      z.strictObject({
+        op: z.literal(op),
+        ...target,
+        input: archiveKnowledgeEntryInputSchema,
+      }),
+      'write',
+      (a, i) =>
+        op === 'archive'
+          ? knowledge.archiveEntry(a, i.projectId, i.entryId, i.input)
+          : knowledge.restoreEntry(a, i.projectId, i.entryId, i.input),
+    );
   add(
     'ath_knowledge_changes',
     changes,

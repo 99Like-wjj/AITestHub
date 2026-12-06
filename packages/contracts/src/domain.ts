@@ -677,6 +677,8 @@ const planBase = {
   productBuild: z.string().max(200).nullable(),
   createdBy: idSchema,
   rowVersion: persistedRowVersionSchema,
+  archivedAt: timestampSchema.nullable(),
+  deletedAt: timestampSchema.nullable(),
 };
 export const uiPlanSchema = z.strictObject({
   ...planBase,

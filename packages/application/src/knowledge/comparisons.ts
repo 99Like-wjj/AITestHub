@@ -131,7 +131,7 @@ export class KnowledgeComparisons {
                     row.content_digest === digest(content)),
               )
               .slice(0, 20)
-              .map(indexDto);
+              .map((row) => indexDto(row));
             items.push({
               changeId: randomUUID(),
               localId: local.localId,
