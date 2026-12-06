@@ -220,12 +220,21 @@
 .explorer-node-action {
   grid-column: 5;
   height: 24px;
+  align-self: center;
 }
 
 .explorer-node-action button {
   inline-size: 24px;
   min-inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  height: 24px;
   padding-inline: 0;
+}
+
+.explorer-node-action button .ico {
+  inline-size: 16px;
+  block-size: 16px;
 }
 
 .explorer-chevron {

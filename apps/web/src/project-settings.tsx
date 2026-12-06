@@ -13,7 +13,12 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { z } from 'zod';
 import {
   membersListSchema,
@@ -864,6 +869,7 @@ export function PlatformProjects({
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState<Project>();
   const [deleting, setDeleting] = useState<Project>();
+  const [search, setSearch] = useState('');
   async function load(signal?: AbortSignal) {
     setLoading(true);
     try {
@@ -904,11 +910,27 @@ export function PlatformProjects({
   }
   const selected =
     projects.find((project) => project.id === selectedId) ?? null;
+  const keyword = search.trim().toLocaleLowerCase();
+  const matchingProjects = keyword
+    ? projects.filter(
+        (project) =>
+          project.name.toLocaleLowerCase().includes(keyword) ||
+          project.id.toLocaleLowerCase().includes(keyword),
+      )
+    : projects;
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card
-        title="平台项目管理"
-        extra={
+      <Card>
+        <div className="toolbar project-management-toolbar">
+          <Input
+            className="list-search"
+            prefix={<SearchOutlined />}
+            aria-label="查询项目"
+            placeholder="按项目名称或 UUID 查询"
+            allowClear
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -916,8 +938,7 @@ export function PlatformProjects({
           >
             创建项目
           </Button>
-        }
-      >
+        </div>
         {error && (
           <Alert
             type="error"
@@ -932,7 +953,7 @@ export function PlatformProjects({
           tableLayout="fixed"
           scroll={{ x: 720 }}
           loading={loading}
-          dataSource={projects}
+          dataSource={matchingProjects}
           locale={{
             emptyText:
               loading || error ? (
@@ -940,8 +961,16 @@ export function PlatformProjects({
               ) : (
                 <ResultListState
                   state="empty"
-                  title={noAvailableProjects}
-                  description="创建项目后即可继续。"
+                  title={
+                    keyword && projects.length
+                      ? '没有匹配项目'
+                      : noAvailableProjects
+                  }
+                  description={
+                    keyword && projects.length
+                      ? '请调整项目名称或 UUID 关键词。'
+                      : '创建项目后即可继续。'
+                  }
                   icon={<AppIcon name="folder-closed" />}
                 />
               ),

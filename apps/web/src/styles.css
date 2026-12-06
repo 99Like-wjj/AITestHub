@@ -211,6 +211,20 @@ a:focus-visible {
   max-width: 340px;
   margin-bottom: 18px;
 }
+.project-management-toolbar {
+  margin-bottom: 18px;
+}
+.project-management-toolbar .list-search {
+  flex: 1 1 320px;
+  max-width: 440px;
+  margin-bottom: 0;
+}
+.platform-user-filters {
+  margin-bottom: 18px;
+}
+.platform-user-filters .list-search {
+  margin-bottom: 0;
+}
 .one-time-value {
   margin-block: 18px;
 }
@@ -855,6 +869,7 @@ a:focus-visible {
   white-space: nowrap;
   font-size: 14px;
   font-weight: 650;
+  padding-inline-start: 10px;
 }
 .project-switch-options {
   max-width: calc(100vw - 24px);
@@ -1057,7 +1072,7 @@ body {
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  padding: 0 25px 0 0 !important;
+  padding: 0 25px 0 10px !important;
   min-width: 0;
   height: 35px;
   display: flex;

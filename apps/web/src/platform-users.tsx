@@ -343,26 +343,28 @@ export function PlatformUsers({
           }
         />
       )}
-      <Input
-        className="list-search"
-        placeholder="搜索姓名或账号"
-        aria-label="搜索平台账号"
-        allowClear
-        value={search}
-        maxLength={100}
-        onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={() => setComposing(false)}
-        onChange={(event) => setSearch(event.target.value)}
-      />
-      <Checkbox
-        checked={includeRemoved}
-        onChange={(event) => {
-          setPage(1);
-          setIncludeRemoved(event.target.checked);
-        }}
-      >
-        包含已移除账号
-      </Checkbox>
+      <div className="toolbar platform-user-filters">
+        <Input
+          className="list-search"
+          placeholder="搜索姓名或账号"
+          aria-label="搜索平台账号"
+          allowClear
+          value={search}
+          maxLength={100}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <Checkbox
+          checked={includeRemoved}
+          onChange={(event) => {
+            setPage(1);
+            setIncludeRemoved(event.target.checked);
+          }}
+        >
+          包含已移除账号
+        </Checkbox>
+      </div>
       {removals.map((intent) => (
         <Alert
           key={intent.commandId}
