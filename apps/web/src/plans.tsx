@@ -26,6 +26,7 @@ import {
   apiStartPreviewSchema,
   createPlanInputSchema,
   planDetailSchema,
+  planImpactPreviewSchema,
   planListPageSchema,
   planReceiptSchema,
   revisePlanInputSchema,
@@ -58,6 +59,7 @@ import {
   ResultPagination,
 } from './result-list';
 import { PageHeading } from './page-heading';
+import { FilterToggle } from './filter-toggle';
 import { PlanScheduleSection, type Schedule } from './plan-schedules';
 import { scheduleListSchema } from '../../../packages/contracts/src/schedules';
 import {
@@ -904,6 +906,203 @@ function PlanEditor({
   );
 }
 
+function PlanLifecycleDialog({
+  projectId,
+  userId,
+  plan,
+  action,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  userId: string;
+  plan: Plan;
+  action: 'archive' | 'restore' | 'delete';
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const command = usePlanningCommand(
+    projectId,
+    `${userId}:plan-lifecycle:${action}:${plan.id}`,
+    userId,
+  );
+  const [impact, setImpact] =
+    useState<z.infer<typeof planImpactPreviewSchema>>();
+  const [loading, setLoading] = useState(action !== 'restore');
+  const [lookupError, setLookupError] = useState('');
+  useEffect(() => {
+    if (action === 'restore') {
+      setImpact(undefined);
+      setLoading(false);
+      setLookupError('');
+      return;
+    }
+    const abort = new AbortController();
+    setLoading(true);
+    void api(
+      `/projects/${projectId}/plans/${plan.id}/impact`,
+      { signal: abort.signal },
+      planImpactPreviewSchema,
+    )
+      .then((result) => {
+        if (!abort.signal.aborted) setImpact(result);
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setLookupError(describeError(error));
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setLoading(false);
+      });
+    return () => abort.abort();
+  }, [action, plan.id, projectId]);
+  const operation =
+    action === 'delete'
+      ? 'plans.delete'
+      : action === 'archive'
+        ? 'plans.archive'
+        : 'plans.restore';
+  const canRun =
+    action === 'restore' ||
+    (action === 'archive'
+      ? Boolean(impact?.canArchive)
+      : Boolean(impact?.canDelete));
+  async function submit() {
+    if (!canRun) return;
+    const result = await command.run(
+      operation,
+      plan.id,
+      action === 'delete'
+        ? '删除空计划'
+        : action === 'archive'
+          ? '归档测试计划'
+          : '恢复测试计划',
+      async (commandId) => {
+        if (action === 'delete' && impact)
+          return api(
+            `/projects/${projectId}/plans/${plan.id}/delete`,
+            {
+              method: 'POST',
+              body: {
+                commandId,
+                rowVersion: plan.rowVersion,
+                scopeDigest: impact.scopeDigest,
+              },
+            },
+            z.object({
+              planId: z.uuid(),
+              deletedAt: z.iso.datetime(),
+              historyRetained: z.literal(true),
+            }),
+          );
+        return api(
+          `/projects/${projectId}/plans/${plan.id}/${action}`,
+          {
+            method: 'POST',
+            body: { commandId, rowVersion: plan.rowVersion },
+          },
+          planReceiptSchema,
+        );
+      },
+    );
+    if (result) {
+      await onSaved();
+      onClose();
+    }
+  }
+  return (
+    <Modal
+      open
+      title={
+        action === 'archive'
+          ? `归档计划 · ${plan.name}`
+          : action === 'restore'
+            ? `恢复计划 · ${plan.name}`
+            : `删除计划 · ${plan.name}`
+      }
+      width={610}
+      onCancel={() => {
+        if (!command.pending) onClose();
+      }}
+      closable={!command.pending}
+      keyboard={!command.pending}
+      maskClosable={!command.pending}
+      footer={
+        <Space>
+          <Button disabled={command.pending} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            type="primary"
+            danger={action !== 'restore'}
+            loading={command.pending}
+            disabled={!canRun || command.uncertain}
+            onClick={() => void submit()}
+          >
+            {action === 'archive'
+              ? '归档计划'
+              : action === 'restore'
+                ? '恢复计划'
+                : '删除空计划'}
+          </Button>
+        </Space>
+      }
+    >
+      {command.error && <Alert type="error" showIcon title={command.error} />}
+      {lookupError && <Alert type="error" showIcon title={lookupError} />}
+      {loading && <p className="caption">正在核对计划影响…</p>}
+      {action === 'restore' ? (
+        <p>恢复后计划重新进入进行中列表，可继续编辑和执行。</p>
+      ) : (
+        impact && (
+          <>
+            <Alert
+              type={canRun ? 'warning' : 'error'}
+              showIcon
+              title={
+                action === 'archive'
+                  ? canRun
+                    ? '归档后计划只读，已有运行和报告继续保留。'
+                    : '计划仍有活动执行或定时任务，不能归档。'
+                  : canRun
+                    ? '这是从未运行且没有定时历史的计划，可以删除。'
+                    : '计划已有运行、请求或定时历史，只能归档。'
+              }
+              description={impact.blockers.join('；') || undefined}
+            />
+            <Space wrap className="section-alert">
+              <Tag>修订 {impact.revisionCount}</Tag>
+              <Tag>运行 {impact.runCount}</Tag>
+              <Tag>请求 {impact.requestCount}</Tag>
+              <Tag>定时 {impact.scheduleCount}</Tag>
+            </Space>
+          </>
+        )
+      )}
+      {action === 'delete' ? (
+        <PlanningRecovery
+          projectId={projectId}
+          operation={operation}
+          command={command}
+          schema={z.object({
+            planId: z.uuid(),
+            deletedAt: z.iso.datetime(),
+            historyRetained: z.literal(true),
+          })}
+          onRecovered={() => void onSaved()}
+        />
+      ) : (
+        <PlanningRecovery
+          projectId={projectId}
+          operation={operation}
+          command={command}
+          schema={planReceiptSchema}
+          onRecovered={() => void onSaved()}
+        />
+      )}
+    </Modal>
+  );
+}
+
 export function PlansPage({
   project,
   userId,
@@ -914,6 +1113,7 @@ export function PlansPage({
   const { message } = App.useApp();
   const [handoff, setHandoff] = useState(() => readPlanHandoff(project.id));
   const [kind, setKind] = useState<'UI' | 'API'>(() => handoff?.kind ?? 'UI');
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -955,6 +1155,10 @@ export function PlansPage({
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Plan | null>(null);
   const [renaming, setRenaming] = useState<Plan | null>(null);
+  const [lifecycle, setLifecycle] = useState<{
+    plan: Plan;
+    action: 'archive' | 'restore' | 'delete';
+  } | null>(null);
   const [detail, setDetail] = useState<PlanDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [uiScope, setUiScope] = useState<UiScope | null>(null);
@@ -1003,6 +1207,7 @@ export function PlansPage({
       search: query,
       offset: String(append ? plans.length : 0),
       limit: '15',
+      includeArchived: String(includeArchived),
     });
     try {
       const [result, scheduleResult, configurationResult] =
@@ -1102,7 +1307,7 @@ export function PlansPage({
     setTotal(0);
     void load(controller.signal);
     return () => controller.abort();
-  }, [project.id, kind, query]);
+  }, [project.id, kind, query, includeArchived]);
   useEffect(() => {
     if (!tester || !handoff || handoff.kind !== kind) return;
     setEditing(null);
@@ -1314,6 +1519,11 @@ export function PlansPage({
           </button>
         ))}
       </div>
+      <FilterToggle
+        label="显示已归档计划"
+        checked={includeArchived}
+        onChange={setIncludeArchived}
+      />
       <div className="mb">
         <ResultFilters
           fullWidth
@@ -1411,6 +1621,7 @@ export function PlansPage({
         )}
       {plans.map((plan) => {
         const locked = unresolved.some((item) => item.targetId === plan.id);
+        const archived = Boolean(plan.archivedAt);
         const environment = environments.find(
           (item) => item.id === plan.environmentId,
         )?.content.name;
@@ -1436,7 +1647,7 @@ export function PlansPage({
                 </Button>
                 <Button
                   icon={<EditOutlined />}
-                  disabled={!tester || locked}
+                  disabled={!tester || locked || archived}
                   onClick={() => {
                     setEditing(plan);
                     setEditorOpen(true);
@@ -1445,7 +1656,7 @@ export function PlansPage({
                   编辑范围
                 </Button>
                 <Button
-                  disabled={!tester || locked}
+                  disabled={!tester || locked || archived}
                   onClick={() => setRenaming(plan)}
                 >
                   改名
@@ -1453,7 +1664,7 @@ export function PlansPage({
                 {plan.kind === 'UI' ? (
                   <Button
                     type="primary"
-                    disabled={!tester || pending || locked}
+                    disabled={!tester || pending || locked || archived}
                     onClick={(event) => {
                       detailTrigger.current = event.currentTarget;
                       void inspect(plan).then((opened) => {
@@ -1466,15 +1677,34 @@ export function PlansPage({
                 ) : (
                   <Button
                     type="primary"
-                    disabled={!tester || pending || locked}
+                    disabled={!tester || pending || locked || archived}
                     onClick={() => void prepare(plan)}
                   >
                     运行
                   </Button>
                 )}
+                <Button
+                  disabled={!tester || locked}
+                  onClick={() =>
+                    setLifecycle({
+                      plan,
+                      action: archived ? 'restore' : 'archive',
+                    })
+                  }
+                >
+                  {archived ? '恢复' : '归档'}
+                </Button>
+                <Button
+                  danger
+                  disabled={!tester || locked}
+                  onClick={() => setLifecycle({ plan, action: 'delete' })}
+                >
+                  删除
+                </Button>
               </div>
             </div>
             <div className="row wrap mt">
+              {archived && <StatusTag tone="warning">已归档</StatusTag>}
               <StatusTag tone="info">
                 {plan.kind === 'UI' ? '固定已审版本' : '开始时取最新可回归'}
               </StatusTag>
@@ -1546,6 +1776,18 @@ export function PlansPage({
           await load();
         }}
       />
+      {lifecycle && (
+        <PlanLifecycleDialog
+          projectId={project.id}
+          userId={userId}
+          plan={lifecycle.plan}
+          action={lifecycle.action}
+          onClose={() => setLifecycle(null)}
+          onSaved={async () => {
+            await load();
+          }}
+        />
+      )}
       <DetailDrawer
         title={detail?.plan.name ?? '计划详情'}
         meta={

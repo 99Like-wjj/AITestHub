@@ -138,6 +138,11 @@ const ApiCatalogPage = lazy(() =>
     default: module.ApiCatalogPage,
   })),
 );
+const ApiScriptLibraryPage = lazy(() =>
+  import('./api-script-library').then((module) => ({
+    default: module.ApiScriptLibraryPage,
+  })),
+);
 const PlatformUsagePanel = lazy(() =>
   import('./usage').then((module) => ({ default: module.PlatformUsagePanel })),
 );
@@ -157,6 +162,11 @@ const pages = [
     label: '自动化测试',
     icon: <AppIcon name="play" />,
   },
+  {
+    key: 'api-scripts',
+    label: '共享脚本',
+    icon: <AppIcon name="api" />,
+  },
   { key: 'plans', label: '测试计划', icon: <AppIcon name="calendar" /> },
   { key: 'reports', label: '执行与报告', icon: <AppIcon name="play" /> },
   { key: 'issues', label: '缺陷管理', icon: <AppIcon name="bug" /> },
@@ -173,6 +183,7 @@ const projectScopedPages = new Set([
   'cases',
   'api-catalog',
   'api-regression',
+  'api-scripts',
   'plans',
   'reports',
   'issues',
@@ -824,6 +835,13 @@ function SignedIn({
           navigationGranted.current = true;
           window.location.hash = hash;
         }}
+      />
+    );
+  else if (page === 'api-scripts' && selectedProject)
+    content = (
+      <ApiScriptLibraryPage
+        key={selectedProject.id}
+        project={selectedProject}
       />
     );
   else if (page === 'settings')

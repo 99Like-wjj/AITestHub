@@ -8,6 +8,7 @@ import { BusinessToolRegistry } from '../../../packages/application/src/tool-reg
 import { Database } from '../../../packages/persistence/src/database.js';
 import { ApiAutomationService } from '../../../packages/application/src/assets/api-automation.js';
 import { ApiCatalogService } from '../../../packages/application/src/api-catalog/service.js';
+import { ApiSharedScriptService } from '../../../packages/application/src/api-execution/shared-scripts.js';
 
 const commandEnvelope = z.looseObject({ op: z.string() });
 
@@ -110,6 +111,94 @@ export class ApiAssetsController {
         projectId,
         req.body,
       ),
+    );
+  }
+  @Get('shared-scripts')
+  async sharedScripts(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res.json(
+      await new ApiSharedScriptService(this.db).list(actor, projectId, {
+        includeArchived: req.query.includeArchived === 'true',
+        ...(req.query.keyword ? { keyword: req.query.keyword } : {}),
+        ...(req.query.afterScriptId
+          ? { afterScriptId: idSchema.parse(req.query.afterScriptId) }
+          : {}),
+      }),
+    );
+  }
+  @Get('shared-scripts/:id')
+  async sharedScript(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res.json(
+      await new ApiSharedScriptService(this.db).get(actor, projectId, {
+        scriptId: idSchema.parse(req.params.id),
+        ...(req.query.revisionId
+          ? { revisionId: idSchema.parse(req.query.revisionId) }
+          : {}),
+      }),
+    );
+  }
+  @Post('shared-scripts')
+  async createSharedScript(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res
+      .status(201)
+      .json(
+        await new ApiSharedScriptService(this.db).create(
+          actor,
+          projectId,
+          req.body,
+        ),
+      );
+  }
+  @Post('shared-scripts/:id/revisions')
+  async reviseSharedScript(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res.json(
+      await new ApiSharedScriptService(this.db).revise(actor, projectId, {
+        scriptId: idSchema.parse(req.params.id),
+        ...req.body,
+      }),
+    );
+  }
+  @Get('shared-scripts/:id/impact')
+  async sharedScriptImpact(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res.json(
+      await new ApiSharedScriptService(this.db).impact(
+        actor,
+        projectId,
+        idSchema.parse(req.params.id),
+      ),
+    );
+  }
+  @Post('shared-scripts/:id/:action')
+  async sharedScriptLifecycle(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    const service = new ApiSharedScriptService(this.db);
+    const scriptId = idSchema.parse(req.params.id);
+    const action = z
+      .enum(['archive', 'restore', 'delete'])
+      .parse(req.params.action);
+    if (action === 'archive')
+      return res.json(
+        await service.archive(actor, projectId, {
+          scriptId,
+          ...req.body,
+        }),
+      );
+    if (action === 'restore')
+      return res.json(
+        await service.restore(actor, projectId, {
+          scriptId,
+          ...req.body,
+        }),
+      );
+    return res.json(
+      await service.remove(actor, projectId, {
+        scriptId,
+        ...req.body,
+      }),
     );
   }
   private async web(req: Request, res: Response) {
