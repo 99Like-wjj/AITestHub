@@ -54,6 +54,6 @@ Windows 平台命令可使用现有 deploy/local/Invoke-Pnpm.ps1 包装器；它
 
 ## ARCH06 平台内置 Skill 指引
 
-v0.1.15 随构建提供用例设计 `ath-case-design@0.1.15`、项目知识 `ath-project-knowledge@0.2.0` 和接口回归 `ath-api-regression@0.1.9` 的静态指引。平台 AI 在任务开始时固定规则版本及摘要，实际读取由该任务的工具记录标明。本地 UI 执行使用用户本机的 `ath-web-execute` 和 Ego。
+v0.1.15 随构建提供用例设计 `ath-case-design@0.1.16`、项目知识 `ath-project-knowledge@0.2.0` 和接口回归 `ath-api-regression@0.1.9` 的静态指引。平台 AI 在任务开始时固定规则版本及摘要，实际读取由该任务的工具记录标明。本地 UI 执行使用用户本机的 `ath-web-execute` 和 Ego。
 
 更新内置指引时，用经过核对的 Skill 发行包及摘要配置来源，再运行规则导出脚本。常规构建编译仓库中已生成的规则，历史任务沿用原绑定的版本。 [来源模板](../../scripts/skill-rule-sources.example.json) · [规则导出](../../scripts/export-shared-skill-rules.mjs)

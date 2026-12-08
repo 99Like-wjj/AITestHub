@@ -3,18 +3,18 @@
   "sources": [
     {
       "skillId": "ath-case-design",
-      "version": "0.1.15",
-      "ruleVersion": "0.1.15",
+      "version": "0.1.16",
+      "ruleVersion": "0.1.16",
       "name": "用例设计与优化",
       "archives": [
         {
           "kind": "zip",
-          "path": "/absolute/path/ath-case-design-0.1.15.zip",
+          "path": "/absolute/path/ath-case-design-0.1.16.zip",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         {
           "kind": "tgz",
-          "path": "/absolute/path/aitesthub-case-design-skill-0.1.15.tgz",
+          "path": "/absolute/path/aitesthub-case-design-skill-0.1.16.tgz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       ],
@@ -30,13 +30,13 @@
     },
     {
       "skillId": "ath-project-knowledge",
-      "version": "0.1.1",
-      "ruleVersion": "0.1.1",
+      "version": "0.2.0",
+      "ruleVersion": "0.2.0",
       "name": "项目知识管理",
       "archives": [
         {
           "kind": "zip",
-          "path": "/absolute/path/ath-project-knowledge-0.1.1.zip",
+          "path": "/absolute/path/ath-project-knowledge-0.2.0.zip",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       ],
