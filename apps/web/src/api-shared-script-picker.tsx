@@ -198,9 +198,9 @@ export function ApiSharedScriptPicker({
     <div className="api-catalog-stack">
       <div className="api-catalog-form-grid">
         <label className="api-catalog-form-field">
-          <span>项目公共脚本</span>
+          <span>项目共享脚本</span>
           <Select
-            aria-label="项目公共脚本"
+            aria-label="项目共享脚本"
             showSearch
             optionFilterProp="label"
             value={value.scriptId || null}

@@ -849,7 +849,7 @@ export function ApiDraftDebugger({
                   )}
                   {visit.sharedScriptSource && (
                     <dl className="api-proof-metadata">
-                      <dt>公共脚本</dt>
+                      <dt>共享脚本</dt>
                       <dd>{visit.sharedScriptSource.title}</dd>
                       <dt>脚本修订 ID</dt>
                       <dd>

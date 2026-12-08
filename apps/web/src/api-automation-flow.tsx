@@ -43,7 +43,7 @@ const flowNames: Record<ApiFlowNode['type'], string> = {
   repeat: 'For 循环',
   wait: '等待时间',
   script: '受控脚本',
-  sharedScript: '公共脚本',
+  sharedScript: '共享脚本',
   databaseRead: '数据库观察',
   case: '引用用例',
 };

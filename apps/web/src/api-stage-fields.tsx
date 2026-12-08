@@ -17,7 +17,7 @@ type Phase = 'pre' | 'post';
 const labels: Record<ApiStageAction['type'], string> = {
   wait: '等待',
   script: '受限脚本',
-  sharedScript: '公共脚本',
+  sharedScript: '共享脚本',
   databaseRead: '已审核数据库读取',
 };
 const databaseReads = z.strictObject({
