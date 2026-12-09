@@ -1488,7 +1488,7 @@ export function ProjectConfigurationPage({
   return (
     <div className="project-settings-page">
       <PageHeading
-        eyebrow="PROJECT & SETTINGS"
+        primaryLayout
         title="项目与设置"
         actions={
           <Button

@@ -1096,6 +1096,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                           发起复测
                         </Button>
                         <Dropdown
+                          classNames={{ root: 'compact-action-menu' }}
                           trigger={['click']}
                           menu={{
                             items: [

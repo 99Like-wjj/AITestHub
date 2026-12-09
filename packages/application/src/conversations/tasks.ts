@@ -81,6 +81,7 @@ import {
   type aiModelDispatchedPayloadSchema,
 } from '../../../contracts/src/ai-presentation.js';
 import { ModelTimingSamples } from './model-timing.js';
+import { taskToolDisplayPayloads } from './tool-source-display.js';
 import { assertPublicSummaryText } from './public-summary.js';
 import { readTaskStatusSnapshot } from './status-read.js';
 
@@ -117,6 +118,10 @@ export type RunnerEvent =
   | z.infer<typeof aiToolEventPayloadSchema>
   | z.infer<typeof aiToolSelectionPayloadSchema>
   | { type: 'contextReset'; reason: AiContextResetReason };
+export type ToolCallIdentity = Pick<
+  z.infer<typeof aiToolEventPayloadSchema>,
+  'invocationId' | 'modelAttemptId'
+>;
 export interface ConversationRunner {
   readonly executionOrigin?: 'fixture' | 'liveProvider' | 'legacyUnknown';
   run(
@@ -150,6 +155,7 @@ export interface ConversationRunner {
       onGuidanceBound?: (snapshot: SharedSkillRuleSnapshot) => Promise<void>;
       onGuidanceLoaded?: (
         receipt: SharedSkillRuleReadMetadata,
+        call?: ToolCallIdentity,
       ) => Promise<void>;
       beforeModelCall: (
         intentId: string,
@@ -361,6 +367,7 @@ export class AiTasksService {
         'SELECT e.sequence::text,e.event_type,e.payload,e.created_at FROM app.ai_task_events e WHERE e.task_id=$1 AND e.sequence>$2::bigint ORDER BY e.sequence LIMIT 200',
         [id, after],
       );
+      const toolDisplay = await taskToolDisplayPayloads(tx, actor, events.rows);
       const carriesText = (type: string) =>
         type === 'ai.text' || type === 'ai.summary' || type === 'ai.segment';
       const terminalFailure =
@@ -396,7 +403,9 @@ export class AiTasksService {
           return {
             sequence: event.sequence,
             type: event.event_type,
-            payload: scrub ? { ...body, text: '' } : event.payload,
+            payload: scrub
+              ? { ...body, text: '' }
+              : (toolDisplay.get(event.sequence) ?? event.payload),
             createdAt: event.created_at.toISOString(),
           };
         }),
@@ -1109,17 +1118,24 @@ export class AiTaskWorker {
             snapshot: sharedSkillRuleSnapshotSchema.parse(snapshot),
           });
         },
-        onGuidanceLoaded: async (receipt) => {
-          await eventChain;
-          if (eventFailure)
-            throw new DomainError(
-              'OPERATION_RESULT_UNKNOWN',
-              '任务过程未完整落库，未记录规则读取回执。',
-              409,
-            );
-          await this.#append(task, 'ai.guidance.loaded', {
-            receipt: guidanceMetadata(receipt),
+        onGuidanceLoaded: (receipt, call) => {
+          const write = eventChain.then(async () => {
+            if (eventFailure)
+              throw new DomainError(
+                'OPERATION_RESULT_UNKNOWN',
+                '任务过程未完整落库，未记录规则读取回执。',
+                409,
+              );
+            await this.#append(task, 'ai.guidance.loaded', {
+              receipt: guidanceMetadata(receipt),
+              ...call,
+            });
           });
+          eventChain = write.catch(() => {
+            eventFailure = true;
+            controller.abort();
+          });
+          return write;
         },
         beforeModelCall: async (intentId, attempt) => {
           await eventChain;

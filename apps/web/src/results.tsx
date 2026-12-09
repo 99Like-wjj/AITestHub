@@ -512,7 +512,8 @@ export function ResultsPage({
       <Select
         aria-label="报告视图"
         optionLabelProp="shortLabel"
-        popupMatchSelectWidth={false}
+        classNames={{ popup: { root: 'context-detail-options' } }}
+        popupMatchSelectWidth={300}
         value={revisionId}
         onChange={(id: string) => {
           const query = new URLSearchParams(window.location.hash.split('?')[1]);

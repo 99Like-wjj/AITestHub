@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { WorkspaceDraftService } from '../../../packages/application/src/conversations/drafts.js';
+import { WorkspaceModelChoiceService } from '../../../packages/application/src/conversations/model-choices.js';
 import { DomainError } from '../../../packages/application/src/errors.js';
 import { IdentityService } from '../../../packages/application/src/identity/service.js';
 
@@ -21,6 +22,8 @@ const privateCache = 'private, no-store, max-age=0';
 export class WorkspaceDraftsController {
   constructor(
     @Inject(WorkspaceDraftService) readonly drafts: WorkspaceDraftService,
+    @Inject(WorkspaceModelChoiceService)
+    readonly modelChoices: WorkspaceModelChoiceService,
     @Inject(IdentityService) readonly identity: IdentityService,
   ) {}
 
@@ -59,6 +62,28 @@ export class WorkspaceDraftsController {
     @Param('key') key: string,
   ) {
     return this.drafts.read(await this.actor(req, res), key);
+  }
+
+  @Get(':key/model-selection')
+  @Header('Cache-Control', privateCache)
+  @Header('Vary', 'Cookie')
+  async readModelSelection(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('key') key: string,
+  ) {
+    return this.modelChoices.read(await this.actor(req, res), key);
+  }
+
+  @Put(':key/model-selection')
+  @Header('Cache-Control', privateCache)
+  async saveModelSelection(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('key') key: string,
+    @Body() body: unknown,
+  ) {
+    return this.modelChoices.save(await this.actor(req, res), key, body);
   }
 
   @Put(':key')

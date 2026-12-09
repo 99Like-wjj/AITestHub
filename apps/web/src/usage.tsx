@@ -332,11 +332,15 @@ export function PersonalUsagePanel() {
               },
               {
                 title: '已记录 Token',
+                align: 'right',
+                className: 'usage-number',
                 dataIndex: 'tokens',
                 render: (value: string | null) => count(value),
               },
               {
                 title: '已知总额内占比',
+                align: 'right',
+                className: 'usage-number',
                 render: (_, entry) =>
                   entry.tokens === null || knownTotal === 0n
                     ? '—'
@@ -344,6 +348,8 @@ export function PersonalUsagePanel() {
               },
               {
                 title: '确认请求',
+                align: 'right',
+                className: 'usage-number',
                 dataIndex: 'calls',
                 render: (value: string) => count(value),
               },
@@ -467,11 +473,15 @@ export function PlatformUsagePanel() {
                 },
                 {
                   title: '已记录Token',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'tokens',
                   render: (value: string | null) => count(value),
                 },
                 {
                   title: '已知总额内占比',
+                  align: 'right',
+                  className: 'usage-number',
                   render: (_, entry) =>
                     entry.tokens === null || knownTotal === 0n
                       ? '—'
@@ -479,6 +489,8 @@ export function PlatformUsagePanel() {
                 },
                 {
                   title: '确认请求',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'calls',
                   render: (value: string) => count(value),
                 },
@@ -508,11 +520,15 @@ export function PlatformUsagePanel() {
                 },
                 {
                   title: 'Token',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'tokens',
                   render: (value: string | null) => count(value),
                 },
                 {
                   title: '确认请求',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'calls',
                   render: (value: string) => count(value),
                 },
@@ -537,11 +553,15 @@ export function PlatformUsagePanel() {
                 { title: '账号', dataIndex: 'account' },
                 {
                   title: '已记录 Token',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'tokens',
                   render: (value: string | null) => count(value),
                 },
                 {
                   title: '确认请求',
+                  align: 'right',
+                  className: 'usage-number',
                   dataIndex: 'calls',
                   render: (value: string) => count(value),
                 },

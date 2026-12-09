@@ -43,8 +43,6 @@ import { idSchema } from '../../../packages/contracts/src/base';
 import { assetDetailSchema } from '../../../packages/contracts/src/assets';
 import { requirementDetailSchema } from '../../../packages/contracts/src/requirements';
 import { auxiliaryTaskReceiptSchema } from '../../../packages/contracts/src/auxiliary';
-import { availableModelV2ListSchema } from '../../../packages/contracts/src/model-configuration-v2';
-import type { AvailableModelV2 } from '../../../packages/contracts/src/model-configuration-v2';
 import {
   conversationDetailSchema,
   conversationMutationSchema,
@@ -137,11 +135,7 @@ import {
 } from '../../../packages/contracts/src/identity';
 import { saveWorkspacePreference } from './workspace-preferences';
 import type { WorkspaceQueuedMessage } from './workspace-send-queue';
-import {
-  chooseWorkspaceModel,
-  restoreWorkspaceModelPreference,
-  type WorkspaceModelPreference,
-} from './workspace-model-preference';
+import { useWorkspaceModelSelection } from './workspace-model-preference';
 import {
   WorkspacePendingMessages,
   useWorkspaceSendQueue,
@@ -174,7 +168,6 @@ import { useWorkspaceScroll } from './workspace-scroll';
 import './workspace-stream.css';
 import type { Me, Project } from './types';
 
-const modelsSchema = availableModelV2ListSchema;
 const cancelReceiptSchema = z.strictObject({
   taskId: z.uuid(),
   status: taskStateSchema,
@@ -343,22 +336,26 @@ export function Workspace({
   const [titleReadFailure, setTitleReadFailure] = useState<string>();
   const [referenceCopied, setReferenceCopied] = useState<string>();
   const [recoveredDraft, setRecoveredDraft] = useState<string>();
-  const [models, setModels] = useState<AvailableModelV2[]>([]);
-  const [modelError, setModelError] = useState<string>();
-  const [modelLoading, setModelLoading] = useState(true);
-  const [modelPreference, setModelPreference] =
-    useState<WorkspaceModelPreference | null>(null);
-  const selection =
-    modelPreference?.ownerId === me.user.id ? modelPreference : null;
-  const selectedModelId = selection?.modelEntryId ?? null;
-  const selectedRevision = selection?.serviceRevision ?? null;
-  const effort = selection?.effort ?? null;
   const [activeId, setActiveId] = useState<string | null>(conversationFromUrl);
   const activeRef = useRef(activeId);
   const [newScope, setNewScope] = useState(
     () => newDraftFromUrl() ?? newDraftKey(project?.id ?? null),
   );
   const newScopeRef = useRef(newScope);
+  const modelSettings = useWorkspaceModelSelection(
+    me.user.id,
+    activeId ?? newScope,
+  );
+  const {
+    models,
+    model,
+    selection,
+    loading: modelLoading,
+    error: modelError,
+  } = modelSettings;
+  const selectedModelId = selection?.modelEntryId ?? null;
+  const selectedRevision = selection?.serviceRevision ?? null;
+  const effort = selection?.effort ?? null;
   const pendingMessages = useWorkspaceSendQueue(me.user.id, activeId);
   const browseRef = useRef(project?.id ?? null);
   const browseGeneration = useRef(0);
@@ -403,6 +400,27 @@ export function Workspace({
     me.workspacePreferences.sendMode,
     me.workspacePreferences.sendModeVersion,
   ]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api('/me', { signal: controller.signal }, meSchema)
+      .then((current) => {
+        const { sendMode: mode, sendModeVersion: version } =
+          current.workspacePreferences;
+        if (
+          !controller.signal.aborted &&
+          current.user.id === me.user.id &&
+          version > sendModeVersion.current
+        ) {
+          sendModeVersion.current = version;
+          setSendMode(mode);
+        }
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted)
+          setSendModeError(describeError(failure));
+      });
+    return () => controller.abort();
+  }, [me.user.id]);
   const [pending, setPending] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendPreview, setSendPreview] = useState<{
@@ -603,11 +621,6 @@ export function Workspace({
       event.type === 'ai.tool' &&
       (event.payload.confirmationId || event.payload.externalInvocationId),
   ).length;
-  const model = models.find(
-    (entry) =>
-      entry.modelEntryId === selectedModelId &&
-      entry.modelServiceId === selection?.modelServiceId,
-  );
   const active = detail?.conversation ?? null;
   const scroll = useWorkspaceScroll(activeId);
   const mention = composing ? null : composerTrigger(content, caret);
@@ -694,7 +707,10 @@ export function Workspace({
         ? 'completed'
         : 'idle';
   const selectionCurrent = Boolean(
-    model?.available && model.serviceRevision === selectedRevision,
+    modelSettings.ready &&
+    model?.available &&
+    model.serviceRevision === selectedRevision &&
+    (effort === null || model.effortValues.includes(effort)),
   );
   const targetProject = me.projects.find(
     (entry) => entry.id === targetProjectId,
@@ -964,46 +980,6 @@ export function Workspace({
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [automaticTitleTaskId, me.user.id]);
-  async function loadModels(signal?: AbortSignal) {
-    const ownerId = me.user.id;
-    setModelLoading(true);
-    try {
-      const options = signal ? { signal } : {};
-      const [response, current] = await Promise.all([
-        api('/model-services', options, modelsSchema),
-        api('/me', options, meSchema),
-      ]);
-      if (
-        !signal?.aborted &&
-        currentIdentityOwner() === ownerId &&
-        current.user.id === ownerId
-      ) {
-        setModels(response.models);
-        setModelPreference(
-          restoreWorkspaceModelPreference(
-            ownerId,
-            response.models,
-            current.workspacePreferences.lastModelSelection,
-          ),
-        );
-        if (
-          current.workspacePreferences.sendModeVersion > sendModeVersion.current
-        ) {
-          sendModeVersion.current =
-            current.workspacePreferences.sendModeVersion;
-          setSendMode(current.workspacePreferences.sendMode);
-        }
-        setModelError(undefined);
-      }
-    } catch (error) {
-      if (!signal?.aborted) {
-        setModels([]);
-        setModelError(describeError(error));
-      }
-    } finally {
-      if (!signal?.aborted) setModelLoading(false);
-    }
-  }
   async function loadConversation(id: string, signal?: AbortSignal) {
     const epoch = ++conversationEpoch.current;
     setConversationLoading(true);
@@ -1053,13 +1029,6 @@ export function Workspace({
     void loadSidebar(controller.signal);
     return () => controller.abort();
   }, [project?.id]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setModels([]);
-    setModelPreference(null);
-    void loadModels(controller.signal);
-    return () => controller.abort();
-  }, [me.user.id]);
   useEffect(
     () =>
       onPersonalContentChanged((change) => {
@@ -1714,6 +1683,7 @@ export function Workspace({
             }
           : undefined);
       const response = await dispatchConversationCreate(attempt, {
+        ...(!previousId ? { modelSelectionDraftKey: newScopeRef.current } : {}),
         useDefaultTarget: !chosenGroup && selectedTarget === undefined,
         ...(chosenGroup
           ? {
@@ -2600,12 +2570,7 @@ export function Workspace({
       restoreDraftTarget(conversationId, draft);
       setContent(draft.content);
       setReferences(draft.references);
-      setModelPreference({
-        schemaVersion: 'ath.workspace-model-preference.v1',
-        ownerId: me.user.id,
-        ...restored.input.modelSelection,
-        effort: restored.input.modelSelection.effort ?? null,
-      });
+      modelSettings.editQueued(restored.input.modelSelection);
       if (restored.input.accessMode === 'full') onProjectChange(originalTarget);
       candidateInsertion.current = null;
       closeCandidates();
@@ -3102,7 +3067,7 @@ export function Workspace({
                     ) : null}
                   </Fragment>
                 );
-              return (
+              const message = (
                 <article
                   className={`chat-message ${entry.role}`}
                   key={entry.id}
@@ -3138,16 +3103,18 @@ export function Workspace({
                     text={entry.content}
                     references={entry.references}
                   />
-                  {entry.role === 'user' &&
-                    userMessagePlainText(entry).trim() && (
-                      <div className="workspace-user-message-actions">
-                        <WorkspaceMessageCopy
-                          text={userMessagePlainText(entry)}
-                          label="复制文本"
-                        />
-                      </div>
-                    )}
                 </article>
+              );
+              if (entry.role !== 'user') return message;
+              const copyText = userMessagePlainText(entry);
+              if (!copyText.trim()) return message;
+              return (
+                <div className="workspace-user-message" key={entry.id}>
+                  {message}
+                  <div className="workspace-user-message-actions">
+                    <WorkspaceMessageCopy text={copyText} label="复制文本" />
+                  </div>
+                </div>
               );
             })}
             {currentSendPreview &&
@@ -3468,7 +3435,30 @@ export function Workspace({
                 }
               />
             )}
-            {modelError && <Alert type="error" title={modelError} showIcon />}
+            {modelSettings.saving && (
+              <span role="status" className="caption">
+                正在保存模型选择…
+              </span>
+            )}
+            {modelError && (
+              <Alert
+                type="error"
+                title={modelError}
+                showIcon
+                action={
+                  <Button size="small" onClick={modelSettings.retry}>
+                    重试
+                  </Button>
+                }
+              />
+            )}
+            {modelSettings.unresolvedHistory && (
+              <Alert
+                type="warning"
+                title="旧会话未记录可用的模型标识，请为下一条消息选择模型。"
+                showIcon
+              />
+            )}
             {access.error && (
               <Alert
                 type="warning"
@@ -3484,7 +3474,8 @@ export function Workspace({
               />
             )}
             {!modelLoading &&
-              !modelError &&
+              modelSettings.ready &&
+              !modelSettings.needsEffort &&
               selectedModelId &&
               !selectionCurrent && (
                 <Alert
@@ -3692,19 +3683,10 @@ export function Workspace({
                   onOpenChange={setModelPickerOpen}
                   loading={modelLoading}
                   disabled={creating || sending || Boolean(uncertain)}
-                  onModel={(selected) => {
-                    if (currentIdentityOwner() !== me.user.id) return;
-                    setModelPreference((previous) =>
-                      chooseWorkspaceModel(me.user.id, selected, previous),
-                    );
-                  }}
+                  saving={modelSettings.saving}
+                  onModel={(selected) => void modelSettings.change(selected)}
                   onEffort={(next) => {
-                    if (currentIdentityOwner() !== me.user.id) return;
-                    setModelPreference((previous) =>
-                      previous?.ownerId === me.user.id
-                        ? { ...previous, effort: next }
-                        : previous,
-                    );
+                    if (model) void modelSettings.change(model, next);
                   }}
                 />
                 <WorkspaceSendButton
@@ -3759,7 +3741,7 @@ export function Workspace({
         onCancel={() => setAliasTarget(null)}
         onOk={() => aliasForm.submit()}
         confirmLoading={pending}
-        width={610}
+        width={420}
         okText="保存名称"
         cancelText="取消"
         destroyOnHidden

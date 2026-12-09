@@ -948,6 +948,7 @@ export function ApiAutomationPage({
                     },
                     {
                       title: '类型',
+                      width: 110,
                       render: (_value, row) => (
                         <Tag>{row.parentId ? '场景用例' : '单接口用例'}</Tag>
                       ),
@@ -961,6 +962,8 @@ export function ApiAutomationPage({
                     },
                     {
                       title: '编辑修订',
+                      width: 84,
+                      className: 'api-library-revision',
                       render: (_value, row) => 'r' + row.revisionNo,
                     },
                   ]}

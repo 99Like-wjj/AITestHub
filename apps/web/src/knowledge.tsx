@@ -26,6 +26,7 @@ import { uiLayers } from './ui-layers';
 import { FilterToggle } from './filter-toggle';
 import { RecoveryBlock } from './recovery-block';
 import { AppIcon } from './app-icon';
+import { PageHeading } from './page-heading';
 import { ExplorerTree, type ExplorerNode } from './explorer-tree';
 import { MarkdownDocumentPreview } from './markdown-document-preview';
 import type { Project } from './types';
@@ -353,6 +354,7 @@ function DraftFields({
       <label className="field-label mt">
         正文
         <textarea
+          className="field"
           value={value.body}
           rows={9}
           maxLength={100000}
@@ -365,6 +367,7 @@ function DraftFields({
           <label className="field-label full">
             索引摘要
             <textarea
+              className="field"
               value={value.summary}
               rows={2}
               maxLength={2000}
@@ -375,6 +378,7 @@ function DraftFields({
           <label className="field-label full">
             标签（每行一个）
             <textarea
+              className="field"
               value={value.tags}
               rows={2}
               onChange={(event) => set('tags', event.target.value)}
@@ -383,7 +387,7 @@ function DraftFields({
           <label className="field-label">
             结构化配置引用 JSON
             <textarea
-              className="code-input"
+              className="field code-input"
               value={value.configurationRefs}
               rows={4}
               onChange={(event) => set('configurationRefs', event.target.value)}
@@ -392,7 +396,7 @@ function DraftFields({
           <label className="field-label">
             来源引用 JSON
             <textarea
-              className="code-input"
+              className="field code-input"
               value={value.sourceRefs}
               rows={4}
               onChange={(event) => set('sourceRefs', event.target.value)}
@@ -483,6 +487,7 @@ function SpaceEditor({
         <label className="field-label mt">
           说明
           <textarea
+            className="field"
             value={description}
             rows={3}
             maxLength={2000}
@@ -1593,7 +1598,7 @@ function CompareDialog({
           <label className="field-label mt">
             本地清单 / 导出包 JSON
             <textarea
-              className="code-input"
+              className="field code-input"
               value={text}
               rows={7}
               onChange={(event) => invalidate(event.target.value)}
@@ -2317,6 +2322,7 @@ export function KnowledgePage({ project }: { project: Project }) {
           ];
     return (
       <Dropdown
+        classNames={{ root: 'compact-action-menu' }}
         trigger={['click']}
         menu={{
           items,
@@ -2376,44 +2382,44 @@ export function KnowledgePage({ project }: { project: Project }) {
   }
   return (
     <div className="knowledge-page">
-      <div className="heading">
-        <div>
-          <div className="eyebrow">PROJECT KNOWLEDGE</div>
-          <h1>项目知识</h1>
-        </div>
-        <div className="row wrap">
-          <Button
-            icon="download"
-            disabled={loading || !entryNodes.length}
-            onClick={() => setExporting(project)}
-          >
-            导出知识包
-          </Button>
-          <Button
-            icon="upload"
-            onClick={() =>
-              setCompare({
-                target: { project, session: crypto.randomUUID() },
-                initialSpaceId,
-              })
-            }
-          >
-            导入并比较
-          </Button>
-          <Button
-            kind="primary"
-            icon="plus"
-            onClick={() =>
-              setEditor({
-                target: { project, session: crypto.randomUUID() },
-                initialSpaceId,
-              })
-            }
-          >
-            新增知识
-          </Button>
-        </div>
-      </div>
+      <PageHeading
+        primaryLayout
+        title="项目知识"
+        actions={
+          <>
+            <Button
+              icon="download"
+              disabled={loading || !entryNodes.length}
+              onClick={() => setExporting(project)}
+            >
+              导出知识包
+            </Button>
+            <Button
+              icon="upload"
+              onClick={() =>
+                setCompare({
+                  target: { project, session: crypto.randomUUID() },
+                  initialSpaceId,
+                })
+              }
+            >
+              导入并比较
+            </Button>
+            <Button
+              kind="primary"
+              icon="plus"
+              onClick={() =>
+                setEditor({
+                  target: { project, session: crypto.randomUUID() },
+                  initialSpaceId,
+                })
+              }
+            >
+              新增知识
+            </Button>
+          </>
+        }
+      />
       <div className="row wrap mb knowledge-filters">
         <label className="field-label grow">
           检索标题、标签、路径或正文

@@ -10,12 +10,15 @@ import { ModelRetryStatus } from './workspace-model-retry';
 import { useAiTask, taskStateLabels } from './workspace-tasks';
 import { WorkspaceMarkdown } from './workspace-markdown';
 import { AiRetryStatus } from './ai-retry-status';
-import { taskGuidanceEntries } from './task-guidance';
+import {
+  aggregateWorkspaceTools,
+  workspaceProcessTimeline,
+} from './workspace-process-timeline';
+export { aggregateWorkspaceTools } from './workspace-process-timeline';
 import {
   WorkspaceGuidanceRecord,
   WorkspaceToolBadge,
 } from './workspace-process-references';
-import { WorkspaceReferenceChip } from './workspace-composer-references';
 import type { AiContextResetReason } from '../../../packages/contracts/src/ai-context';
 import './workspace-stream.css';
 
@@ -40,65 +43,33 @@ export interface WorkspaceTurnProps {
   sendTiming?: { submittedAt: number; acceptedAt: number };
 }
 
-export interface WorkspaceToolRow {
-  id: string;
-  name: string;
-  state: ToolState;
-  failure: ToolFailure | null;
-  unknownEffect: boolean;
-  confirmationId: string | null;
-  startedAt: string;
-  updatedAt: string;
-  external: boolean;
-  knowledgeReferences: number;
-}
-
-/** A tool response is a transport fact, not a claim that its business operation succeeded. */
-export function aggregateWorkspaceTools(
-  events: AiTaskEvent[],
-): WorkspaceToolRow[] {
-  const rows = new Map<string, WorkspaceToolRow>();
-  for (const event of events) {
-    if (event.type !== 'ai.tool') continue;
-    const payload = event.payload;
-    const previous = rows.get(payload.invocationId);
-    const knowledgeSources = payload.sourceRefs?.filter(
-      (source) => source.kind === 'knowledge',
-    );
-    rows.set(payload.invocationId, {
-      id: payload.invocationId,
-      name: payload.name,
-      state: payload.state,
-      failure: payload.failure ?? null,
-      unknownEffect: payload.unknownEffect === true,
-      confirmationId:
-        payload.confirmationId ?? previous?.confirmationId ?? null,
-      startedAt: previous?.startedAt ?? event.createdAt,
-      updatedAt: event.createdAt,
-      external:
-        payload.name.startsWith('ext_') ||
-        payload.externalInvocationId !== undefined ||
-        payload.sourceRefs?.some(
-          (source) => source.kind === 'externalMcpInvocation',
-        ) === true ||
-        previous?.external === true,
-      knowledgeReferences: knowledgeSources
-        ? new Set(
-            knowledgeSources.map(
-              (source) => `${source.entryId}:${source.revisionId}`,
-            ),
-          ).size
-        : (previous?.knowledgeReferences ?? 0),
-    });
-  }
-  return [...rows.values()];
-}
-
 export function workspaceTurnText(task: Task | null, fallbackText: string) {
   const segments = task?.presentation?.segments ?? [];
   const active = task?.status === 'accepted' || task?.status === 'running';
+  const hidden = new Set(
+    task?.modelAttempts
+      .filter((attempt) =>
+        ['failed', 'retryWait', 'cancelled'].includes(attempt.state),
+      )
+      .map((attempt) => attempt.id),
+  );
+  for (const segment of segments)
+    if (
+      segment.state === 'interrupted' ||
+      segment.state === 'cancelled' ||
+      (!active && segment.state === 'streaming')
+    )
+      hidden.add(segment.id);
+  const presentation = task?.presentation && {
+    ...task.presentation,
+    segments: segments.filter((segment) => !hidden.has(segment.id)),
+    summaries: task.presentation.summaries.filter(
+      (summary) => !hidden.has(summary.segmentId),
+    ),
+  };
   const visible = segments.filter(
     (segment) =>
+      !hidden.has(segment.id) &&
       segment.text &&
       (segment.state === 'completed' ||
         (active && segment.state === 'streaming')),
@@ -110,7 +81,7 @@ export function workspaceTurnText(task: Task | null, fallbackText: string) {
   const legacyText = segments.length ? '' : (task?.content ?? fallbackText);
   const markdown =
     body.map((segment) => segment.text).join('\n\n') || legacyText;
-  return { body, commentary, legacyText, markdown };
+  return { body, commentary, legacyText, markdown, presentation };
 }
 
 export function workspaceElapsed(
@@ -334,11 +305,16 @@ export function WorkspaceTurn({
           task.finishedAt ?? now,
         )
       : null;
-  const guidance = events.flatMap((event) =>
-    taskGuidanceEntries(event).map((entry) => ({
-      key: `${event.sequence}:${entry.skillId}`,
-      entry,
-    })),
+  const processRows = workspaceProcessTimeline(
+    projection.presentation,
+    events,
+    tools,
+  );
+  const steps = new Map(
+    task?.presentation?.segments.map((segment) => [
+      segment.id,
+      segment.modelOrdinal,
+    ]),
   );
   const decisions = tools.filter((tool) => tool.confirmationId !== null);
   const failedTools = tools.filter(
@@ -421,75 +397,116 @@ export function WorkspaceTurn({
                 正在读取已保存的任务过程…
               </p>
             )}
-            {projection.commentary.map((segment) => (
-              <div key={segment.id} className="workspace-commentary">
-                <WorkspaceMarkdown text={segment.text} />
-              </div>
-            ))}
-            {task?.presentation?.summaries
-              .filter((summary) => summary.text)
-              .map((summary) => (
-                <section
-                  className="workspace-public-summary"
-                  key={summary.id}
-                  aria-label="模型公开摘要"
-                >
-                  <span className="workspace-process-section-label">
-                    模型公开摘要
-                  </span>
-                  <WorkspaceMarkdown text={summary.text} />
-                </section>
-              ))}
-            {task?.presentation?.progress && (
-              <section
-                className="workspace-real-progress"
-                aria-label="本轮任务计划"
+            {!!processRows.length && (
+              <ol
+                className="workspace-process-timeline"
+                aria-label="本轮处理记录"
               >
-                <span className="workspace-process-section-label">
-                  本轮任务计划
-                </span>
-                <ol>
-                  {task.presentation.progress.items.map((item) => (
-                    <li key={item.id} data-state={item.status}>
-                      <span className="workspace-progress-state">
-                        {progressLabels[item.status]}
-                      </span>
-                      <span>{item.step}</span>
-                    </li>
-                  ))}
-                </ol>
-                {task.presentation.progress.explanation && (
-                  <p className="caption">
-                    {task.presentation.progress.explanation}
-                  </p>
-                )}
-              </section>
-            )}
-            {!!tools.length && (
-              <ol className="workspace-tool-list" aria-label="真实工具过程">
-                {tools.map((tool) => {
+                {processRows.map((row) => {
+                  if (row.kind === 'commentary' || row.kind === 'summary')
+                    return (
+                      <li
+                        key={row.key}
+                        className={
+                          row.kind === 'summary'
+                            ? 'workspace-public-summary'
+                            : 'workspace-commentary'
+                        }
+                      >
+                        {row.kind === 'summary' && (
+                          <span className="workspace-process-section-label">
+                            模型公开摘要
+                          </span>
+                        )}
+                        {row.sequence === null && (
+                          <span className="caption">历史记录 · 顺序未保存</span>
+                        )}
+                        <WorkspaceMarkdown text={row.text} />
+                      </li>
+                    );
+                  if (row.kind === 'progress')
+                    return (
+                      <li key={row.key} className="workspace-real-progress">
+                        <span className="workspace-process-section-label">
+                          本轮任务计划
+                        </span>
+                        <ol>
+                          {row.progress.items.map((item) => (
+                            <li key={item.id} data-state={item.status}>
+                              <span className="workspace-progress-state">
+                                {progressLabels[item.status]}
+                              </span>{' '}
+                              {item.step}
+                            </li>
+                          ))}
+                        </ol>
+                        {row.progress.explanation && (
+                          <p className="caption">{row.progress.explanation}</p>
+                        )}
+                      </li>
+                    );
+                  if (row.kind === 'guidance')
+                    return (
+                      <li key={row.key}>
+                        <WorkspaceGuidanceRecord entry={row.entry} />
+                        {row.modelAttemptId &&
+                          steps.has(row.modelAttemptId) && (
+                            <span className="caption">
+                              {' '}
+                              · 模型步骤 {steps.get(row.modelAttemptId)}
+                            </span>
+                          )}
+                      </li>
+                    );
+                  if (row.kind !== 'tool') return null;
+                  const tool = row.tool;
                   const duration = workspaceElapsed(
                     tool.startedAt,
                     tool.state === 'started' && running ? now : tool.updatedAt,
                     'tenths',
                   );
+                  const knowledge = tool.name === 'ath_knowledge';
+                  const searched = knowledge && tool.operation === 'search';
+                  const title = searched
+                    ? '检索项目知识'
+                    : knowledge && tool.operation === 'get'
+                      ? '读取项目知识'
+                      : tool.name === 'ath_skill_rules_read'
+                        ? '读取 Skill 指引'
+                        : null;
                   return (
                     <li
-                      key={tool.id}
+                      key={row.key}
                       data-state={tool.unknownEffect ? 'unknown' : tool.state}
                     >
-                      <WorkspaceToolBadge
-                        name={tool.name}
-                        external={tool.external}
-                      />
-                      <span>
-                        {tool.unknownEffect
-                          ? '结果未知，查原回执'
-                          : toolLabels[tool.state]}
-                      </span>
-                      {duration && (
-                        <span className="workspace-tool-time">{duration}</span>
-                      )}
+                      <div className="workspace-activity-heading">
+                        {title ? (
+                          <b>{title}</b>
+                        ) : (
+                          <WorkspaceToolBadge
+                            name={tool.name}
+                            external={tool.external}
+                          />
+                        )}
+                        <span>
+                          {tool.unknownEffect
+                            ? '结果未知，查原回执'
+                            : tool.state === 'started' && !running
+                              ? '未收到完成回执'
+                              : toolLabels[tool.state]}
+                        </span>
+                        {tool.modelAttemptId &&
+                          steps.has(tool.modelAttemptId) && (
+                            <span className="caption">
+                              模型步骤 {steps.get(tool.modelAttemptId)}
+                            </span>
+                          )}
+                        {duration && (tool.state !== 'started' || running) && (
+                          <span className="workspace-tool-time">
+                            {duration}
+                          </span>
+                        )}
+                      </div>
                       {tool.failure && (
                         <span className="caption">
                           {tool.failure.reason
@@ -498,34 +515,44 @@ export function WorkspaceTurn({
                               '工具未返回可用结果。')}
                         </span>
                       )}
-                      {tool.knowledgeReferences > 0 && (
-                        <span className="workspace-tool-sources">
-                          <WorkspaceReferenceChip
-                            kind="knowledge"
-                            label={`知识来源 · ${tool.knowledgeReferences} 项`}
-                            className="workspace-process-reference"
-                          />
-                        </span>
+                      {tool.sourceCount > 0 && (
+                        <details>
+                          <summary>知识来源 · {tool.sourceCount} 项</summary>
+                          <ul>
+                            {tool.sources.map((source, i) => (
+                              <li
+                                key={
+                                  source.availability === 'available'
+                                    ? source.revisionId
+                                    : i
+                                }
+                              >
+                                {source.availability === 'available'
+                                  ? source.title +
+                                    ' · 修订 ' +
+                                    source.revisionNo
+                                  : '此来源当前不可查看'}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
                       )}
+                      {searched &&
+                        tool.state === 'completed' &&
+                        !tool.sourceCount && (
+                          <span className="caption">未返回知识条目</span>
+                        )}
                     </li>
                   );
                 })}
               </ol>
             )}
             {legacyProjection && (
-              <p className="caption">此记录未分段，以下为原文。</p>
-            )}
-            {!!guidance.length && (
-              <details className="workspace-guidance-detail">
-                <summary>Skill 指引记录</summary>
-                <ul>
-                  {guidance.map((item) => (
-                    <li key={item.key}>
-                      <WorkspaceGuidanceRecord entry={item.entry} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <p className="caption">
+                {processRows.length
+                  ? '此历史回复未完整分段。'
+                  : '此历史仅保留回复正文。'}
+              </p>
             )}
             <details className="workspace-technical-detail">
               <summary>模型、任务与读取详情</summary>

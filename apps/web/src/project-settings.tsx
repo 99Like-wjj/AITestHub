@@ -1,3 +1,4 @@
+import { ManagementIdentityTag } from './management-identity-tag';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -439,8 +440,11 @@ export function ProjectSettings({
             },
             {
               title: '管理身份',
-              render: (_, member) =>
-                member.isAdmin ? <Tag color="cyan">项目管理员</Tag> : '成员',
+              render: (_, member) => (
+                <ManagementIdentityTag admin={member.isAdmin}>
+                  {member.isAdmin ? '项目管理员' : '普通成员'}
+                </ManagementIdentityTag>
+              ),
             },
             {
               title: '业务角色',
@@ -450,7 +454,7 @@ export function ProjectSettings({
                     <Tag key={role}>{roleLabels[role]}</Tag>
                   ))
                 ) : (
-                  <Typography.Text type="secondary">未授予</Typography.Text>
+                  <Tag>未授予</Tag>
                 ),
             },
             ...(canManage
@@ -723,7 +727,7 @@ function RenameProjectDialog({
       onClose={onClose}
       onSave={() => void save()}
       saveLabel="保存名称"
-      width={610}
+      width={420}
     >
       <Form form={form} layout="vertical">
         <Form.Item

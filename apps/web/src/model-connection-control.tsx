@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Modal } from 'antd';
+import { uiLayers } from './ui-layers';
 import { z } from 'zod';
 import {
   modelConnectionProbeReceiptSchema,
@@ -13,6 +15,8 @@ const labels = {
   connected: '已连通',
   failed: '最近调用未成功',
   pending: '调用中 / 待核对',
+  testing: '正在测试',
+  unknown: '测试结果未知',
 };
 
 export function ModelConnectionControl({
@@ -21,11 +25,17 @@ export function ModelConnectionControl({
   revision,
   enabled,
   observation,
+  modelName,
+  capabilityStatus,
+  capabilityDetails,
   onTested,
 }: {
   serviceId: string;
   entryId: string;
   revision: number;
+  modelName: string;
+  capabilityStatus: ReactNode;
+  capabilityDetails: ReactNode;
   enabled: boolean;
   observation: ModelConnectionObservation | undefined;
   onTested: () => void;
@@ -43,6 +53,7 @@ export function ModelConnectionControl({
     [result, setResult] = useState<ModelConnectionProbeReceipt['probe'] | null>(
       null,
     );
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const dispatching = useRef(false);
   useEffect(() => {
     alive.current = true;
@@ -51,6 +62,7 @@ export function ModelConnectionControl({
     };
   }, []);
   useEffect(() => {
+    setDetailsOpen(false);
     setPending(null);
     setResult(null);
     setError(undefined);
@@ -91,6 +103,7 @@ export function ModelConnectionControl({
     dispatching.current = true;
     setBusy(true);
     setError(undefined);
+    if (!isRead) setResult(null);
     try {
       const response = await api(
         `/admin/model-services/${serviceId}/connection-tests${isRead ? '/' + commandId : ''}`,
@@ -163,65 +176,102 @@ export function ModelConnectionControl({
       if (alive.current && current.current === expectedScope) setBusy(false);
     }
   }
-  const state =
-    result?.state === 'connected' || result?.state === 'failed'
-      ? result.state
-      : pending
-        ? 'pending'
-        : observation?.state;
+  const state = busy
+    ? 'testing'
+    : (result?.state ?? (pending ? 'pending' : observation?.state));
+  let statusText = state ? labels[state] : '未测试连接';
+  if (storageError) statusText = '测试记录不可用';
+  else if (error) statusText = pending ? '测试结果待核对' : '测试请求失败';
+  else if (state === 'failed' && result) statusText = '测试失败';
+  const statusCode =
+    result?.state === 'failed' ? result.upstreamHttpStatus : null;
+  const lastCall = observation
+    ? new Date(observation.checkedAt).toLocaleString('zh-CN')
+    : '暂无';
+  const danger = Boolean(error || storageError || state === 'failed');
+  const status = (
+    <span
+      className={`badge ${danger ? 'red' : state === 'connected' ? 'green' : ''}`}
+    >
+      {statusText}
+      {statusCode ? ` · HTTP ${statusCode}` : ''}
+    </span>
+  );
   return (
     <div className="model-connection-control">
-      <span
-        className={`badge ${state === 'connected' ? 'green' : state === 'failed' ? 'red' : ''}`}
-      >
-        {state ? labels[state] : '未测试连接'}
+      <div className="model-connection-summary" role="status">
+        {status}
+      </div>
+      <div className="model-connection-summary">{capabilityStatus}</div>
+      <span className="caption model-connection-time" title={lastCall}>
+        最近调用：{lastCall}
       </span>
-      {observation && (
-        <div className="caption mt">
-          最近调用记录：
-          {new Date(observation.checkedAt).toLocaleString('zh-CN')}
-        </div>
-      )}
-      <button
-        className="btn mt"
-        type="button"
-        disabled={busy || storageError || (!pending && !enabled)}
-        title={
-          pending
-            ? '查询已发起测试的结果'
-            : '发送一次固定测试提示，不读取项目资料'
-        }
-        onClick={() => void test()}
+      <div className="model-connection-actions">
+        <button
+          className="btn small"
+          type="button"
+          disabled={busy || storageError || (!pending && !enabled)}
+          title={
+            pending
+              ? '查询已发起测试的结果'
+              : '发送一次固定测试提示，不读取项目资料'
+          }
+          onClick={() => void test()}
+        >
+          {busy ? '正在核对…' : pending ? '查询测试结果' : '测试连接'}
+        </button>
+        <button
+          type="button"
+          className="model-connection-details-link"
+          onClick={() => setDetailsOpen(true)}
+        >
+          查看详情
+        </button>
+      </div>
+      <Modal
+        title={`连接与能力 · ${modelName}`}
+        open={detailsOpen}
+        zIndex={uiLayers.dialog}
+        footer={null}
+        width={520}
+        className="model-connection-dialog"
+        onCancel={() => setDetailsOpen(false)}
       >
-        {busy ? '正在核对…' : pending ? '查询测试结果' : '测试连接'}
-      </button>
-      {storageError && (
-        <p className="caption">
-          浏览器测试记录不可用，本次未发送；请恢复浏览器存储后再试。
-        </p>
-      )}
-      {pending && !busy && (
-        <p className="caption">
-          原测试仍在执行或受理待核对；查询不会重新调用模型。
-        </p>
-      )}
-      {result?.state === 'connected' && (
-        <p className="caption">基础连接已通过。</p>
-      )}
-      {result?.state === 'failed' && (
-        <p className="caption">
-          未得到完整文字回复
-          {result.upstreamHttpStatus
-            ? `（上游 HTTP ${result.upstreamHttpStatus}）`
-            : ''}
-          ，请核对地址、模型 ID、Key 或输出配置。
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="caption">
-          {error}
-        </p>
-      )}
+        <section>
+          <h3>连接状态</h3>
+          {status}
+          {observation && <p>最近调用记录：{lastCall}</p>}
+          {result && (
+            <p>
+              本次测试记录：{new Date(result.checkedAt).toLocaleString('zh-CN')}
+            </p>
+          )}
+          {result?.code && (
+            <p>
+              结果代码：<code>{result.code}</code>
+            </p>
+          )}
+          {result?.upstreamHttpStatus && (
+            <p>上游 HTTP 状态：{result.upstreamHttpStatus}</p>
+          )}
+          {storageError && (
+            <p>浏览器测试记录不可用，本次未发送；请恢复浏览器存储后再试。</p>
+          )}
+          {pending && !busy && (
+            <p>原测试仍在执行或受理待核对，可使用“查询测试结果”读取原回执。</p>
+          )}
+          {result?.state === 'connected' && <p>基础连接已通过。</p>}
+          {result?.state === 'failed' && (
+            <p>未得到完整文字回复，请核对地址、模型 ID、Key 或输出配置。</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </section>
+        <section>
+          <h3>能力验证</h3>
+          {capabilityStatus}
+          {capabilityDetails}
+        </section>
+      </Modal>
     </div>
   );
 }

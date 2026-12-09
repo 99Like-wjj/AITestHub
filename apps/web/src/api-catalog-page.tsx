@@ -1028,6 +1028,8 @@ function ApiCatalogView({
                   <Select
                     allowClear
                     aria-label="按 HTTP 方法筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={140}
                     placeholder="HTTP 方法"
                     value={method}
                     onChange={setMethod}
@@ -1039,6 +1041,8 @@ function ApiCatalogView({
                   <Select
                     allowClear
                     aria-label="按接口状态筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={148}
                     placeholder="状态"
                     value={status}
                     onChange={setStatus}
@@ -1049,6 +1053,8 @@ function ApiCatalogView({
                   <Select
                     allowClear
                     aria-label="按接口标签筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={178}
                     placeholder="标签"
                     value={tag}
                     onChange={setTag}
@@ -1111,6 +1117,8 @@ function ApiCatalogView({
                       : []),
                     {
                       title: '修订',
+                      width: 66,
+                      className: 'api-library-revision',
                       render: (_value, row) => 'r' + row.revisionNumber,
                     },
                   ]}

@@ -17,6 +17,7 @@ export const aiSegmentStateSchema = z.enum([
 ]);
 export const aiMessageSegmentSchema = z.strictObject({
   id: idSchema,
+  firstTextSequence: decimalCountSchema.optional(),
   logicalCallId: idSchema,
   modelOrdinal: z.number().int().min(1),
   attemptNo: z.number().int().min(0).max(5),
@@ -48,6 +49,7 @@ export const aiProgressSchema = z.strictObject({
 });
 export const aiPublicSummarySchema = z.strictObject({
   id: z.string().min(1).max(160),
+  firstSequence: decimalCountSchema.optional(),
   segmentId: idSchema,
   text: z.string().max(100_000),
   createdAt: timestampSchema,
@@ -93,6 +95,7 @@ export type AiProgress = z.infer<typeof aiProgressSchema>;
 export const aiSegmentFinishedPayloadSchema = z.strictObject({
   type: z.literal('segment'),
   segmentId: idSchema,
+  toolRequestIds: z.array(idSchema).optional(),
   phase: z.enum(['pending', 'commentary', 'final']),
   state: z.enum(['completed', 'interrupted', 'cancelled']),
   text: z.string().max(100_000).optional(),
@@ -207,7 +210,13 @@ export function applyAiPresentationEvent(
         throw new Error('Text arrived after model segment ended');
       const text = segment.text + payload.text;
       if (text.length > 100_000) throw new Error('Model segment exceeds limit');
-      return { ...segment, text };
+      return {
+        ...segment,
+        ...(payload.text && !segment.firstTextSequence
+          ? { firstTextSequence: event.sequence }
+          : {}),
+        text,
+      };
     });
   } else if (event.type === 'ai.segment') {
     const payload = aiSegmentFinishedPayloadSchema.parse(event.payload);
@@ -223,6 +232,9 @@ export function applyAiPresentationEvent(
       segment.id === payload.segmentId
         ? {
             ...segment,
+            ...(payload.text && !segment.firstTextSequence
+              ? { firstTextSequence: event.sequence }
+              : {}),
             phase: payload.phase,
             state: payload.state,
             text: payload.text ?? segment.text,
@@ -250,6 +262,7 @@ export function applyAiPresentationEvent(
     if (text.length > 100_000) throw new Error('Public summary exceeds limit');
     const summary = {
       id,
+      firstSequence: existing?.firstSequence ?? event.sequence,
       segmentId: payload.segmentId,
       text,
       createdAt: existing?.createdAt ?? event.createdAt,

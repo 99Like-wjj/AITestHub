@@ -460,7 +460,10 @@ export function UiCaseImportDialog({
                             <Select
                               aria-label={`导入目标 · ${scene.title}`}
                               placeholder="请选择目标场景"
-                              popupMatchSelectWidth={false}
+                              classNames={{
+                                popup: { root: 'context-detail-options' },
+                              }}
+                              popupMatchSelectWidth={300}
                               value={
                                 target?.kind === 'existing'
                                   ? target.sceneId

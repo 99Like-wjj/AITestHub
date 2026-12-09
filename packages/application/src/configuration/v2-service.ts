@@ -669,6 +669,7 @@ export class ModelConfigurationV2Service {
         'PRECONDITIONS_MISSING',
         '所选模型行未配置此思考强度。',
         422,
+        { modelEffortUnavailable: true },
       );
     return {
       runtimeVersion: 'ath.model-selection.v2',

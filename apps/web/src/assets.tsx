@@ -935,6 +935,7 @@ export function AssetsPage({
                   if (!scene || !canEditAsset(scene)) return null;
                   return (
                     <Dropdown
+                      classNames={{ root: 'compact-action-menu' }}
                       trigger={['click']}
                       menu={{
                         items: [

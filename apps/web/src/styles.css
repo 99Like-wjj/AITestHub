@@ -70,6 +70,23 @@ a:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
+:is(input.field, textarea.field, .field-label select):focus {
+  border-color: var(--accent);
+  box-shadow: none;
+  outline: none;
+}
+:is(input.field, textarea.field, .field-label select):focus:is(
+    :user-invalid,
+    [aria-invalid='true']
+  ) {
+  border-color: var(--danger);
+}
+@media (forced-colors: active) {
+  :is(input.field, textarea.field, .field-label select):focus {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
 .app-shell {
   min-height: 100dvh;
 }
@@ -104,12 +121,6 @@ a:focus-visible {
 .knowledge-filters > .field-label :is(input, select) {
   width: 100%;
   min-width: 0;
-}
-.knowledge-filters > .field-label input.field:focus,
-.knowledge-filters > .field-label input.field:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: none;
 }
 .knowledge-filter-actions {
   max-width: 100%;
@@ -854,6 +865,25 @@ a:focus-visible {
   }
 }
 
+.management-identity-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding-inline: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--subtle);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.management-identity-tag.admin {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--line));
+  color: var(--accent);
+}
+
 /* Confirmed V3 visual bridge for real Ant Design controls and application services. */
 .ant-select {
   font-size: 13px;
@@ -874,22 +904,66 @@ a:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
   padding-inline-start: 10px;
 }
-.project-switch-options {
+
+:is(
+  .project-switch-options,
+  .compact-filter-options,
+  .context-detail-options
+).ant-select-dropdown {
   max-width: calc(100vw - 24px);
+  padding: 5px;
 }
-.project-switch-options .ant-select-item-option-content {
-  white-space: normal;
+:is(.project-switch-options, .compact-filter-options, .context-detail-options)
+  .ant-select-item {
+  min-height: 29px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 20px;
 }
 .project-switch-option {
   display: grid;
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .project-switch-option small {
+  font-size: 11px;
   color: var(--muted);
+}
+.project-switch-option > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-switch-options .ant-select-item-option-active .project-switch-option,
+.context-detail-options .ant-select-item-option-content,
+.compact-filter-options
+  .ant-select-item-option-active
+  .ant-select-item-option-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ant-dropdown.compact-action-menu .ant-dropdown-menu {
+  min-width: 144px;
+  max-width: min(208px, calc(100vw - 24px));
+  --dropdown-menu-padding: 4px;
+  --dropdown-item-padding: 4px 9px;
+}
+.ant-dropdown.compact-action-menu .ant-dropdown-menu .ant-dropdown-menu-item {
+  min-height: 29px;
+  font-size: 12px;
+  line-height: 20px;
+}
+@media (pointer: coarse) {
+  :is(.project-switch-options, .compact-filter-options, .context-detail-options)
+    .ant-select-item,
+  .ant-dropdown.compact-action-menu .ant-dropdown-menu .ant-dropdown-menu-item,
+  .workspace-context-list .workspace-context-options button,
+  .workspace-model-popover .workspace-model-row,
+  .workspace-access-menu .ant-dropdown-menu-item {
+    min-height: 44px;
+  }
 }
 .workspace-sidebar .project-select.ant-select {
   padding: 0 !important;
@@ -1400,6 +1474,39 @@ body {
 .ant-input-affix-wrapper .ant-input {
   padding: 0;
 }
+:root
+  :is(
+    .ant-input-outlined,
+    .ant-input-number-outlined,
+    .ant-select-outlined
+  ):focus-within {
+  &:is(
+    .ant-input-status-error,
+    .ant-input-number-status-error,
+    .ant-select-status-error
+  ) {
+    border-color: color-mix(in srgb, var(--danger) 60%, var(--text));
+  }
+  &:is(
+    .ant-input-status-warning,
+    .ant-input-number-status-warning,
+    .ant-select-status-warning
+  ) {
+    border-color: color-mix(in srgb, var(--warning) 60%, var(--text));
+  }
+}
+@media (forced-colors: active) {
+  :root
+    :is(
+      .ant-input-outlined,
+      .ant-input-number-outlined,
+      .ant-select-outlined
+    ):focus-within {
+    /* Keep the system focus indicator even when Ant applies an error or warning variant. */
+    outline: 1px solid Highlight !important;
+    outline-offset: -1px;
+  }
+}
 .ant-select .ant-select-selector {
   background: var(--input);
 }
@@ -1547,7 +1654,7 @@ body {
 .ant-dropdown-menu {
   min-width: 216px;
   max-width: calc(100vw - 20px);
-  padding: 6px !important;
+  padding: var(--dropdown-menu-padding, 6px) !important;
   background: var(--surface) !important;
   border: 1px solid var(--line);
   border-radius: 12px !important;
@@ -1555,7 +1662,7 @@ body {
 }
 .ant-dropdown-menu .ant-dropdown-menu-item {
   min-height: 37px;
-  padding: 8px 11px !important;
+  padding: var(--dropdown-item-padding, 8px 11px) !important;
   border-radius: 7px;
   font-size: 13px;
   gap: 11px;

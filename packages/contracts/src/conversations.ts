@@ -1,6 +1,7 @@
 import { agentContextBudgetSnapshotSchema } from './agent-context.js';
 import { modelDataScopeSchema } from './configuration.js';
 import { z } from 'zod';
+import { newWorkspaceDraftKeySchema } from './workspace-draft-key.js';
 import { workspaceAccessModeSchema } from './workspace-access.js';
 import { aiContextResetReasonSchema } from './ai-context.js';
 import {
@@ -88,6 +89,7 @@ export const operationTargetSchema = z.strictObject({
 export const conversationCreateInputSchema = z
   .strictObject({
     commandId: commandIdSchema,
+    modelSelectionDraftKey: newWorkspaceDraftKeySchema.optional(),
     requirementId: idSchema.optional(),
     projectId: idSchema.optional(),
     useDefaultTarget: z.boolean().default(true),
@@ -439,6 +441,8 @@ export const aiToolSelectionPayloadSchema = z.strictObject({
 export const aiToolEventPayloadSchema = z.strictObject({
   type: z.literal('tool'),
   invocationId: idSchema,
+  modelAttemptId: idSchema.optional(),
+  toolRequestId: idSchema.optional(),
   name: z.string().max(200),
   operation: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).optional(),
   state: z.enum(['started', 'completed', 'failed', 'waitingConfirmation', 'notDispatched']),
@@ -523,7 +527,11 @@ export const aiTaskEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...eventBase,
     type: z.literal('ai.guidance.loaded'),
-    payload: z.strictObject({ receipt: sharedSkillRuleReadMetadataSchema }),
+    payload: z.strictObject({
+      receipt: sharedSkillRuleReadMetadataSchema,
+      invocationId: idSchema.optional(),
+      modelAttemptId: idSchema.optional(),
+    }),
   }),
   z.strictObject({
     ...eventBase,
@@ -551,7 +559,18 @@ export const aiTaskEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...eventBase,
     type: z.literal('ai.tool'),
-    payload: aiToolEventPayloadSchema,
+    payload: aiToolEventPayloadSchema.extend({
+      knowledgeSources: z.array(z.discriminatedUnion('availability', [
+        z.strictObject({ availability: z.literal('unavailable') }),
+        z.strictObject({
+          availability: z.literal('available'),
+          entryId: idSchema,
+          revisionId: idSchema,
+          title: z.string(),
+          revisionNo: z.number().int().positive(),
+        }),
+      ])).optional(),
+    }),
   }),
   z.strictObject({
     ...eventBase,

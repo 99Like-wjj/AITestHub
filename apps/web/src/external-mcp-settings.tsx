@@ -1840,7 +1840,7 @@ export function ExternalMcpDecisionsPage() {
   return (
     <div className="external-mcp-page">
       <PageHeading
-        eyebrow="EXTERNAL MCP"
+        primaryLayout
         title="外部工具调用"
         actions={
           <button

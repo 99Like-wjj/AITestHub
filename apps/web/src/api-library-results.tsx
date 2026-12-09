@@ -227,6 +227,8 @@ export function ApiLibraryResults<R extends { id: string }>({
               rowKey="id"
               size="small"
               pagination={false}
+              tableLayout={groupOf ? 'fixed' : 'auto'}
+              scroll={{ x: 560 }}
               columns={columns}
               dataSource={rows}
               {...(checked && onChecked

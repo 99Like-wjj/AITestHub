@@ -57,6 +57,7 @@ import {
 import { ConversationsController } from './conversations.controller.js';
 import { WorkspaceDraftsController } from './workspace-drafts.controller.js';
 import { WorkspaceDraftService } from '../../../packages/application/src/conversations/drafts.js';
+import { WorkspaceModelChoiceService } from '../../../packages/application/src/conversations/model-choices.js';
 import { ConversationsService } from '../../../packages/application/src/conversations/service.js';
 import { AiTasksService } from '../../../packages/application/src/conversations/tasks.js';
 import { FilePrivacyLedger } from '../../../packages/application/src/conversations/privacy.js';
@@ -572,6 +573,10 @@ export async function createApp(db: Database) {
       {
         provide: WorkspaceDraftService,
         useValue: new WorkspaceDraftService(db),
+      },
+      {
+        provide: WorkspaceModelChoiceService,
+        useValue: new WorkspaceModelChoiceService(db, configuration),
       },
       {
         provide: AiTasksService,

@@ -35,6 +35,13 @@ export const v3Palette = {
 } as const;
 export function v3Theme(dark: boolean, reducedMotion = false): ThemeConfig {
   const p = dark ? v3Palette.dark : v3Palette.light;
+  const inputFocus = {
+    activeBorderColor: p.accent,
+    hoverBorderColor: p.line,
+    activeShadow: 'none',
+    errorActiveShadow: 'none',
+    warningActiveShadow: 'none',
+  };
   return {
     token: {
       motion: !reducedMotion,
@@ -104,11 +111,8 @@ export function v3Theme(dark: boolean, reducedMotion = false): ThemeConfig {
         defaultHoverBorderColor: p.line,
         primaryColor: dark ? '#111111' : p.surface,
       },
-      Input: {
-        activeBorderColor: p.accent,
-        hoverBorderColor: p.line,
-        activeShadow: 'none',
-      },
+      Input: inputFocus,
+      InputNumber: inputFocus,
       Select: {
         selectorBg: p.input,
         optionSelectedBg: p.accentSoft,
@@ -117,6 +121,8 @@ export function v3Theme(dark: boolean, reducedMotion = false): ThemeConfig {
         activeBorderColor: p.accent,
         hoverBorderColor: p.line,
         activeOutlineColor: 'transparent',
+        colorErrorOutline: 'transparent',
+        colorWarningOutline: 'transparent',
       },
       Card: {
         headerBg: 'transparent',

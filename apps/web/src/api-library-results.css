@@ -1,6 +1,12 @@
 .api-library-results {
   min-width: 0;
 }
+.api-library-results .api-library-revision {
+  white-space: nowrap;
+}
+.api-library-group .ant-table-cell {
+  overflow-wrap: anywhere;
+}
 .api-library-results .ant-btn-link {
   height: auto;
   max-width: 100%;

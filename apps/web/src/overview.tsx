@@ -10,7 +10,6 @@ import { AppIcon } from './app-icon';
 import type { Project } from './types';
 
 export function OverviewLayout({
-  project,
   stats,
   work,
   requirements,
@@ -19,7 +18,6 @@ export function OverviewLayout({
   onRequirements,
   onExecutions,
 }: {
-  project: Project;
   stats: ReactNode;
   work: ReactNode;
   requirements: ReactNode;
@@ -32,7 +30,7 @@ export function OverviewLayout({
     <div className="overview-page">
       <PageHeading
         title="项目概览"
-        description={project.name}
+        primaryLayout
         actions={
           <Button icon={<AppIcon name="check" />} onClick={onReview}>
             查看待评审
@@ -170,7 +168,6 @@ export function OverviewPage({ project }: { project: Project }) {
         />
       )}
       <OverviewLayout
-        project={project}
         onReview={() =>
           go('cases', {
             review: 'unapproved',

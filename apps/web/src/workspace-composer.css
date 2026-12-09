@@ -119,7 +119,7 @@
   padding: 5px;
 }
 .workspace-context-list {
-  width: 260px;
+  width: 248px;
   max-width: calc(100vw - 36px);
   color: var(--text);
 }
@@ -136,8 +136,9 @@
 .workspace-context-options button {
   display: flex;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 9px;
+  min-height: 29px;
+  font-size: 12px;
+  padding: 4px 8px;
   align-items: center;
   gap: 9px;
   border: 0;
@@ -162,7 +163,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-context-options button > .workspace-context-option-details:not(.anticon) {
+.workspace-context-options
+  button
+  > .workspace-context-option-details:not(.anticon) {
   display: grid;
   white-space: normal;
   overflow-wrap: anywhere;

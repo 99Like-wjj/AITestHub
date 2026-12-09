@@ -5,16 +5,9 @@ import {
   operationTargetSchema,
 } from './conversations.js';
 import { platformGuidanceSkillIdSchema } from './skill-guidance.js';
+import { workspaceDraftKeySchema } from './workspace-draft-key.js';
 
-export const workspaceDraftKeySchema = z.string().refine((key) => {
-  if (key === 'new:personal') return true;
-  const id = key.startsWith('new:detached:')
-    ? key.slice('new:detached:'.length)
-    : key.startsWith('new:')
-      ? key.slice('new:'.length)
-      : key;
-  return id === id.toLowerCase() && idSchema.safeParse(id).success;
-}, '草稿标识无效。');
+export { workspaceDraftKeySchema };
 
 const insertionSchema = z
   .strictObject({

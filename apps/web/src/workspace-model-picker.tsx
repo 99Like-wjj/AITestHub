@@ -21,6 +21,7 @@ export function WorkspaceModelPicker({
   open,
   disabled,
   loading,
+  saving,
   onOpenChange,
   onModel,
   onEffort,
@@ -31,6 +32,7 @@ export function WorkspaceModelPicker({
   open: boolean;
   disabled: boolean;
   loading: boolean;
+  saving: boolean;
   onOpenChange: (open: boolean) => void;
   onModel: (model: AvailableModelV2) => void;
   onEffort: (value: string | null) => void;
@@ -39,13 +41,17 @@ export function WorkspaceModelPicker({
   useEffect(() => {
     if (!open) setChoosingModel(false);
   }, [open]);
+  const [drag, setDrag] = useState<number | null>(null);
+  useEffect(() => {
+    setDrag(null);
+  }, [model?.modelEntryId, model?.modelServiceId, open]);
   const levels = model?.effortValues ?? [];
   const choices = [null, ...levels];
   const index = Math.max(0, choices.indexOf(effort));
-  const label = effort === null ? 'Default' : (effortNames[effort] ?? effort);
+  const label = effort === null ? '默认' : (effortNames[effort] ?? effort);
   const choiceLabel = (position: number) => {
     const value = choices[position];
-    return value ? (effortNames[value] ?? value) : 'Default';
+    return value ? (effortNames[value] ?? value) : '默认';
   };
   return (
     <Popover
@@ -74,11 +80,14 @@ export function WorkspaceModelPicker({
             )}
             {models.map((entry) => (
               <button
-                key={entry.modelEntryId}
+                key={entry.modelServiceId + '/' + entry.modelEntryId}
                 type="button"
                 role="menuitemradio"
-                aria-checked={entry.modelEntryId === model?.modelEntryId}
-                disabled={!entry.available}
+                aria-checked={
+                  entry.modelEntryId === model?.modelEntryId &&
+                  entry.modelServiceId === model?.modelServiceId
+                }
+                disabled={saving || !entry.available}
                 className="workspace-model-row"
                 onClick={() => {
                   onModel(entry);
@@ -92,9 +101,10 @@ export function WorkspaceModelPicker({
                     {!entry.available ? ' · 缺少凭据' : ''}
                   </small>
                 </span>
-                {entry.modelEntryId === model?.modelEntryId && (
-                  <CheckOutlined />
-                )}
+                {entry.modelEntryId === model?.modelEntryId &&
+                  entry.modelServiceId === model?.modelServiceId && (
+                    <CheckOutlined />
+                  )}
               </button>
             ))}
           </div>
@@ -115,12 +125,13 @@ export function WorkspaceModelPicker({
             {levels.length ? (
               <Slider
                 className="workspace-effort-slider"
-                ariaLabelForHandle="模型思考强度，Default 表示不指定"
+                ariaLabelForHandle="模型思考强度，默认表示由模型服务决定"
                 ariaValueTextFormatterForHandle={choiceLabel}
                 min={0}
                 max={choices.length - 1}
                 step={1}
-                value={index}
+                value={drag ?? index}
+                disabled={saving}
                 dots
                 marks={Object.fromEntries(
                   choices.map((_, position) => [
@@ -135,12 +146,14 @@ export function WorkspaceModelPicker({
                 tooltip={{
                   formatter: (position) => choiceLabel(position ?? 0),
                 }}
-                onChange={(position) => {
+                onChange={setDrag}
+                onChangeComplete={(position) => {
+                  setDrag(null);
                   onEffort(choices[position] ?? null);
                 }}
               />
             ) : (
-              <div className="workspace-effort-note">Uses model defaults</div>
+              <div className="workspace-effort-note">使用模型服务默认参数</div>
             )}
           </div>
         )
@@ -155,7 +168,7 @@ export function WorkspaceModelPicker({
       >
         <span className="composer-model-label">
           {model ? modelDisplayLabel(model) : '选择模型'}
-          {effort !== null ? ` · ${label}` : ''}
+          {model ? ` · ${label}` : ''}
         </span>
         <DownOutlined className="composer-model-chevron" aria-hidden="true" />
       </Button>

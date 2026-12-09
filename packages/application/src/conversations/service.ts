@@ -73,6 +73,7 @@ import {
   type PrivacyLedgerPort,
 } from './privacy.js';
 import { readSidebarFocus, readSidebarPage } from './sidebar.js';
+import { bindInitialModelChoice } from './model-choices.js';
 
 interface GroupRow {
   project_id: string;
@@ -201,6 +202,12 @@ export class ConversationsService {
           )
         ).rows[0];
         if (!row) throw new Error('Conversation insert returned no row');
+        await bindInitialModelChoice(
+          tx,
+          actor.userId,
+          row.id,
+          input.modelSelectionDraftKey,
+        );
         if (projectId && requirementId)
           await tx.query(
             `INSERT INTO app.ai_conversation_preferences(user_id,last_project_id,last_requirement_id) VALUES($1,$2,$3)

@@ -87,27 +87,28 @@ const scopesText = (scopes: string[]) =>
         : '已授权的相关内部测试资料',
     )
     .join('、');
-function Verification({
-  model,
-}: {
-  model: Pick<AvailableModelV2, 'verification'>;
-}) {
+type VerificationProps = { model: Pick<AvailableModelV2, 'verification'> };
+
+function VerificationStatus({ model }: VerificationProps) {
   return (
-    <details className="model-verification">
-      <summary>
-        <span
-          className={`badge ${model.verification.status === 'failed' ? 'red' : model.verification.status === 'verified' ? 'green' : ''}`}
-        >
-          能力覆盖 · {verificationLabels[model.verification.status]}
-        </span>
-      </summary>
-      <div className="caption mt">
+    <span
+      className={`badge ${model.verification.status === 'failed' ? 'red' : model.verification.status === 'verified' ? 'green' : ''}`}
+    >
+      能力覆盖 · {verificationLabels[model.verification.status]}
+    </span>
+  );
+}
+
+function VerificationDetails({ model }: VerificationProps) {
+  return (
+    <>
+      <div className="caption">
         最近逐项能力验证：
         {model.verification.checkedAt
           ? new Date(model.verification.checkedAt).toLocaleString('zh-CN')
           : '未执行'}
       </div>
-      <div className="row wrap mt">
+      <div className="row wrap">
         {Object.entries(model.verification.checks).map(([name, status]) => (
           <span className="badge" key={name}>
             {name}：
@@ -119,6 +120,17 @@ function Verification({
           </span>
         ))}
       </div>
+    </>
+  );
+}
+
+function Verification({ model }: VerificationProps) {
+  return (
+    <details className="model-verification">
+      <summary>
+        <VerificationStatus model={model} />
+      </summary>
+      <VerificationDetails model={model} />
     </details>
   );
 }
@@ -1438,7 +1450,7 @@ export function PlatformModelSettings() {
   return (
     <div className="model-settings-v2">
       <PageHeading
-        eyebrow="PLATFORM SETTINGS"
+        primaryLayout
         title="模型服务"
         actions={
           <button
@@ -1603,7 +1615,13 @@ export function PlatformModelSettings() {
                           )}
                           <p className="model-endpoint mt">{service.baseUrl}</p>
                           <div className="model-table-scroll mt">
-                            <table className="table">
+                            <table className="table model-service-table">
+                              <colgroup>
+                                <col />
+                                <col />
+                                <col />
+                                <col />
+                              </colgroup>
                               <thead>
                                 <tr>
                                   <th>菜单显示名</th>
@@ -1655,6 +1673,15 @@ export function PlatformModelSettings() {
                                           key={`${service.serviceRevision}:${row.id}`}
                                           serviceId={service.id}
                                           entryId={row.id}
+                                          modelName={
+                                            row.displayName || row.modelId
+                                          }
+                                          capabilityStatus={
+                                            <VerificationStatus model={row} />
+                                          }
+                                          capabilityDetails={
+                                            <VerificationDetails model={row} />
+                                          }
                                           revision={service.serviceRevision}
                                           enabled={
                                             service.enabled &&
@@ -1674,7 +1701,6 @@ export function PlatformModelSettings() {
                                             void load(undefined, true)
                                           }
                                         />
-                                        <Verification model={row} />
                                       </td>
                                     </tr>
                                   ))}

@@ -385,7 +385,8 @@ export function AgentSchedules() {
           <Select
             aria-label="定时任务状态"
             value={list.state}
-            popupMatchSelectWidth={false}
+            classNames={{ popup: { root: 'compact-filter-options' } }}
+            popupMatchSelectWidth={154}
             options={[
               { label: '全部状态', value: 'all' },
               ...agentScheduleStateSchema.options.map((value) => ({

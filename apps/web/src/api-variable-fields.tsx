@@ -130,7 +130,8 @@ export function VariableField({
       showSearch
       optionFilterProp="label"
       style={{ minWidth: 122 }}
-      popupMatchSelectWidth={false}
+      classNames={{ popup: { root: 'context-detail-options' } }}
+      popupMatchSelectWidth={300}
       onChange={(reference: string) => {
         const start = Math.min(
           caret.current?.start ?? value.length,

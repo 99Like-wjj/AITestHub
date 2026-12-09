@@ -263,6 +263,7 @@ export function ApiAttemptEvidence({
                       {fields.map((field) => (
                         <li key={field.value}>
                           <Dropdown
+                            classNames={{ root: 'compact-action-menu' }}
                             trigger={['hover', 'click']}
                             menu={{
                               items: [

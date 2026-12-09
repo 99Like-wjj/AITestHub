@@ -102,6 +102,12 @@ export function useAiTask(taskId: string | null) {
           setTask(value);
         },
         onMetric: recordMetric,
+        onAccessLost: () => {
+          if (!current()) return;
+          latestTask.current = null;
+          setTask(null);
+          setEvents([]);
+        },
         onEvent: (event) => {
           if (current()) setEvents((previous) => [...previous, event]);
         },

@@ -31,10 +31,30 @@
   .workspace-guidance-record-meta {
   color: var(--warning);
 }
-.workspace-guidance-detail ul {
+.workspace-process-timeline {
+  margin: 8px 0;
   padding-left: 18px;
+  border-inline-start: 1px solid var(--line);
+  list-style: none;
 }
-.workspace-tool-sources {
-  display: inline-flex;
+.workspace-process-timeline > li {
+  position: relative;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.workspace-process-timeline > li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -22px;
+  top: 0.65em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.workspace-activity-heading {
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }

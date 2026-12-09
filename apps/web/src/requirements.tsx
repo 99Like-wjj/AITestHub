@@ -1342,6 +1342,7 @@ export function RequirementsPage({
                     : '归档需求'}
                 </Button>
                 <Dropdown
+                  classNames={{ root: 'compact-action-menu' }}
                   trigger={['click']}
                   disabled={
                     deletionBlocked ||

@@ -162,6 +162,7 @@ export function UiCaseLibraryPane({
           </Button>
           {canEdit(asset) && (
             <Dropdown
+              classNames={{ root: 'compact-action-menu' }}
               trigger={['click']}
               menu={{
                 items: [

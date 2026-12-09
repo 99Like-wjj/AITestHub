@@ -488,7 +488,11 @@ function IssueActions({
           {primary.label}
         </Button>
       )}
-      <Dropdown menu={menu} trigger={['click']}>
+      <Dropdown
+        classNames={{ root: 'compact-action-menu' }}
+        menu={menu}
+        trigger={['click']}
+      >
         <Button loading={refreshing}>更多操作</Button>
       </Dropdown>
     </Space>

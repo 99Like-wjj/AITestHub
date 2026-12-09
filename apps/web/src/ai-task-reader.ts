@@ -59,7 +59,8 @@ export function retryAfterDelay(value: string | null, now = Date.now()) {
 }
 export function transientTaskReadFailure(error: unknown) {
   return error instanceof ApiError
-    ? error.code !== 'RESPONSE_SCHEMA_MISMATCH' &&
+    ? error.code !== 'READ_SCHEMA_MISMATCH' &&
+        error.code !== 'RESPONSE_SCHEMA_MISMATCH' &&
         error.code !== 'TASK_EVENT_CONTRACT_ERROR' &&
         (error.status === 0 ||
           [408, 429, 500, 502, 503, 504].includes(error.status))
@@ -96,6 +97,7 @@ export async function readAiTaskSession({
   recoveryBudgetMs = 300000,
   initialTask = null,
   onMetric,
+  onAccessLost,
 }: {
   taskId: string;
   cursor: TaskCursor;
@@ -109,6 +111,7 @@ export async function readAiTaskSession({
   recoveryBudgetMs?: number;
   initialTask?: AiTaskStatus['task'] | null;
   onMetric?: (metric: AiTaskReadMetric) => void;
+  onAccessLost?: () => void;
 }) {
   const active = () => !signal.aborted && current();
   let currentTask = initialTask?.id === taskId ? initialTask : null;
@@ -466,6 +469,15 @@ export async function readAiTaskSession({
         const message = describeError(failure);
         onError(message);
         if (!transientTaskReadFailure(failure)) {
+          if (
+            failure instanceof ApiError &&
+            [401, 403, 404].includes(failure.status)
+          ) {
+            currentTask = null;
+            cursor.cursor = '0';
+            cursor.seen.clear();
+            onAccessLost?.();
+          }
           onConnection('unavailable');
           onRetry(null);
           return;

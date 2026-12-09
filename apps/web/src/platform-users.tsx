@@ -1,3 +1,4 @@
+import { ManagementIdentityTag } from './management-identity-tag';
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -428,12 +429,11 @@ export function PlatformUsers({
           },
           {
             title: '管理身份',
-            render: (_, user) =>
-              user.isPlatformAdmin ? (
-                <Tag color="cyan">平台管理员</Tag>
-              ) : (
-                '普通账号'
-              ),
+            render: (_, user) => (
+              <ManagementIdentityTag admin={user.isPlatformAdmin}>
+                {user.isPlatformAdmin ? '平台管理员' : '普通账号'}
+              </ManagementIdentityTag>
+            ),
           },
           {
             title: '操作',

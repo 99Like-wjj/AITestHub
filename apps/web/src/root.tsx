@@ -662,7 +662,8 @@ function SignedIn({
           {data.description && <small>{data.description}</small>}
         </span>
       )}
-      popupMatchSelectWidth={380}
+      popupMatchSelectWidth={256}
+      listHeight={224}
       showSearch={{
         filterOption: (query, option) =>
           option?.label
@@ -982,6 +983,7 @@ function SignedIn({
               />
               {notificationBell}
               <Dropdown
+                classNames={{ root: 'compact-action-menu' }}
                 menu={{
                   items: accountMenu,
                   onClick: ({ key }) => {

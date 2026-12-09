@@ -60,7 +60,10 @@ import type {
   ModelAttemptFailure,
   ModelRetryEvent,
 } from '../../../packages/contracts/src/ai-retry.js';
-import type { RunnerEvent } from '../../../packages/application/src/conversations/tasks.js';
+import type {
+  RunnerEvent,
+  ToolCallIdentity,
+} from '../../../packages/application/src/conversations/tasks.js';
 import { createProgressTool, AI_PROGRESS_TOOL_NAME } from './progress-tool.js';
 import {
   AI_TOOL_DISCOVERY_NAME,
@@ -175,7 +178,10 @@ export interface AiHostRequest {
   ) => Promise<void>;
   onModelRetry?: (event: ModelRetryEvent) => Promise<void>;
   onGuidanceBound?: (snapshot: SharedSkillRuleSnapshot) => Promise<void>;
-  onGuidanceLoaded?: (receipt: SharedSkillRuleReadMetadata) => Promise<void>;
+  onGuidanceLoaded?: (
+    receipt: SharedSkillRuleReadMetadata,
+    call?: ToolCallIdentity,
+  ) => Promise<void>;
 }
 export interface AiHostResult {
   runId: string;
@@ -403,17 +409,26 @@ export class RestrictedAiHost {
       await this.#access.assertActive(internalActor, scope);
       await input.authorizeContext?.();
     });
-    const toolCallFacts = new AsyncLocalStorage<
-      Extract<AiHostEvent, { type: 'tool' }>[]
-    >();
+    const acceptedToolCalls = new Map<string, ToolCallIdentity>();
+    const toolCallFacts = new AsyncLocalStorage<{
+      facts: Extract<AiHostEvent, { type: 'tool' }>[];
+      call: ToolCallIdentity;
+    }>();
     const emit = (event: AiHostEvent) => {
       if (event.type === 'tool') {
+        const scope = toolCallFacts.getStore();
+        if (scope?.call.modelAttemptId)
+          event = {
+            ...event,
+            modelAttemptId: scope.call.modelAttemptId,
+            toolRequestId: scope.call.invocationId,
+          };
         if (event.state === 'completed')
           for (const source of event.sourceRefs ?? [])
             if (source.kind === 'resource')
               allowedResources.add(source.resourceId);
         toolEvents.push(event);
-        toolCallFacts.getStore()?.push(event);
+        scope?.facts.push(event);
       }
       try {
         input.onEvent?.(event);
@@ -713,7 +728,7 @@ export class RestrictedAiHost {
         await input.authorizeContext?.();
       },
       onReceipt: async (receipt) => {
-        await input.onGuidanceLoaded?.(receipt);
+        await input.onGuidanceLoaded?.(receipt, toolCallFacts.getStore()?.call);
       },
     });
     const availableTools = draftOnly
@@ -1124,12 +1139,14 @@ export class RestrictedAiHost {
               state: 'interrupted',
             });
           // The registered names explain why nothing in this batch entered the tool graph.
-          const names = new Set(rejected.map((call) => call.name));
-          for (const name of names)
+          for (const call of response.tool_calls ?? [])
             emit({
               type: 'tool',
-              name,
+              name: call.name,
               invocationId: randomUUID(),
+              ...(completedAttemptId
+                ? { modelAttemptId: completedAttemptId }
+                : {}),
               state: 'notDispatched',
               failure: {
                 code: 'INVALID_MODEL_OUTPUT',
@@ -1167,10 +1184,25 @@ export class RestrictedAiHost {
         toolSelection.recordAcceptedCalls(
           response.tool_calls?.map((call) => call.name) ?? [],
         );
+        acceptedToolCalls.clear();
+        if (completedAttemptId)
+          for (const call of response.tool_calls ?? [])
+            if (call.id)
+              acceptedToolCalls.set(call.id, {
+                invocationId: randomUUID(),
+                modelAttemptId: completedAttemptId,
+              });
         if (completedAttemptId)
           emit({
             type: 'segment',
             segmentId: completedAttemptId,
+            ...(acceptedToolCalls.size
+              ? {
+                  toolRequestIds: [...acceptedToolCalls.values()].map(
+                    (call) => call.invocationId,
+                  ),
+                }
+              : {}),
             phase: response.tool_calls?.length ? 'commentary' : 'final',
             state: 'completed',
             text: visibleText(response),
@@ -1204,6 +1236,9 @@ export class RestrictedAiHost {
             ),
           );
         const facts: Extract<AiHostEvent, { type: 'tool' }>[] = [];
+        const call: ToolCallIdentity = (request.toolCall.id
+          ? acceptedToolCalls.get(request.toolCall.id)
+          : undefined) ?? { invocationId: randomUUID() };
         const result = await context.withHistoryPageFit(
           (body, plan) => {
             const active = currentBudget;
@@ -1247,7 +1282,32 @@ export class RestrictedAiHost {
               throw error;
             }
           },
-          async () => toolCallFacts.run(facts, () => handler(request)),
+          async () =>
+            toolCallFacts.run({ facts, call }, async () => {
+              if (request.toolCall.name !== SHARED_SKILL_RULE_TOOL_NAME)
+                return handler(request);
+              // Guidance read receipts are separate from business-tool provenance.
+              const identity = {
+                type: 'tool' as const,
+                name: SHARED_SKILL_RULE_TOOL_NAME,
+                ...call,
+              };
+              input.onEvent?.({ ...identity, state: 'started' });
+              try {
+                const answer = await handler(request);
+                input.onEvent?.({
+                  ...identity,
+                  state:
+                    isToolMessage(answer) && answer.status === 'error'
+                      ? 'failed'
+                      : 'completed',
+                });
+                return answer;
+              } catch (error) {
+                input.onEvent?.({ ...identity, state: 'failed' });
+                throw error;
+              }
+            }),
         );
         const ids = [
           ...new Set(

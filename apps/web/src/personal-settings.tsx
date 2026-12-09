@@ -191,7 +191,8 @@ function KeySettings({ user }: { user: User }) {
       <Select
         aria-label="Key 状态"
         value={list.state}
-        popupMatchSelectWidth={false}
+        classNames={{ popup: { root: 'compact-filter-options' } }}
+        popupMatchSelectWidth={154}
         options={[
           { label: '全部状态', value: 'all' },
           { label: '有效', value: 'active' },

@@ -195,15 +195,10 @@ export class IdentityService {
           project_version: number;
           send_mode: 'queue' | 'steer';
           send_mode_version: number;
+          model_selection: unknown;
         }>('SELECT * FROM app.user_workspace_preferences WHERE user_id=$1', [
           actor.userId,
         ])
-      ).rows[0];
-      const latest = (
-        await tx.query<{ model_selection: unknown }>(
-          'SELECT model_selection FROM app.ai_tasks WHERE owner_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1',
-          [actor.userId],
-        )
       ).rows[0];
       return {
         user: userDto(user),
@@ -218,8 +213,8 @@ export class IdentityService {
           sendMode: preference?.send_mode ?? 'queue',
           sendModeVersion: preference?.send_mode_version ?? 0,
           lastModelSelection:
-            modelSelectionV2Schema.safeParse(latest?.model_selection).data ??
-            null,
+            modelSelectionV2Schema.safeParse(preference?.model_selection)
+              .data ?? null,
         },
       };
     });
