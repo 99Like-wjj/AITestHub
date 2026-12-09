@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import {
   Component,
   lazy,
@@ -663,6 +664,7 @@ function SignedIn({
         </span>
       )}
       popupMatchSelectWidth={256}
+      popupAlign={compactSelectAlign}
       listHeight={224}
       showSearch={{
         filterOption: (query, option) =>

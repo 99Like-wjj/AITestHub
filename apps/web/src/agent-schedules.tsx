@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import { useState } from 'react';
 import {
   Alert,
@@ -387,6 +388,7 @@ export function AgentSchedules() {
             value={list.state}
             classNames={{ popup: { root: 'compact-filter-options' } }}
             popupMatchSelectWidth={154}
+            popupAlign={compactSelectAlign}
             options={[
               { label: '全部状态', value: 'all' },
               ...agentScheduleStateSchema.options.map((value) => ({

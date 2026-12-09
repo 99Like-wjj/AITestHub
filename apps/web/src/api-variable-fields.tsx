@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import { Input, Select, Space } from 'antd';
 import { useRef } from 'react';
 import type { TestConfigurationView } from '../../../packages/contracts/src/test-configuration';
@@ -132,6 +133,7 @@ export function VariableField({
       style={{ minWidth: 122 }}
       classNames={{ popup: { root: 'context-detail-options' } }}
       popupMatchSelectWidth={300}
+      popupAlign={compactSelectAlign}
       onChange={(reference: string) => {
         const start = Math.min(
           caret.current?.start ?? value.length,

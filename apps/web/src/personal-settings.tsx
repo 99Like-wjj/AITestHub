@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -193,6 +194,7 @@ function KeySettings({ user }: { user: User }) {
         value={list.state}
         classNames={{ popup: { root: 'compact-filter-options' } }}
         popupMatchSelectWidth={154}
+        popupAlign={compactSelectAlign}
         options={[
           { label: '全部状态', value: 'all' },
           { label: '有效', value: 'active' },

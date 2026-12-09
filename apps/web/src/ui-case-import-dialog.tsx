@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import { useEffect, useRef, useState } from 'react';
 import type { ClipboardEvent } from 'react';
 import {
@@ -464,6 +465,7 @@ export function UiCaseImportDialog({
                                 popup: { root: 'context-detail-options' },
                               }}
                               popupMatchSelectWidth={300}
+                              popupAlign={compactSelectAlign}
                               value={
                                 target?.kind === 'existing'
                                   ? target.sceneId

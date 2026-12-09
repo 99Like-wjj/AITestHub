@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -514,6 +515,7 @@ export function ResultsPage({
         optionLabelProp="shortLabel"
         classNames={{ popup: { root: 'context-detail-options' } }}
         popupMatchSelectWidth={300}
+        popupAlign={compactSelectAlign}
         value={revisionId}
         onChange={(id: string) => {
           const query = new URLSearchParams(window.location.hash.split('?')[1]);

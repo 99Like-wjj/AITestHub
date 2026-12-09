@@ -1,3 +1,4 @@
+import { compactSelectAlign } from './compact-select';
 import {
   useLibraryRead,
   useLibraryPaging,
@@ -1030,6 +1031,7 @@ function ApiCatalogView({
                     aria-label="按 HTTP 方法筛选"
                     classNames={{ popup: { root: 'compact-filter-options' } }}
                     popupMatchSelectWidth={140}
+                    popupAlign={compactSelectAlign}
                     placeholder="HTTP 方法"
                     value={method}
                     onChange={setMethod}
@@ -1043,6 +1045,7 @@ function ApiCatalogView({
                     aria-label="按接口状态筛选"
                     classNames={{ popup: { root: 'compact-filter-options' } }}
                     popupMatchSelectWidth={148}
+                    popupAlign={compactSelectAlign}
                     placeholder="状态"
                     value={status}
                     onChange={setStatus}
@@ -1055,6 +1058,7 @@ function ApiCatalogView({
                     aria-label="按接口标签筛选"
                     classNames={{ popup: { root: 'compact-filter-options' } }}
                     popupMatchSelectWidth={178}
+                    popupAlign={compactSelectAlign}
                     placeholder="标签"
                     value={tag}
                     onChange={setTag}
