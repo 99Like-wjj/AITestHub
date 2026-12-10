@@ -810,6 +810,7 @@ export class ConversationsService {
   }
   async archivedGroups(actor: ActorContext) {
     return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       await personalActor(tx, actor);
       const archived = (
         await tx.query<{ project_id: string; requirement_id: string }>(
