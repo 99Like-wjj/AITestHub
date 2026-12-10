@@ -151,6 +151,7 @@ export function ApiAutomationEditor({
   const restoreEvidenceFocus = useRef(false);
   const keepEvidenceCollapsed = useRef(false);
   const revealEvidence = useRef<HTMLButtonElement>(null);
+  const collapseEvidence = useRef<HTMLButtonElement>(null);
   const [diagError, setDiagError] = useState<string>();
   const [history, setHistory] = useState(openHistory ?? false);
   const [metadata, setMetadata] = useState(!asset && !diagnosticOnly);
@@ -467,7 +468,13 @@ export function ApiAutomationEditor({
             onClick={() => {
               setEvidenceOpen(true);
               requestAnimationFrame(() => {
-                document.getElementById(evidenceId)?.focus();
+                const button = collapseEvidence.current;
+                if (!button) return;
+                const bounds = button.getBoundingClientRect();
+                if (!bounds.height) return;
+                if (bounds.top < 0 || bounds.bottom > window.innerHeight)
+                  button.scrollIntoView({ block: 'nearest' });
+                button.focus({ preventScroll: true });
               });
             }}
           >
@@ -640,6 +647,7 @@ export function ApiAutomationEditor({
           {...(asset && { expectedCaseId: asset.id })}
           evidenceId={evidenceId}
           evidenceHidden={!evidenceOpen}
+          collapseEvidenceRef={collapseEvidence}
           onCollapseEvidence={() => {
             keepEvidenceCollapsed.current = true;
             restoreEvidenceFocus.current = true;

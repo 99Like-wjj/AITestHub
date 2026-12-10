@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   Alert,
   Button,
@@ -110,6 +110,7 @@ export function ApiDraftDebugger({
   onBusyChange,
   evidenceId,
   evidenceHidden = false,
+  collapseEvidenceRef,
   onCollapseEvidence,
   onDiagnosticAccepted,
 }: {
@@ -125,6 +126,7 @@ export function ApiDraftDebugger({
   onBusyChange?: (busy: boolean) => void;
   evidenceId?: string;
   evidenceHidden?: boolean;
+  collapseEvidenceRef?: Ref<HTMLButtonElement>;
   onCollapseEvidence?: () => void;
   onDiagnosticAccepted?: () => void;
 }) {
@@ -943,7 +945,6 @@ export function ApiDraftDebugger({
         className="api-proto-pane api-workbench-evidence"
         aria-label="调试与证据"
         hidden={evidenceHidden}
-        tabIndex={evidenceId ? -1 : undefined}
       >
         <div className="api-proto-pane-heading">
           <AppIcon name="play" />
@@ -965,6 +966,7 @@ export function ApiDraftDebugger({
             )}
             {onCollapseEvidence && (
               <Button
+                ref={collapseEvidenceRef}
                 type="text"
                 size="small"
                 aria-label="收起调试与证据"
