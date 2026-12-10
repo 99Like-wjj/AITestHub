@@ -135,6 +135,8 @@ export class ConversationsController {
           idSchema.parse(req.query.projectId),
         ),
       );
+    if (path === 'resources/page' && req.method === 'GET')
+      return res.json(await this.conversations.resourcesPage(actor, req.query));
     if (path === 'resources' && req.method === 'GET')
       return res.json(
         await this.conversations.resources(actor, {

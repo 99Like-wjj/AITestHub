@@ -61,6 +61,7 @@ import {
 import { canEditProjectAssets } from './project-access';
 import { requestNavigation } from './navigation-guard';
 import { ApiAutomationEditor } from './api-automation-editor';
+import { BeijingListTime } from './beijing-time';
 import { ApiBatchDiagnostics } from './api-batch-diagnostics';
 import { KnownDiagnostic } from './api-draft-debugger';
 import type { Project } from './types';
@@ -909,7 +910,9 @@ export function ApiAutomationPage({
                   size="compact"
                 />
               ) : (
-                <ApiLibraryResults<ApiProjectCase>
+                <ApiLibraryResults<
+                  z.output<typeof automationPageSchema>['rows'][number]
+                >
                   reply={result}
                   paging={paging}
                   unit="条用例"
@@ -966,6 +969,32 @@ export function ApiAutomationPage({
                       className: 'api-library-revision',
                       render: (_value, row) => 'r' + row.revisionNo,
                     },
+                    {
+                      title: '最近修订',
+                      width: 152,
+                      render: (_value, row) => (
+                        <BeijingListTime value={row.recentRevisionAt} />
+                      ),
+                    },
+                    ...(writable
+                      ? [
+                          {
+                            title: '操作',
+                            width: 94,
+                            render: (_value: unknown, row: ApiProjectCase) =>
+                              row.removedAt ? null : (
+                                <Button
+                                  size="small"
+                                  type="link"
+                                  aria-label={`编辑用例：${row.title}`}
+                                  onClick={() => openCase(row.id)}
+                                >
+                                  编辑用例
+                                </Button>
+                              ),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               )}

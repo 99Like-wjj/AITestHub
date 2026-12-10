@@ -120,6 +120,15 @@ export class ApiAssetsController {
       await new ApiSharedScriptService(this.db).list(actor, projectId, {
         includeArchived: req.query.includeArchived === 'true',
         ...(req.query.keyword ? { keyword: req.query.keyword } : {}),
+        ...(req.query.cursorTime !== undefined ||
+        req.query.cursorId !== undefined
+          ? {
+              cursor: {
+                scriptId: req.query.cursorId,
+                updatedAt: req.query.cursorTime,
+              },
+            }
+          : {}),
         ...(req.query.afterScriptId
           ? { afterScriptId: idSchema.parse(req.query.afterScriptId) }
           : {}),

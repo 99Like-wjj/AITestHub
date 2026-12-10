@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -25,7 +25,7 @@ import {
 import { apiDatabaseReadSchema } from '../../../packages/contracts/src/api-database-reads';
 import { api, describeError } from './api';
 import { CommandDialog, useBusinessCommand } from './business-command';
-import { BeijingTime } from './beijing-time';
+import { BeijingListTime } from './beijing-time';
 import { FilterToggle } from './filter-toggle';
 import { ResultListState } from './result-list';
 import type { Project } from './types';
@@ -33,6 +33,9 @@ import type { Project } from './types';
 type Script = z.infer<
   typeof apiSharedScriptListResultSchema
 >['scripts'][number];
+type ScriptCursor = NonNullable<
+  z.infer<typeof apiSharedScriptListResultSchema>['nextCursor']
+>;
 type ScriptDetail = z.infer<typeof apiSharedScriptGetResultSchema>;
 type Impact = z.infer<typeof apiSharedScriptImpactPreviewSchema>;
 
@@ -380,6 +383,7 @@ export function ApiScriptLibraryPanel({
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [scripts, setScripts] = useState<Script[]>([]);
+  const [nextCursor, setNextCursor] = useState<ScriptCursor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<Script | null>();
@@ -389,23 +393,44 @@ export function ApiScriptLibraryPanel({
     action: 'archive' | 'restore' | 'delete';
   }>();
   const tester = project.roles.includes('tester');
-  async function load(signal?: AbortSignal) {
+  const generation = useRef(0);
+  async function load(signal?: AbortSignal, cursor?: ScriptCursor) {
+    const epoch = ++generation.current;
+    const current = () => epoch === generation.current && !signal?.aborted;
     setLoading(true);
     setError('');
+    if (!cursor) setNextCursor(null);
     try {
       const result = await api(
         `/projects/${project.id}/shared-scripts?${new URLSearchParams({
           includeArchived: String(includeArchived),
           ...(search ? { keyword: search } : {}),
+          ...(cursor
+            ? { cursorTime: cursor.updatedAt, cursorId: cursor.scriptId }
+            : {}),
         })}`,
         signal ? { signal } : {},
         apiSharedScriptListResultSchema,
       );
-      if (!signal?.aborted) setScripts(result.scripts);
+      if (current()) {
+        setScripts((previous) =>
+          cursor
+            ? [
+                ...new Map(
+                  [...previous, ...result.scripts].map((script) => [
+                    script.scriptId,
+                    script,
+                  ]),
+                ).values(),
+              ]
+            : result.scripts,
+        );
+        setNextCursor(result.nextCursor);
+      }
     } catch (failure) {
-      if (!signal?.aborted) setError(describeError(failure));
+      if (current()) setError(describeError(failure));
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (current()) setLoading(false);
     }
   }
   useEffect(() => {
@@ -416,7 +441,10 @@ export function ApiScriptLibraryPanel({
     if (tab !== 'scripts') return;
     const abort = new AbortController();
     void load(abort.signal);
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      generation.current += 1;
+    };
   }, [project.id, includeArchived, search, tab]);
   if (tab === 'database-reads') return <DatabaseReads projectId={project.id} />;
   return (
@@ -501,7 +529,7 @@ export function ApiScriptLibraryPanel({
           {
             title: '最近更新',
             responsive: ['sm'],
-            render: (_, script) => <BeijingTime value={script.updatedAt} />,
+            render: (_, script) => <BeijingListTime value={script.updatedAt} />,
           },
           {
             title: '操作',
@@ -551,6 +579,16 @@ export function ApiScriptLibraryPanel({
           },
         ]}
       />
+      {nextCursor && (
+        <div className="mt">
+          <Button
+            loading={loading}
+            onClick={() => void load(undefined, nextCursor)}
+          >
+            加载更多共享脚本
+          </Button>
+        </div>
+      )}
       {editor !== undefined && (
         <ScriptEditor
           projectId={project.id}
@@ -642,6 +680,10 @@ function DatabaseReads({ projectId }: { projectId: string }) {
           {
             title: '最大行数',
             render: (_, row) => row.definition.limit,
+          },
+          {
+            title: '创建时间',
+            render: (_, row) => <BeijingListTime value={row.createdAt} />,
           },
         ]}
       />

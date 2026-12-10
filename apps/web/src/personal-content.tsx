@@ -1,4 +1,5 @@
-import { ResultListState } from './result-list';
+import { QueryPagination, ResultListState } from './result-list';
+import { BeijingListTime } from './beijing-time';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -20,7 +21,7 @@ import {
   conversationListSchema,
   conversationMutationSchema,
   deletionPreviewSchema,
-  personalResourceListSchema,
+  personalResourcePageSchema,
   requirementGroupCandidatesSchema,
   requirementGroupMutationSchema,
 } from '../../../packages/contracts/src/conversations';
@@ -623,6 +624,12 @@ export function ArchivedConversationsPanel() {
                 group.alias ?? group.generatedName ?? group.formalTitle,
             },
             {
+              title: '归档时间',
+              render: (_, group) => (
+                <BeijingListTime value={group.archivedAt} />
+              ),
+            },
+            {
               title: '操作',
               render: (_, group) => (
                 <Button
@@ -662,8 +669,9 @@ export function ArchivedConversationsPanel() {
           },
           {
             title: '归档时间',
-            dataIndex: 'archivedAt',
-            render: (value: string) => new Date(value).toLocaleString('zh-CN'),
+            render: (_, conversation) => (
+              <BeijingListTime value={conversation.archivedAt} />
+            ),
           },
           {
             title: '操作',
@@ -712,63 +720,74 @@ export function ArchivedConversationsPanel() {
 }
 
 export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
-  const [resources, setResources] = useState<PersonalResource[]>([]);
-  const [query, setQuery] = useState('');
-  const [projectId, setProjectId] = useState('all');
-  const [next, setNext] = useState<string | null>(null);
+  const [request, setRequest] = useState({
+    query: '',
+    projectId: 'all',
+    page: 1,
+    pageSize: 20,
+  });
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [read, setRead] = useState<{
+    request: typeof request;
+    result: z.infer<typeof personalResourcePageSchema>;
+  }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [target, setTarget] = useState<DeleteTarget | null>(null);
-  const generation = useRef(0);
-  async function load(signal?: AbortSignal, cursor?: string) {
-    const epoch = ++generation.current;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ query, limit: '30' });
-      if (projectId === 'unassigned') params.set('scope', 'unassigned');
-      else if (projectId !== 'all') params.set('projectId', projectId);
-      if (cursor) params.set('cursor', cursor);
-      const response = await api(
-        `/me/resources?${params}`,
-        signal ? { signal } : {},
-        personalResourceListSchema,
-      );
-      if (!signal?.aborted && epoch === generation.current) {
-        setResources((previous) =>
-          cursor
-            ? [
-                ...previous,
-                ...response.resources.filter(
-                  (entry) => !previous.some((old) => old.id === entry.id),
-                ),
-              ]
-            : response.resources,
-        );
-        setNext(response.nextCursor);
-        setError(undefined);
-      }
-    } catch (failure) {
-      if (!signal?.aborted && epoch === generation.current) {
-        setResources([]);
-        setNext(null);
-        setError(describeError(failure));
-      }
-    } finally {
-      if (!signal?.aborted && epoch === generation.current) setLoading(false);
-    }
-  }
+  const { query, projectId, page, pageSize } = request;
+  const resources: PersonalResource[] =
+    read?.request === request ? read.result.resources : [];
+  const total =
+    read?.request.query === query && read.request.projectId === projectId
+      ? read.result.total
+      : 0;
+
   useEffect(() => {
     const controller = new AbortController();
-    generation.current += 1;
+    const { query, projectId, page, pageSize } = request;
     setLoading(true);
-    setNext(null);
-    setResources([]);
-    const timer = window.setTimeout(() => void load(controller.signal), 250);
+    setError(undefined);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({
+        query,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (projectId === 'unassigned') params.set('scope', 'unassigned');
+      else if (projectId !== 'all') params.set('projectId', projectId);
+      void api(
+        `/me/resources/page?${params}`,
+        { signal: controller.signal },
+        personalResourcePageSchema,
+      )
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+          if (page > lastPage) {
+            setRequest((current) =>
+              current === request ? { ...current, page: lastPage } : current,
+            );
+            return;
+          }
+          setRead({ request, result });
+          setLoading(false);
+        })
+        .catch((failure: unknown) => {
+          if (controller.signal.aborted) return;
+          setRead(undefined);
+          setError(describeError(failure));
+          setLoading(false);
+        });
+    }, 250);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query, projectId]);
+  }, [request, refreshCount]);
+
+  function refresh() {
+    setRefreshCount((current) => current + 1);
+  }
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Typography.Paragraph type="secondary">
@@ -788,13 +807,18 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           aria-label="搜索个人资源"
           value={query}
           maxLength={500}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const query = event.target.value;
+            setRequest((current) => ({ ...current, query, page: 1 }));
+          }}
           placeholder="搜索原件名称"
         />
         <Select
           aria-label="个人资源关联范围"
           value={projectId}
-          onChange={setProjectId}
+          onChange={(projectId) =>
+            setRequest((current) => ({ ...current, projectId, page: 1 }))
+          }
           style={{ minWidth: 210 }}
           options={[
             { value: 'all', label: '本人全部资源' },
@@ -812,7 +836,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           title={error}
           showIcon
           action={
-            <Button loading={loading} onClick={() => void load()}>
+            <Button loading={loading} onClick={refresh}>
               重新读取资源
             </Button>
           }
@@ -824,7 +848,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
         dataSource={resources}
         loading={loading}
         pagination={false}
-        scroll={{ x: 700 }}
+        scroll={{ x: 820 }}
         locale={{
           emptyText:
             loading || error ? (
@@ -833,7 +857,11 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
               <ResultListState
                 state="empty"
                 size="compact"
-                title="暂无个人资源"
+                title={
+                  query || projectId !== 'all'
+                    ? '没有匹配的本人资源'
+                    : '暂无个人资源'
+                }
               />
             ),
         }}
@@ -860,6 +888,13 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
             title: '字节数/引用',
             render: (_, resource) =>
               `${BigInt(resource.bytes).toLocaleString('zh-CN')} 字节 · ${BigInt(resource.referenceCount).toLocaleString('zh-CN')} 处引用`,
+          },
+          {
+            title: '创建时间',
+            width: 170,
+            render: (_, resource) => (
+              <BeijingListTime value={resource.createdAt} />
+            ),
           },
           {
             title: '操作',
@@ -896,15 +931,19 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           },
         ]}
       />
-      {next && (
-        <Button loading={loading} onClick={() => void load(undefined, next)}>
-          加载更多本人资源
-        </Button>
-      )}
+      <QueryPagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        unit="个资源"
+        onChange={(page, pageSize) =>
+          setRequest((current) => ({ ...current, page, pageSize }))
+        }
+      />
       <PermanentDelete
         target={target}
         onClose={() => setTarget(null)}
-        onDeleted={() => load()}
+        onDeleted={async () => refresh()}
       />
     </Space>
   );

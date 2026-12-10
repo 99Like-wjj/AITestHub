@@ -6,6 +6,7 @@ import {
   Card,
   Space,
   Table,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -434,136 +435,162 @@ export function PlatformUsagePanel() {
             >
               <Heatmap days={data.heatmap} scope="platform" />
             </Card>
-            <Table
-              size="small"
-              rowKey={(entry) => `${entry.model_key}:${entry.source}`}
-              dataSource={modelRows}
-              locale={{
-                emptyText: (
-                  <ResultListState
-                    state="empty"
-                    size="compact"
-                    title="暂无模型调用记录"
-                  />
-                ),
-              }}
-              pagination={false}
-              columns={[
+            <Tabs
+              defaultActiveKey="model"
+              items={[
                 {
-                  title: '模型',
-                  render: (_, entry) => (
-                    <div>
-                      <Typography.Text strong>
-                        {entry.model_display_name}
-                      </Typography.Text>
-                      <div className="caption">{entry.model_service_name}</div>
-                    </div>
+                  key: 'model',
+                  label: '模型',
+                  children: (
+                    <Table
+                      size="small"
+                      rowKey={(entry) => `${entry.model_key}:${entry.source}`}
+                      dataSource={modelRows}
+                      locale={{
+                        emptyText: (
+                          <ResultListState
+                            state="empty"
+                            size="compact"
+                            title="暂无模型调用记录"
+                          />
+                        ),
+                      }}
+                      pagination={false}
+                      columns={[
+                        {
+                          title: '模型',
+                          render: (_, entry) => (
+                            <div>
+                              <Typography.Text strong>
+                                {entry.model_display_name}
+                              </Typography.Text>
+                              <div className="caption">
+                                {entry.model_service_name}
+                              </div>
+                            </div>
+                          ),
+                          onCell: (entry, index) => ({
+                            rowSpan: groupModelRowSpan(
+                              modelRows,
+                              index ?? 0,
+                              entry.model_key,
+                            ),
+                          }),
+                        },
+                        {
+                          title: '调用用途',
+                          render: (_, entry) => sourceLabels[entry.source],
+                        },
+                        {
+                          title: '已记录Token',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'tokens',
+                          render: (value: string | null) => count(value),
+                        },
+                        {
+                          title: '已知总额内占比',
+                          align: 'right',
+                          className: 'usage-number',
+                          render: (_, entry) =>
+                            entry.tokens === null || knownTotal === 0n
+                              ? '—'
+                              : `${(Number((BigInt(entry.tokens) * 10000n) / knownTotal) / 100).toFixed(2)}%`,
+                        },
+                        {
+                          title: '确认请求',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'calls',
+                          render: (value: string) => count(value),
+                        },
+                      ]}
+                    />
                   ),
-                  onCell: (entry, index) => ({
-                    rowSpan: groupModelRowSpan(
-                      modelRows,
-                      index ?? 0,
-                      entry.model_key,
-                    ),
-                  }),
                 },
                 {
-                  title: '调用用途',
-                  render: (_, entry) => sourceLabels[entry.source],
+                  key: 'person',
+                  label: '人员',
+                  children: (
+                    <Table
+                      rowKey="user_id"
+                      locale={{
+                        emptyText: (
+                          <ResultListState
+                            state="empty"
+                            size="compact"
+                            title="暂无用户用量记录"
+                          />
+                        ),
+                      }}
+                      size="small"
+                      dataSource={data.byUser.filter(
+                        (entry) => entry.tokens !== null,
+                      )}
+                      pagination={{ pageSize: 20 }}
+                      columns={[
+                        { title: '姓名', dataIndex: 'display_name' },
+                        { title: '账号', dataIndex: 'account' },
+                        {
+                          title: '已记录 Token',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'tokens',
+                          render: (value: string | null) => count(value),
+                        },
+                        {
+                          title: '确认请求',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'calls',
+                          render: (value: string) => count(value),
+                        },
+                      ]}
+                    />
+                  ),
                 },
                 {
-                  title: '已记录Token',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'tokens',
-                  render: (value: string | null) => count(value),
-                },
-                {
-                  title: '已知总额内占比',
-                  align: 'right',
-                  className: 'usage-number',
-                  render: (_, entry) =>
-                    entry.tokens === null || knownTotal === 0n
-                      ? '—'
-                      : `${(Number((BigInt(entry.tokens) * 10000n) / knownTotal) / 100).toFixed(2)}%`,
-                },
-                {
-                  title: '确认请求',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'calls',
-                  render: (value: string) => count(value),
-                },
-              ]}
-            />
-            <Table
-              className="section-alert"
-              rowKey="source"
-              locale={{
-                emptyText: (
-                  <ResultListState
-                    state="empty"
-                    size="compact"
-                    title="暂无各用途调用记录"
-                  />
-                ),
-              }}
-              size="small"
-              pagination={false}
-              dataSource={data.bySource.filter(
-                (entry) => entry.tokens !== null,
-              )}
-              columns={[
-                {
-                  title: '调用用途',
-                  render: (_, entry) => sourceLabels[entry.source],
-                },
-                {
-                  title: 'Token',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'tokens',
-                  render: (value: string | null) => count(value),
-                },
-                {
-                  title: '确认请求',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'calls',
-                  render: (value: string) => count(value),
-                },
-              ]}
-            />
-            <Table
-              rowKey="user_id"
-              locale={{
-                emptyText: (
-                  <ResultListState
-                    state="empty"
-                    size="compact"
-                    title="暂无用户用量记录"
-                  />
-                ),
-              }}
-              size="small"
-              dataSource={data.byUser.filter((entry) => entry.tokens !== null)}
-              pagination={{ pageSize: 20 }}
-              columns={[
-                { title: '姓名', dataIndex: 'display_name' },
-                { title: '账号', dataIndex: 'account' },
-                {
-                  title: '已记录 Token',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'tokens',
-                  render: (value: string | null) => count(value),
-                },
-                {
-                  title: '确认请求',
-                  align: 'right',
-                  className: 'usage-number',
-                  dataIndex: 'calls',
-                  render: (value: string) => count(value),
+                  key: 'purpose',
+                  label: '用途',
+                  children: (
+                    <Table
+                      rowKey="source"
+                      locale={{
+                        emptyText: (
+                          <ResultListState
+                            state="empty"
+                            size="compact"
+                            title="暂无各用途调用记录"
+                          />
+                        ),
+                      }}
+                      size="small"
+                      pagination={false}
+                      dataSource={data.bySource.filter(
+                        (entry) => entry.tokens !== null,
+                      )}
+                      columns={[
+                        {
+                          title: '调用用途',
+                          render: (_, entry) => sourceLabels[entry.source],
+                        },
+                        {
+                          title: 'Token',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'tokens',
+                          render: (value: string | null) => count(value),
+                        },
+                        {
+                          title: '确认请求',
+                          align: 'right',
+                          className: 'usage-number',
+                          dataIndex: 'calls',
+                          render: (value: string) => count(value),
+                        },
+                      ]}
+                    />
+                  ),
                 },
               ]}
             />

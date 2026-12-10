@@ -26,6 +26,7 @@ import {
   historySearchInputSchema,
   taskAcceptedSchema,
   conversationCreatedSchema,
+  personalResourcePageQuerySchema,
   type TaskState,
 } from '../../../contracts/src/conversations.js';
 import {
@@ -74,6 +75,12 @@ import {
 } from './privacy.js';
 import { readSidebarFocus, readSidebarPage } from './sidebar.js';
 import { bindInitialModelChoice } from './model-choices.js';
+import {
+  countPersonalResources,
+  personalResourceFilterParameters,
+  readPersonalResources,
+  type PersonalResourceFilters,
+} from './personal-resources.js';
 
 interface GroupRow {
   project_id: string;
@@ -271,7 +278,7 @@ export class ConversationsService {
         FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL
         AND (($2 AND c.archived_at IS NOT NULL) OR (NOT $2 AND c.archived_at IS NULL))
         AND (c.project_id IS NULL OR c.project_id=ANY($3::uuid[]))
-        ORDER BY c.updated_at DESC,c.id LIMIT 200`,
+        ORDER BY ${options.archived ? 'c.archived_at DESC,c.id DESC' : 'c.updated_at DESC,c.id'} LIMIT 200`,
         [actor.userId, options.archived ?? false, projects.map(({ id }) => id)],
       );
       return { conversations: rows.rows.map(conversationDto) };
@@ -804,26 +811,33 @@ export class ConversationsService {
   async archivedGroups(actor: ActorContext) {
     return this.db.transaction(async (tx) => {
       await personalActor(tx, actor);
-      const projects = (
-        await tx.query<{ project_id: string }>(
-          `SELECT DISTINCT g.project_id FROM app.ai_requirement_groups g
+      const archived = (
+        await tx.query<{ project_id: string; requirement_id: string }>(
+          `SELECT g.project_id,g.requirement_id FROM app.ai_requirement_groups g
          JOIN app.project_members m ON m.project_id=g.project_id AND m.user_id=g.owner_id AND m.active
          JOIN app.projects p ON p.id=g.project_id AND p.active
-         WHERE g.owner_id=$1 AND g.archived_at IS NOT NULL`,
+         WHERE g.owner_id=$1 AND g.archived_at IS NOT NULL
+         ORDER BY g.archived_at DESC,g.requirement_id DESC`,
           [actor.userId],
         )
       ).rows;
-      const groups = [];
-      for (const project of projects) {
-        const candidates = await this.groupCandidatesInTransaction(
-          tx,
-          actor,
-          project.project_id,
-        );
-        groups.push(
-          ...candidates.groups.filter((group) => group.archivedAt !== null),
-        );
-      }
+      const groupsById = new Map(
+        (
+          await Promise.all(
+            [...new Set(archived.map(({ project_id }) => project_id))].map(
+              async (projectId) =>
+                (await this.groupCandidatesInTransaction(tx, actor, projectId))
+                  .groups,
+            ),
+          )
+        )
+          .flat()
+          .map((group) => [group.requirementId, group] as const),
+      );
+      const groups = archived.flatMap(({ requirement_id }) => {
+        const group = groupsById.get(requirement_id);
+        return group?.archivedAt ? [group] : [];
+      });
       return { groups };
     });
   }
@@ -866,14 +880,7 @@ export class ConversationsService {
   }
   async resources(
     actor: ActorContext,
-    options: {
-      projectId?: string;
-      requirementId?: string;
-      unassigned?: boolean;
-      query?: string;
-      cursor?: string;
-      limit?: number;
-    } = {},
+    options: PersonalResourceFilters & { cursor?: string; limit?: number } = {},
   ) {
     const limit = z
       .number()
@@ -885,102 +892,44 @@ export class ConversationsService {
       .max(500)
       .parse(options.query ?? '');
     if (options.cursor) z.uuid().parse(options.cursor);
-    if (
-      (options.requirementId && !options.projectId) ||
-      (options.unassigned && options.projectId)
-    )
-      throw new DomainError(
-        'VALIDATION_ERROR',
-        '资源范围需明确选择需求或个人无项目范围。',
-        400,
-      );
     return this.db.transaction(async (tx) => {
-      await personalActor(tx, actor);
-      if (options.projectId)
-        await requireProject(tx, actor, options.projectId, 'project.read');
-      if (options.projectId && options.requirementId)
-        await requirementTarget(
-          tx,
-          actor,
-          options.projectId,
-          options.requirementId,
-        );
-      const cursor = options.cursor
-        ? (
-            await tx.query<{ created_at: Date }>(
-              "SELECT created_at FROM app.file_resources WHERE id=$1 AND owner_user_id=$2 AND owner_scope='personal' AND deleted_at IS NULL",
-              [options.cursor, actor.userId],
-            )
-          ).rows[0]
-        : undefined;
-      if (options.cursor && !cursor)
-        throw new DomainError('NOT_FOUND', '资源分页位置不可访问。', 404);
-      const rows = (
-        await tx.query<{
-          id: string;
-          original_name: string;
-          media_type: string;
-          declared_bytes: string;
-          declared_sha256: string;
-          status: string;
-          created_at: Date;
-          verified_at: Date | null;
-          reference_count: string;
-          conversation_ids: string[];
-          requirement_ids: string[];
-          project_ids: string[];
-        }>(
-          `SELECT f.id,f.original_name,f.media_type,f.declared_bytes::text,f.declared_sha256,f.status,f.created_at,f.verified_at,
-        (SELECT count(*)::text FROM app.resource_references r WHERE r.resource_id=f.id) reference_count,
-        COALESCE(array_agg(DISTINCT c.id) FILTER(WHERE c.id IS NOT NULL),'{}'::uuid[]) conversation_ids,
-        COALESCE(array_agg(DISTINCT c.requirement_id) FILTER(WHERE c.requirement_id IS NOT NULL),'{}'::uuid[]) requirement_ids,
-        COALESCE(array_agg(DISTINCT c.project_id) FILTER(WHERE c.project_id IS NOT NULL),'{}'::uuid[]) project_ids
-        FROM app.file_resources f LEFT JOIN app.resource_references r ON r.resource_id=f.id AND r.reference_type='conversation'
-        LEFT JOIN app.ai_conversations c ON c.id=r.reference_id AND c.owner_id=$1 AND c.deleted_at IS NULL
-          AND (c.project_id IS NULL OR EXISTS(SELECT 1 FROM app.project_members m JOIN app.projects p ON p.id=m.project_id WHERE m.user_id=$1 AND m.project_id=c.project_id AND m.active AND p.active))
-        WHERE f.owner_user_id=$1 AND f.owner_scope='personal' AND f.deleted_at IS NULL
-          AND ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM app.resource_references x JOIN app.ai_conversations v ON v.id=x.reference_id WHERE x.resource_id=f.id AND x.reference_type='conversation' AND v.owner_id=$1 AND v.deleted_at IS NULL AND v.project_id=$2 AND ($3::uuid IS NULL OR v.requirement_id=$3)))
-          AND (NOT $4 OR NOT EXISTS(SELECT 1 FROM app.resource_references x JOIN app.ai_conversations v ON v.id=x.reference_id WHERE x.resource_id=f.id AND x.reference_type='conversation' AND v.owner_id=$1 AND v.deleted_at IS NULL AND v.project_id IS NOT NULL)
-            OR EXISTS(SELECT 1 FROM app.resource_references x JOIN app.ai_conversations v ON v.id=x.reference_id WHERE x.resource_id=f.id AND x.reference_type='conversation' AND v.owner_id=$1 AND v.deleted_at IS NULL AND v.project_id IS NULL))
-          AND ($5='' OR position(lower($5) in lower(f.original_name))>0)
-          AND ($6::timestamptz IS NULL OR (f.created_at,f.id)<($6,$7::uuid))
-        GROUP BY f.id ORDER BY f.created_at DESC,f.id DESC LIMIT $8`,
-          [
-            actor.userId,
-            options.projectId ?? null,
-            options.requirementId ?? null,
-            options.unassigned ?? false,
-            options.query ?? '',
-            cursor?.created_at ?? null,
-            options.cursor ?? null,
-            limit + 1,
-          ],
-        )
-      ).rows;
+      const filters = await personalResourceFilterParameters(
+        tx,
+        actor,
+        options,
+      );
+      const resources = await readPersonalResources(tx, filters, {
+        limit: limit + 1,
+        cursor: options.cursor,
+      });
       return {
-        resources: rows.slice(0, limit).map((file) => ({
-          id: file.id,
-          originalName: file.original_name,
-          mediaType: file.media_type,
-          bytes: file.declared_bytes,
-          sha256: file.declared_sha256,
-          status: file.status,
-          createdAt: file.created_at.toISOString(),
-          verifiedAt: file.verified_at?.toISOString() ?? null,
-          referenceCount: file.reference_count,
-          conversationIds: file.conversation_ids,
-          requirementIds: file.requirement_ids,
-          projectIds: file.project_ids,
-          textExtractionSupported: [
-            'text/plain',
-            'text/markdown',
-            'text/csv',
-            'application/json',
-            'text/html',
-          ].includes(file.media_type),
-        })),
-        nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
+        resources: resources.slice(0, limit),
+        nextCursor:
+          resources.length > limit ? (resources[limit - 1]?.id ?? null) : null,
       };
+    });
+  }
+  async resourcesPage(actor: ActorContext, raw: unknown) {
+    const { query, projectId, scope, page, pageSize } =
+      personalResourcePageQuerySchema.parse(raw);
+    return this.db.transaction(async (tx) => {
+      // The filtered count and page must describe the same set of resources.
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      const filters = await personalResourceFilterParameters(tx, actor, {
+        query,
+        projectId,
+        unassigned: scope === 'unassigned',
+      });
+      const total = await countPersonalResources(tx, filters);
+      const offset = (page - 1) * pageSize;
+      const resources =
+        offset >= total
+          ? []
+          : await readPersonalResources(tx, filters, {
+              limit: pageSize,
+              offset,
+            });
+      return { resources, page, pageSize, total };
     });
   }
   async searchHistory(actor: ActorContext, raw: unknown) {

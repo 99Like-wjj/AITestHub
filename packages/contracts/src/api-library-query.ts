@@ -6,6 +6,7 @@ import {
   apiInterfaceStatusSchema,
 } from './api-catalog.js';
 import {
+  apiProjectCaseQueryRowSchema,
   apiProjectCaseSchema,
   apiProjectScenarioSchema,
 } from './api-automation.js';
@@ -69,7 +70,7 @@ export const catalogPageSchema = z.strictObject({
 });
 export const automationPageSchema = z.strictObject({
   ...totals,
-  rows: z.array(apiProjectCaseSchema),
+  rows: z.array(apiProjectCaseQueryRowSchema),
 });
 export const catalogDirectorySchema = z.strictObject({
   nodes: z.array(apiCatalogNodeSchema),

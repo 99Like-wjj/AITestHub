@@ -27,7 +27,6 @@ import {
 } from 'antd';
 import {
   DownloadOutlined,
-  FolderOutlined,
   PlusOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
@@ -83,7 +82,7 @@ import {
 import { PageHeading } from './page-heading';
 import { ResultFilters, noMatchingResultsHint } from './result-list';
 import { RequirementDirectory } from './requirement-directory';
-import { BeijingTime } from './beijing-time';
+import { BeijingListTime, BeijingTime } from './beijing-time';
 import type { Project } from './types';
 import { canEditProjectAssets } from './project-access';
 import './api-assets-workbench.css';
@@ -305,6 +304,7 @@ function ApiCatalogView({
   const [includeArchived, setIncludeArchived] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
   const lastDirectory = useRef<string | null>(null);
+  const selectionScope = useRef<string | null>(null);
   const [details, setDetails] = useState<ApiCatalogGetResult>();
 
   const [detailError, setDetailError] = useState<string>();
@@ -373,9 +373,17 @@ function ApiCatalogView({
     reload,
     browsing,
   );
+  const resultsScope = JSON.stringify([
+    paging.signature,
+    paging.page,
+    paging.size,
+  ]);
   useEffect(() => {
-    if (browsing) setChecked([]);
-  }, [paging.signature, paging.page, paging.size]);
+    if (browsing && selectionScope.current !== resultsScope) {
+      selectionScope.current = resultsScope;
+      setChecked([]);
+    }
+  }, [browsing, resultsScope]);
   const crumbs = findExplorerPath(tree, route.id);
 
   useEffect(() => {
@@ -437,7 +445,11 @@ function ApiCatalogView({
     })}`;
     if (next !== window.location.hash) onNavigate(next);
   }
-  function select(id: string | null, revisionId?: string) {
+  function select(
+    id: string | null,
+    revisionId?: string,
+    tab: CatalogTab = 'document',
+  ) {
     if (
       id &&
       browsing &&
@@ -447,8 +459,8 @@ function ApiCatalogView({
       lastDirectory.current = route.id;
       paging.remember(id);
     }
-    if (id !== route.id || revisionId !== route.revisionId)
-      requestNavigation(() => navigate(id, 'document', revisionId));
+    if (id !== route.id || revisionId !== route.revisionId || tab !== route.tab)
+      requestNavigation(() => navigate(id, tab, revisionId));
   }
   function create(nodeKind: EditKind, parentId?: string) {
     setDialog({
@@ -463,7 +475,7 @@ function ApiCatalogView({
     setRestoredFrom(undefined);
     setDialog(undefined);
     setReload((count) => count + 1);
-    if (node) navigate(node.id);
+    if (node) navigate(node.id, node.id === route.id ? route.tab : 'document');
   }
   async function saveRevision() {
     if (!details?.node.currentRevisionId || !revision) return;
@@ -765,17 +777,40 @@ function ApiCatalogView({
                       复制此修订为接口草稿
                     </Button>
                     <Button
-                      disabled={!allowed || !isCurrent}
+                      disabled={
+                        !allowed || !isCurrent || save.pending || save.uncertain
+                      }
                       onClick={() =>
-                        setDialog({
-                          session: crypto.randomUUID(),
-                          kind: 'organize',
-                          node: details.node,
+                        requestNavigation(() => {
+                          setDraft(savedDraft);
+                          setRestoredFrom(undefined);
+                          setDialog({
+                            session: crypto.randomUUID(),
+                            kind: 'organize',
+                            node: details.node,
+                          });
                         })
                       }
                     >
-                      移动目录
+                      名称与归属
                     </Button>
+                    {tab === 'edit' &&
+                      allowed &&
+                      !details.node.archivedAt &&
+                      (isCurrent || restoredFrom) && (
+                        <Button
+                          disabled={save.pending || save.uncertain}
+                          onClick={() =>
+                            requestNavigation(() => {
+                              setDraft(savedDraft);
+                              setRestoredFrom(undefined);
+                              changeTab('document');
+                            })
+                          }
+                        >
+                          取消编辑
+                        </Button>
+                      )}
                     <Button
                       type="primary"
                       disabled={
@@ -1000,22 +1035,6 @@ function ApiCatalogView({
                 </Space>
               </header>
               <div className="api-catalog-stack">
-                <div className="api-catalog-folder-grid">
-                  {nodes
-                    .filter(
-                      (node) =>
-                        node.kind !== 'interface' && node.parentId === route.id,
-                    )
-                    .map((node) => (
-                      <Button
-                        key={node.id}
-                        icon={<FolderOutlined />}
-                        onClick={() => select(node.id)}
-                      >
-                        {node.title}
-                      </Button>
-                    ))}
-                </div>
                 <ResultFilters
                   onReset={() => {
                     setMethod(undefined);
@@ -1125,6 +1144,34 @@ function ApiCatalogView({
                       className: 'api-library-revision',
                       render: (_value, row) => 'r' + row.revisionNumber,
                     },
+                    {
+                      title: '最近更新',
+                      width: 152,
+                      render: (_value, row) => (
+                        <BeijingListTime value={row.updatedAt} />
+                      ),
+                    },
+                    ...(allowed
+                      ? [
+                          {
+                            title: '操作',
+                            width: 68,
+                            render: (_value: unknown, row: ApiCatalogNode) =>
+                              row.archivedAt ? null : (
+                                <Button
+                                  size="small"
+                                  type="link"
+                                  aria-label={`编辑接口：${row.title}`}
+                                  onClick={() =>
+                                    select(row.id, undefined, 'edit')
+                                  }
+                                >
+                                  编辑
+                                </Button>
+                              ),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </div>
@@ -1726,7 +1773,9 @@ function CatalogNodeDialog({
       title={
         source
           ? '保存接口草稿'
-          : `${node ? '管理' : '新建'}${nodeTitle(nodeKind)}`
+          : node && nodeKind === 'interface'
+            ? '名称与归属'
+            : `${node ? '管理' : '新建'}${nodeTitle(nodeKind)}`
       }
       command={command}
       dirty={edited}
@@ -1736,7 +1785,13 @@ function CatalogNodeDialog({
       allowSave={Boolean(
         title.trim() && (nodeKind === 'module' || parent) && (!node || edited),
       )}
-      saveLabel={node ? '保存目录变更' : '创建'}
+      saveLabel={
+        node
+          ? nodeKind === 'interface'
+            ? '保存名称与归属'
+            : '保存目录变更'
+          : '创建'
+      }
     >
       <div className="api-catalog-stack">
         {source &&

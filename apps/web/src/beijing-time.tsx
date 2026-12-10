@@ -46,3 +46,23 @@ export function BeijingTime({
     </time>
   );
 }
+
+export function BeijingListTime({
+  value,
+}: {
+  value?: string | null | undefined;
+}) {
+  const parts = value ? beijingParts(value) : undefined;
+  if (!parts) return <>—</>;
+  const clock = `${parts.hour}:${parts.minute}:${parts.second}`;
+  const text = `${parts.year}/${Number(parts.month)}/${Number(parts.day)} ${clock}`;
+  return (
+    <time
+      className="beijing-time"
+      dateTime={value ?? undefined}
+      title={`${text}（北京时间）`}
+    >
+      {text}
+    </time>
+  );
+}

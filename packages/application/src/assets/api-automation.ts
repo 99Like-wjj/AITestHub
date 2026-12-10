@@ -74,6 +74,7 @@ interface ApiProjectAssetRow extends QueryResultRow {
   requirement_basis: unknown;
   revision_id: string;
   revision_no: number;
+  revision_created_at: Date;
   row_version: number;
   removed_at: Date | null;
   content: unknown;
@@ -82,7 +83,7 @@ interface ApiProjectAssetRow extends QueryResultRow {
 const effectiveRequirementVersion = `CASE WHEN a.target_type='scenario' THEN r.requirement_version_id
   ELSE parent.requirement_version_id END`;
 const selectAsset = `SELECT a.id,a.project_id,a.target_type,a.parent_id,a.row_version,a.removed_at,
-  r.id revision_id,r.revision_no,r.content,
+  r.id revision_id,r.revision_no,r.created_at revision_created_at,r.content,
   ${effectiveRequirementVersion} effective_requirement_id,${assetModuleProjection} directory_module,${requirementBasisProjection}
   FROM app.test_assets a
   JOIN app.asset_revisions r ON r.asset_id=a.id AND r.project_id=a.project_id AND r.kind='API'
@@ -481,7 +482,11 @@ function scopeValues(
     input.folder,
   ];
 }
-async function currentCases(tx: SqlExecutor, projectId: string, ids: string[]) {
+async function currentCaseRows(
+  tx: SqlExecutor,
+  projectId: string,
+  ids: string[],
+) {
   if (!ids.length) return [];
   const rows = (
     await tx.query<ApiProjectAssetRow>(
@@ -491,12 +496,7 @@ async function currentCases(tx: SqlExecutor, projectId: string, ids: string[]) {
       [projectId, ids],
     )
   ).rows;
-  const byId = new Map(
-    rows.map((row) => [
-      row.id,
-      apiProjectCaseSchema.parse(apiProjectAssetDto(row)),
-    ]),
-  );
+  const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.map((id) => byId.get(id)!);
 }
 export class ApiAutomationService {
@@ -537,18 +537,22 @@ export class ApiAutomationService {
           group_count: number;
         }>(
           `SELECT a.id,a.parent_id,count(*) OVER(PARTITION BY a.parent_id)::integer group_count ${from}
-        ORDER BY ${group ? 'parent.created_at,parent.id,' : ''}a.created_at,a.id LIMIT $9 OFFSET $10`,
+        ORDER BY ${group ? 'parent.created_at,parent.id,' : ''}r.created_at DESC,a.id DESC LIMIT $9 OFFSET $10`,
           [...values, query.pageSize, (page - 1) * query.pageSize],
         )
       ).rows;
+      const cases = await currentCaseRows(
+        tx,
+        projectId,
+        slice.map((row) => row.id),
+      );
       return automationPageSchema.parse({
         total,
         page,
-        rows: await currentCases(
-          tx,
-          projectId,
-          slice.map((r) => r.id),
-        ),
+        rows: cases.map((row) => ({
+          ...apiProjectAssetDto(row),
+          recentRevisionAt: row.revision_created_at.toISOString(),
+        })),
         groupCounts: Object.fromEntries(
           slice.flatMap((r) =>
             r.parent_id ? [[r.parent_id, r.group_count]] : [],
@@ -671,11 +675,13 @@ export class ApiAutomationService {
         )
       ).rows;
       return {
-        cases: await currentCases(
-          tx,
-          projectId,
-          rows.map((row) => row.id),
-        ),
+        cases: (
+          await currentCaseRows(
+            tx,
+            projectId,
+            rows.map((row) => row.id),
+          )
+        ).map((row) => apiProjectCaseSchema.parse(apiProjectAssetDto(row))),
       };
     });
   }
@@ -688,7 +694,12 @@ export class ApiAutomationService {
            ORDER BY a.created_at,a.id LIMIT 10000`,
         [projectId, input.includeArchived ?? false],
       );
-      const assets = rows.rows.map(apiProjectAssetDto);
+      const assets = rows.rows.map((row) => ({
+        ...apiProjectAssetDto(row),
+        ...(row.target_type === 'case'
+          ? { recentRevisionAt: row.revision_created_at.toISOString() }
+          : {}),
+      }));
       return apiAutomationListSchema.parse({
         scenarios: assets.filter((asset) => asset.targetType === 'scenario'),
         cases: assets.filter((asset) => asset.targetType === 'case'),

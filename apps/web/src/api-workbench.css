@@ -22,6 +22,10 @@
   min-height: 0;
 }
 
+.api-workbench-evidence[hidden] {
+  display: none;
+}
+
 .api-immersive-content .api-proto-fields {
   display: grid;
   grid-template-columns: 225px minmax(0, 1fr);

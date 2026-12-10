@@ -28,6 +28,7 @@ import {
   planDetailSchema,
   planImpactPreviewSchema,
   planListPageSchema,
+  planListEntrySchema,
   planReceiptSchema,
   revisePlanInputSchema,
   renamePlanInputSchema,
@@ -50,7 +51,7 @@ import { api, describeError } from './api';
 import { uiLayers } from './ui-layers';
 import type { Project } from './types';
 import { reviewLabels, StatusTag } from './semantic-status';
-import { BeijingTime } from './beijing-time';
+import { BeijingListTime, BeijingTime } from './beijing-time';
 import { DetailDrawer } from './detail-drawer';
 import {
   ResultFilters,
@@ -1114,7 +1115,7 @@ export function PlansPage({
   const [handoff, setHandoff] = useState(() => readPlanHandoff(project.id));
   const [kind, setKind] = useState<'UI' | 'API'>(() => handoff?.kind ?? 'UI');
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const [plans, setPlans] = useState<z.infer<typeof planListEntrySchema>[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   useEffect(() => {
     const controller = new AbortController();
@@ -1632,6 +1633,7 @@ export function PlansPage({
                 <h2>{plan.name}</h2>
                 <p className="caption">
                   创建人 {creatorNames[plan.createdBy] ?? '名称暂不可读取'} ·{' '}
+                  创建时间 <BeijingListTime value={plan.createdAt} /> ·{' '}
                   {plan.items.length} 条用例
                 </p>
               </div>

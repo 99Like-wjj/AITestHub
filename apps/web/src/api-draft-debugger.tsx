@@ -108,7 +108,10 @@ export function ApiDraftDebugger({
   expectedCaseId,
   onRule,
   onBusyChange,
-  onOpenHistory,
+  evidenceId,
+  evidenceHidden = false,
+  onCollapseEvidence,
+  onDiagnosticAccepted,
 }: {
   projectId: string;
   draft: DiagnosticDraft | null;
@@ -120,7 +123,10 @@ export function ApiDraftDebugger({
   expectedCaseId?: string;
   onRule?: (stepId: string, rule: ResponseRule) => string | undefined;
   onBusyChange?: (busy: boolean) => void;
-  onOpenHistory?: () => void;
+  evidenceId?: string;
+  evidenceHidden?: boolean;
+  onCollapseEvidence?: () => void;
+  onDiagnosticAccepted?: () => void;
 }) {
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
   const [loading, setLoading] = useState(false);
@@ -431,6 +437,7 @@ export function ApiDraftDebugger({
       if (epoch.current !== generation) return;
       clearDiagnosticLocator(input.commandId);
       setReceipt(response);
+      onDiagnosticAccepted?.();
       await readTrace(response.runId);
     } catch (failure) {
       if (epoch.current !== generation) return;
@@ -932,8 +939,11 @@ export function ApiDraftDebugger({
   return (
     <>
       <aside
+        id={evidenceId}
         className="api-proto-pane api-workbench-evidence"
         aria-label="调试与证据"
+        hidden={evidenceHidden}
+        tabIndex={evidenceId ? -1 : undefined}
       >
         <div className="api-proto-pane-heading">
           <AppIcon name="play" />
@@ -953,15 +963,16 @@ export function ApiDraftDebugger({
                 onClick={() => void readTrace()}
               />
             )}
-            {onOpenHistory && (
+            {onCollapseEvidence && (
               <Button
                 type="text"
                 size="small"
-                aria-label="查看诊断历史"
-                title="查看诊断历史"
-                icon={<AppIcon name="book" />}
-                onClick={onOpenHistory}
-                disabled={pending || savingQualification}
+                aria-label="收起调试与证据"
+                aria-controls={evidenceId}
+                aria-expanded
+                title="收起调试与证据"
+                icon={<AppIcon name="panel" />}
+                onClick={onCollapseEvidence}
               />
             )}
           </Space>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
   App,
@@ -43,6 +43,7 @@ import { makeCatalogRequest } from './api-catalog-source';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { registerNavigationBlocker } from './navigation-guard';
 import { StatusTag } from './semantic-status';
+import { AppIcon } from './app-icon';
 import { BeijingTime } from './beijing-time';
 import { ApiAutomationSources, ApiFlowEditor } from './api-automation-flow';
 import { ApiStageFields } from './api-stage-fields';
@@ -143,6 +144,13 @@ export function ApiAutomationEditor({
     restoration ?? null,
   );
   const [diagnosticBusy, setDiagnosticBusy] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(
+    Boolean(restoration || diagnosticOnly),
+  );
+  const evidenceId = useId();
+  const restoreEvidenceFocus = useRef(false);
+  const keepEvidenceCollapsed = useRef(false);
+  const revealEvidence = useRef<HTMLButtonElement>(null);
   const [diagError, setDiagError] = useState<string>();
   const [history, setHistory] = useState(openHistory ?? false);
   const [metadata, setMetadata] = useState(!asset && !diagnosticOnly);
@@ -254,10 +262,16 @@ export function ApiAutomationEditor({
     cloneCommand.pending,
     confirm,
   ]);
-  useEffect(
-    () => setRestore(restoration ?? null),
-    [restoration?.kind, restoration?.id],
-  );
+  useEffect(() => {
+    setRestore(restoration ?? null);
+    if (restoration) setEvidenceOpen(true);
+  }, [restoration?.kind, restoration?.id]);
+  useEffect(() => {
+    if (!evidenceOpen && restoreEvidenceFocus.current) {
+      restoreEvidenceFocus.current = false;
+      revealEvidence.current?.focus();
+    }
+  }, [evidenceOpen]);
 
   function change(value: ApiDraft) {
     setDraft(value);
@@ -285,6 +299,7 @@ export function ApiAutomationEditor({
       if (noEnabledRows) throw new Error('当前用例没有已启用的数据行。');
       if (!stepId && diagnosticBlock) throw new Error(diagnosticBlock);
       const content = validContent();
+      keepEvidenceCollapsed.current = false;
       setRestore(null);
       setDiagnosticBase(draft);
       setDiagnostic({
@@ -419,7 +434,11 @@ export function ApiAutomationEditor({
         <Button size="small" onClick={() => setStagesOpen(true)}>
           用例前后置
         </Button>
-        <Button size="small" disabled={!asset} onClick={() => setHistory(true)}>
+        <Button
+          size="small"
+          disabled={!asset || diagnosticBusy}
+          onClick={() => setHistory(true)}
+        >
           诊断记录
         </Button>
         {asset && onClone && (
@@ -437,8 +456,29 @@ export function ApiAutomationEditor({
           </Button>
         )}
         <div ref={setEnvironmentHost} />
+        {!evidenceOpen && (
+          <Button
+            ref={revealEvidence}
+            size="small"
+            className="api-automation-evidence-toggle"
+            aria-controls={evidenceId}
+            aria-expanded={false}
+            icon={<AppIcon name="panel" />}
+            onClick={() => {
+              setEvidenceOpen(true);
+              requestAnimationFrame(() => {
+                document.getElementById(evidenceId)?.focus();
+              });
+            }}
+          >
+            展开调试与证据
+          </Button>
+        )}
       </div>
-      <div className="api-workbench-split api-automation-split">
+      <div
+        className="api-workbench-split api-automation-split"
+        data-evidence-collapsed={!evidenceOpen || undefined}
+      >
         <div className="api-workbench-editor stack">
           <ApiCaseFields
             projectId={projectId}
@@ -598,7 +638,16 @@ export function ApiAutomationEditor({
           userId={userId}
           candidateCurrent={diagnosticMatch}
           {...(asset && { expectedCaseId: asset.id })}
-          onOpenHistory={() => setHistory(true)}
+          evidenceId={evidenceId}
+          evidenceHidden={!evidenceOpen}
+          onCollapseEvidence={() => {
+            keepEvidenceCollapsed.current = true;
+            restoreEvidenceFocus.current = true;
+            setEvidenceOpen(false);
+          }}
+          onDiagnosticAccepted={() => {
+            if (!keepEvidenceCollapsed.current) setEvidenceOpen(true);
+          }}
           onBusyChange={setDiagnosticBusy}
           {...(canDiagnose &&
             writable &&
@@ -870,6 +919,7 @@ export function ApiAutomationEditor({
           onSelect={(id) => {
             setDiagnostic(null);
             setRestore({ kind: 'run', id });
+            setEvidenceOpen(true);
             setHistory(false);
           }}
         />

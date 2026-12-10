@@ -2,6 +2,7 @@ import { agentContextBudgetSnapshotSchema } from './agent-context.js';
 import { modelDataScopeSchema } from './configuration.js';
 import { z } from 'zod';
 import { newWorkspaceDraftKeySchema } from './workspace-draft-key.js';
+import { queryPageSizeSchema } from './query-pagination.js';
 import { workspaceAccessModeSchema } from './workspace-access.js';
 import { aiContextResetReasonSchema } from './ai-context.js';
 import {
@@ -604,6 +605,19 @@ export const personalResourceSchema = z.strictObject({
 export const personalResourceListSchema = z.strictObject({
   resources: z.array(personalResourceSchema),
   nextCursor: idSchema.nullable(),
+});
+export const personalResourcePageQuerySchema = z.strictObject({
+  query: z.string().max(500).default(''),
+  projectId: idSchema.optional(),
+  scope: z.literal('unassigned').optional(),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().pipe(queryPageSizeSchema).default(20),
+});
+export const personalResourcePageSchema = z.strictObject({
+  resources: z.array(personalResourceSchema),
+  page: z.number().int().positive(),
+  pageSize: queryPageSizeSchema,
+  total: z.number().int().nonnegative(),
 });
 export const conversationDeletedSchema = z.strictObject({
   deleted: z.literal(true),

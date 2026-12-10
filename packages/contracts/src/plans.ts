@@ -8,6 +8,7 @@ titleSchema,
 timestampSchema,
 } from './base.js';
 import {
+apiPlanSchema,
 executionScopeSchema,
 planSchema,
 scopeItemSchema,
@@ -156,7 +157,11 @@ export const apiStartPreviewSchema = z.strictObject({
   createdAt: z.string(),
 });
 export type CreatePlanInput = z.infer<typeof createPlanInputSchema>;
-export const planListSchema = z.strictObject({ plans: z.array(planSchema) });
+export const planListEntrySchema = z.discriminatedUnion('kind', [
+  uiPlanSchema.extend({ createdAt: timestampSchema }),
+  apiPlanSchema.extend({ createdAt: timestampSchema }),
+]);
+export const planListSchema = z.strictObject({ plans: z.array(planListEntrySchema) });
 export const planListPageQuerySchema = z.strictObject({
   search: z.string().trim().max(200).default(''),
   includeArchived: z

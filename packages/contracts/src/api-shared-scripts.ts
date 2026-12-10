@@ -22,11 +22,16 @@ export const apiSharedScriptSourceSchema = apiSharedScriptReferenceSchema.extend
   projectId: idSchema,
   title: titleSchema,
 });
+export const apiSharedScriptCursorSchema = z.strictObject({
+  scriptId: idSchema,
+  updatedAt: timestampSchema,
+});
 export const apiSharedScriptListInputSchema = z.strictObject({
   keyword: z.string().trim().min(1).max(200).optional(),
+  cursor: apiSharedScriptCursorSchema.optional(),
   afterScriptId: idSchema.optional(),
   includeArchived: z.boolean().default(false),
-});
+}).refine(({ cursor, afterScriptId }) => !cursor || !afterScriptId, '请选择一种分页游标。');
 export const apiSharedScriptGetInputSchema = z.strictObject({
   scriptId: idSchema,
   revisionId: idSchema.optional(),
@@ -78,6 +83,7 @@ const revision = revisionSummary.extend({ body: writable.shape.body });
 export const apiSharedScriptListResultSchema = z.strictObject({
   scripts: z.array(apiSharedScriptSchema),
   nextAfterScriptId: idSchema.nullable(),
+  nextCursor: apiSharedScriptCursorSchema.nullable(),
 });
 export const apiSharedScriptGetResultSchema = z.strictObject({
   script: apiSharedScriptSchema,

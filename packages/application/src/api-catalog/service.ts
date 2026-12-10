@@ -735,13 +735,16 @@ export class ApiCatalogService {
         query.page,
         Math.max(1, Math.ceil(total / query.pageSize)),
       );
+      const groupOrder = query.directoryId
+        ? 'module.position,module.title,module.id,folder.position,folder.title,folder.id,'
+        : '';
       const rows = (
         await tx.query<NodeRow & { group_count: number }>(
           `SELECT indexed.*, count(*) OVER(PARTITION BY indexed.parent_id)::integer group_count
         FROM (${selectedIndexNode} ${catalogParents} ${where}) indexed
         LEFT JOIN app.api_catalog_nodes folder ON folder.project_id=indexed.project_id AND folder.id=indexed.parent_id
         LEFT JOIN app.api_catalog_nodes module ON module.project_id=folder.project_id AND module.id=folder.parent_id
-        ORDER BY module.position,module.title,module.id,folder.position,folder.title,folder.id,indexed.position,indexed.title,indexed.id
+        ORDER BY ${groupOrder}indexed.updated_at DESC,indexed.id DESC
         LIMIT $8 OFFSET $9`,
           [...values, query.pageSize, (page - 1) * query.pageSize],
         )

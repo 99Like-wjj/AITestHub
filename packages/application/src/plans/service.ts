@@ -198,7 +198,7 @@ export class PlanService {
         `${planSelect} WHERE p.project_id=$1 AND p.deleted_at IS NULL AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2) AND ($3 OR p.archived_at IS NULL) ORDER BY p.created_at DESC,p.id LIMIT 200`,
         [projectId, kind ?? null, includeArchived],
       );
-      return { plans: rows.rows.map((row) => this.dto(row)) };
+      return { plans: rows.rows.map((row) => this.listEntry(row)) };
     });
   }
   async page(
@@ -250,10 +250,15 @@ export class PlanService {
         ],
       );
       return {
-        plans: rows.rows.filter((row) => row.id).map((row) => this.dto(row)),
+        plans: rows.rows
+          .filter((row) => row.id)
+          .map((row) => this.listEntry(row)),
         total: rows.rows[0]?.total ?? 0,
       };
     });
+  }
+  private listEntry(row: PlanRow) {
+    return { ...this.dto(row), createdAt: row.created_at.toISOString() };
   }
   async detail(actor: ActorContext, projectId: string, id: string) {
     return this.db.transaction(async (transaction) => {

@@ -43,9 +43,12 @@ export const apiProjectAssetSchema = z.discriminatedUnion('targetType', [
   apiProjectScenarioSchema,
   apiProjectCaseSchema,
 ]);
+export const apiProjectCaseQueryRowSchema = apiProjectCaseSchema.extend({
+  recentRevisionAt: timestampSchema,
+});
 export const apiAutomationListSchema = z.strictObject({
   scenarios: z.array(apiProjectScenarioSchema),
-  cases: z.array(apiProjectCaseSchema),
+  cases: z.array(apiProjectCaseQueryRowSchema),
 });
 export const apiAutomationListInputSchema = z.strictObject({
   includeArchived: z.boolean().optional(),

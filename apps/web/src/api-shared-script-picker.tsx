@@ -28,7 +28,10 @@ export function ApiSharedScriptPicker({
 }) {
   const [scripts, setScripts] = useState<Script[]>([]);
   const [revisions, setRevisions] = useState<Revision[]>([]);
-  const [nextScript, setNextScript] = useState<string | null>(null);
+  const [nextScript, setNextScript] =
+    useState<z.output<typeof apiSharedScriptListResultSchema>['nextCursor']>(
+      null,
+    );
   const [nextRevision, setNextRevision] = useState<number | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
@@ -49,7 +52,7 @@ export function ApiSharedScriptPicker({
       (result) => {
         if (!controller.signal.aborted) {
           setScripts(result.scripts);
-          setNextScript(result.nextAfterScriptId);
+          setNextScript(result.nextCursor);
         }
       },
       (failure: unknown) => {
@@ -177,7 +180,7 @@ export function ApiSharedScriptPicker({
         route,
         {
           method: 'POST',
-          body: { op: 'script-list', input: { afterScriptId: nextScript } },
+          body: { op: 'script-list', input: { cursor: nextScript } },
         },
         apiSharedScriptListResultSchema,
       );
@@ -186,7 +189,7 @@ export function ApiSharedScriptPicker({
           [...prior, ...result.scripts].map((item) => [item.scriptId, item]),
         ).values(),
       ]);
-      setNextScript(result.nextAfterScriptId);
+      setNextScript(result.nextCursor);
     } catch (failure) {
       setError(describeError(failure));
     } finally {

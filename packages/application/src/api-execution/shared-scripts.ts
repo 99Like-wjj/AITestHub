@@ -138,23 +138,41 @@ export class ApiSharedScriptService {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
       const rows = (
-        await tx.query<ScriptRow>(
-          selectCurrent +
-            ' WHERE s.project_id=$1 AND s.deleted_at IS NULL AND ($2::boolean OR s.archived_at IS NULL) AND ($3::text IS NULL OR position(lower($3) in lower(r.title)) > 0) AND ($4::uuid IS NULL OR s.id > $4) ORDER BY s.id LIMIT $5',
+        await tx.query<ScriptRow & { cursor_time: string }>(
+          `WITH matching AS (${selectCurrent}
+            WHERE s.project_id=$1 AND s.deleted_at IS NULL
+              AND ($2::boolean OR s.archived_at IS NULL)
+              AND ($3::text IS NULL OR position(lower($3) in lower(r.title)) > 0)
+          )
+          SELECT matching.*,
+            to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') cursor_time
+          FROM matching
+          WHERE $4::uuid IS NULL OR (updated_at,id) < (
+            COALESCE($5::timestamptz,(
+              SELECT updated_at FROM app.api_shared_scripts WHERE project_id=$1 AND id=$4
+            )),
+            $4::uuid
+          )
+          ORDER BY updated_at DESC,id DESC LIMIT $6`,
           [
             projectId,
             input.includeArchived,
             input.keyword ?? null,
-            input.afterScriptId ?? null,
+            input.cursor?.scriptId ?? input.afterScriptId ?? null,
+            input.cursor?.updatedAt ?? null,
             pageSize + 1,
           ],
         )
       ).rows;
-      const scripts = rows.slice(0, pageSize).map(scriptDto);
+      const page = rows.slice(0, pageSize);
+      const scripts = page.map(scriptDto);
+      const last = rows.length > pageSize ? page.at(-1) : undefined;
       return apiSharedScriptListResultSchema.parse({
         scripts,
-        nextAfterScriptId:
-          rows.length > pageSize ? (scripts.at(-1)?.scriptId ?? null) : null,
+        nextAfterScriptId: last?.id ?? null,
+        nextCursor: last
+          ? { scriptId: last.id, updatedAt: last.cursor_time }
+          : null,
       });
     });
   }
