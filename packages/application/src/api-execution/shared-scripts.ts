@@ -8,6 +8,8 @@ import {
   apiSharedScriptGetResultSchema,
   apiSharedScriptListInputSchema,
   apiSharedScriptListResultSchema,
+  apiSharedScriptPageInputSchema,
+  apiSharedScriptPageResultSchema,
   apiSharedScriptReviseInputSchema,
   type ApiSharedScriptReference,
 } from '../../../contracts/src/api-shared-scripts.js';
@@ -135,6 +137,39 @@ export class ApiSharedScriptService {
 
   async list(actor: ActorContext, projectId: string, raw: unknown = {}) {
     const input = apiSharedScriptListInputSchema.parse(raw);
+    const { scripts, nextCursor } = await this.pageRows(
+      actor,
+      projectId,
+      input,
+      input.afterScriptId ?? null,
+      null,
+    );
+    return apiSharedScriptListResultSchema.parse({
+      scripts,
+      nextAfterScriptId: nextCursor?.scriptId ?? null,
+    });
+  }
+
+  async page(actor: ActorContext, projectId: string, raw: unknown = {}) {
+    const input = apiSharedScriptPageInputSchema.parse(raw);
+    return apiSharedScriptPageResultSchema.parse(
+      await this.pageRows(
+        actor,
+        projectId,
+        input,
+        input.cursor?.scriptId ?? null,
+        input.cursor?.updatedAt ?? null,
+      ),
+    );
+  }
+
+  private pageRows(
+    actor: ActorContext,
+    projectId: string,
+    filter: { includeArchived: boolean; keyword?: string | undefined },
+    cursorId: string | null,
+    cursorTime: string | null,
+  ) {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
       const rows = (
@@ -156,10 +191,10 @@ export class ApiSharedScriptService {
           ORDER BY updated_at DESC,id DESC LIMIT $6`,
           [
             projectId,
-            input.includeArchived,
-            input.keyword ?? null,
-            input.cursor?.scriptId ?? input.afterScriptId ?? null,
-            input.cursor?.updatedAt ?? null,
+            filter.includeArchived,
+            filter.keyword ?? null,
+            cursorId,
+            cursorTime,
             pageSize + 1,
           ],
         )
@@ -167,13 +202,12 @@ export class ApiSharedScriptService {
       const page = rows.slice(0, pageSize);
       const scripts = page.map(scriptDto);
       const last = rows.length > pageSize ? page.at(-1) : undefined;
-      return apiSharedScriptListResultSchema.parse({
+      return {
         scripts,
-        nextAfterScriptId: last?.id ?? null,
         nextCursor: last
           ? { scriptId: last.id, updatedAt: last.cursor_time }
           : null,
-      });
+      };
     });
   }
 

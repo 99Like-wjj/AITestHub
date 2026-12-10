@@ -20,7 +20,7 @@ import { z } from 'zod';
 import {
   apiSharedScriptGetResultSchema,
   apiSharedScriptImpactPreviewSchema,
-  apiSharedScriptListResultSchema,
+  apiSharedScriptPageResultSchema,
 } from '../../../packages/contracts/src/api-shared-scripts';
 import { apiDatabaseReadSchema } from '../../../packages/contracts/src/api-database-reads';
 import { api, describeError } from './api';
@@ -31,10 +31,10 @@ import { ResultListState } from './result-list';
 import type { Project } from './types';
 
 type Script = z.infer<
-  typeof apiSharedScriptListResultSchema
+  typeof apiSharedScriptPageResultSchema
 >['scripts'][number];
 type ScriptCursor = NonNullable<
-  z.infer<typeof apiSharedScriptListResultSchema>['nextCursor']
+  z.infer<typeof apiSharedScriptPageResultSchema>['nextCursor']
 >;
 type ScriptDetail = z.infer<typeof apiSharedScriptGetResultSchema>;
 type Impact = z.infer<typeof apiSharedScriptImpactPreviewSchema>;
@@ -402,7 +402,7 @@ export function ApiScriptLibraryPanel({
     if (!cursor) setNextCursor(null);
     try {
       const result = await api(
-        `/projects/${project.id}/shared-scripts?${new URLSearchParams({
+        `/projects/${project.id}/shared-scripts/page?${new URLSearchParams({
           includeArchived: String(includeArchived),
           ...(search ? { keyword: search } : {}),
           ...(cursor
@@ -410,7 +410,7 @@ export function ApiScriptLibraryPanel({
             : {}),
         })}`,
         signal ? { signal } : {},
-        apiSharedScriptListResultSchema,
+        apiSharedScriptPageResultSchema,
       );
       if (current()) {
         setScripts((previous) =>

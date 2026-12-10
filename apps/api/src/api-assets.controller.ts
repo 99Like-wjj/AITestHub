@@ -120,6 +120,19 @@ export class ApiAssetsController {
       await new ApiSharedScriptService(this.db).list(actor, projectId, {
         includeArchived: req.query.includeArchived === 'true',
         ...(req.query.keyword ? { keyword: req.query.keyword } : {}),
+        ...(req.query.afterScriptId
+          ? { afterScriptId: idSchema.parse(req.query.afterScriptId) }
+          : {}),
+      }),
+    );
+  }
+  @Get('shared-scripts/page')
+  async sharedScriptPage(@Req() req: Request, @Res() res: Response) {
+    const { actor, projectId } = await this.web(req, res);
+    return res.json(
+      await new ApiSharedScriptService(this.db).page(actor, projectId, {
+        includeArchived: req.query.includeArchived === 'true',
+        ...(req.query.keyword ? { keyword: req.query.keyword } : {}),
         ...(req.query.cursorTime !== undefined ||
         req.query.cursorId !== undefined
           ? {
@@ -128,9 +141,6 @@ export class ApiAssetsController {
                 updatedAt: req.query.cursorTime,
               },
             }
-          : {}),
-        ...(req.query.afterScriptId
-          ? { afterScriptId: idSchema.parse(req.query.afterScriptId) }
           : {}),
       }),
     );

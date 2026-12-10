@@ -3,13 +3,13 @@ import { Alert, Button, Select } from 'antd';
 import type { z } from 'zod';
 import {
   apiSharedScriptGetResultSchema,
-  apiSharedScriptListResultSchema,
+  apiSharedScriptPageResultSchema,
   type ApiSharedScriptReference,
 } from '../../../packages/contracts/src/api-shared-scripts';
 import { api, describeError } from './api';
 
 type Script = z.output<
-  typeof apiSharedScriptListResultSchema
+  typeof apiSharedScriptPageResultSchema
 >['scripts'][number];
 type Revision = z.output<
   typeof apiSharedScriptGetResultSchema
@@ -29,7 +29,7 @@ export function ApiSharedScriptPicker({
   const [scripts, setScripts] = useState<Script[]>([]);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [nextScript, setNextScript] =
-    useState<z.output<typeof apiSharedScriptListResultSchema>['nextCursor']>(
+    useState<z.output<typeof apiSharedScriptPageResultSchema>['nextCursor']>(
       null,
     );
   const [nextRevision, setNextRevision] = useState<number | null>(null);
@@ -37,17 +37,14 @@ export function ApiSharedScriptPicker({
   const [error, setError] = useState<string>();
   const [scriptText, setScriptText] = useState<string>();
   const route = `/projects/${projectId}/api-catalog`;
+  const listRoute = `/projects/${projectId}/shared-scripts/page`;
 
   useEffect(() => {
     const controller = new AbortController();
     void api(
-      route,
-      {
-        method: 'POST',
-        body: { op: 'script-list', input: {} },
-        signal: controller.signal,
-      },
-      apiSharedScriptListResultSchema,
+      listRoute,
+      { signal: controller.signal },
+      apiSharedScriptPageResultSchema,
     ).then(
       (result) => {
         if (!controller.signal.aborted) {
@@ -60,7 +57,7 @@ export function ApiSharedScriptPicker({
       },
     );
     return () => controller.abort();
-  }, [route]);
+  }, [listRoute]);
 
   useEffect(() => {
     setRevisions([]);
@@ -177,12 +174,12 @@ export function ApiSharedScriptPicker({
     setError(undefined);
     try {
       const result = await api(
-        route,
-        {
-          method: 'POST',
-          body: { op: 'script-list', input: { cursor: nextScript } },
-        },
-        apiSharedScriptListResultSchema,
+        `${listRoute}?${new URLSearchParams({
+          cursorId: nextScript.scriptId,
+          cursorTime: nextScript.updatedAt,
+        })}`,
+        {},
+        apiSharedScriptPageResultSchema,
       );
       setScripts((prior) => [
         ...new Map(
