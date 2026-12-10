@@ -1,6 +1,10 @@
 .usage-number {
   font-variant-numeric: tabular-nums;
 }
+
+.platform-usage-tabs .ant-table-content {
+  overflow-x: auto;
+}
 /* The heatmap uses only recorded Token levels. Focus outlines remain accessibility affordances. */
 :root[data-theme='light'] .usage-cell.level-0 {
   background: #e5e8e7;

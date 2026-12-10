@@ -436,6 +436,7 @@ export function PlatformUsagePanel() {
               <Heatmap days={data.heatmap} scope="platform" />
             </Card>
             <Tabs
+              className="platform-usage-tabs"
               defaultActiveKey="model"
               items={[
                 {
