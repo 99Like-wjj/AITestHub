@@ -141,7 +141,7 @@ export function QueryPagination({
   unit: string;
   onChange: (page: number, size: number) => void;
 }) {
-  if (!total) return null;
+  if (total <= queryPageSizes[0]) return null;
   return (
     <ResultPagination
       summary={`第 ${(page - 1) * pageSize + 1}–${Math.min(total, page * pageSize)} 条 · 共 ${total} ${unit}`}

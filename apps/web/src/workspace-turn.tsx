@@ -310,12 +310,6 @@ export function WorkspaceTurn({
     events,
     tools,
   );
-  const steps = new Map(
-    task?.presentation?.segments.map((segment) => [
-      segment.id,
-      segment.modelOrdinal,
-    ]),
-  );
   const decisions = tools.filter((tool) => tool.confirmationId !== null);
   const failedTools = tools.filter(
     (tool) =>
@@ -449,13 +443,6 @@ export function WorkspaceTurn({
                     return (
                       <li key={row.key}>
                         <WorkspaceGuidanceRecord entry={row.entry} />
-                        {row.modelAttemptId &&
-                          steps.has(row.modelAttemptId) && (
-                            <span className="caption">
-                              {' '}
-                              · 模型步骤 {steps.get(row.modelAttemptId)}
-                            </span>
-                          )}
                       </li>
                     );
                   if (row.kind !== 'tool') return null;
@@ -495,12 +482,6 @@ export function WorkspaceTurn({
                               ? '未收到完成回执'
                               : toolLabels[tool.state]}
                         </span>
-                        {tool.modelAttemptId &&
-                          steps.has(tool.modelAttemptId) && (
-                            <span className="caption">
-                              模型步骤 {steps.get(tool.modelAttemptId)}
-                            </span>
-                          )}
                         {duration && (tool.state !== 'started' || running) && (
                           <span className="workspace-tool-time">
                             {duration}

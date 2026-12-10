@@ -17,7 +17,6 @@ export interface WorkspaceToolRow {
   updatedAt: string;
   external: boolean;
   sequence: string;
-  modelAttemptId?: string | undefined;
   operation?: string | undefined;
   sources: NonNullable<ToolEvent['knowledgeSources']>;
   sourceCount: number;
@@ -53,7 +52,6 @@ export function aggregateWorkspaceTools(
         ) === true ||
         previous?.external === true,
       sequence: previous?.sequence ?? event.sequence,
-      modelAttemptId: payload.modelAttemptId ?? previous?.modelAttemptId,
       operation: payload.operation ?? previous?.operation,
       sources: payload.knowledgeSources ?? previous?.sources ?? [],
       sourceCount:
@@ -72,11 +70,7 @@ type Row = { key: string; sequence: string | null } & (
   | { kind: 'commentary' | 'summary'; text: string }
   | { kind: 'progress'; progress: Progress }
   | { kind: 'tool'; tool: WorkspaceToolRow }
-  | {
-      kind: 'guidance';
-      entry: TaskGuidanceEntry;
-      modelAttemptId?: string | undefined;
-    }
+  | { kind: 'guidance'; entry: TaskGuidanceEntry }
 );
 
 export function workspaceProcessTimeline(
@@ -111,7 +105,6 @@ export function workspaceProcessTimeline(
         sequence: call?.sequence ?? event.sequence,
         kind: 'guidance',
         entry,
-        modelAttemptId: event.payload.modelAttemptId ?? call?.modelAttemptId,
       });
     }
   }
