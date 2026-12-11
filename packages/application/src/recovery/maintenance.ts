@@ -14,6 +14,9 @@ interface ModeRow {
   operation_id: string | null;
   reason: string;
 }
+interface RequestLease {
+  release(): Promise<void>;
+}
 export async function recoverySchemaReady(db: SqlExecutor) {
   return Boolean(
     (
@@ -99,10 +102,7 @@ export class MaintenanceService {
   async status() {
     return maintenanceMode(this.db);
   }
-  async enterRequest(
-    method: string,
-    path: string,
-  ): Promise<{ release(): Promise<void> }> {
+  async enterRequest(method: string, path: string): Promise<RequestLease> {
     if (path === '/api/v1/health/live') return { async release() {} };
     await this.sourceFence?.();
     if (!(await recoverySchemaReady(this.db))) return { async release() {} };
@@ -175,20 +175,37 @@ export class MaintenanceService {
   }
   middleware() {
     return (req: Request, res: Response, next: NextFunction) => {
+      const responseEnded = () =>
+        res.destroyed || res.closed || res.writableEnded;
+      if (responseEnded()) return;
+
+      let ended = false;
+      let lease: RequestLease | undefined;
+      const release = () => {
+        ended = true;
+        res.off('finish', release);
+        res.off('close', release);
+        const acquired = lease;
+        lease = undefined;
+        if (acquired)
+          void acquired
+            .release()
+            .catch(() =>
+              process.stderr.write('OPERATIONS_LEASE_RELEASE_FAILED\n'),
+            );
+      };
+
+      // The response can close while the lease transaction is pending.
+      res.once('finish', release);
+      res.once('close', release);
       void this.enterRequest(req.method, req.path)
-        .then((lease) => {
-          const release = () => {
-            void lease
-              .release()
-              .catch(() =>
-                process.stderr.write('OPERATIONS_LEASE_RELEASE_FAILED\n'),
-              );
-          };
-          res.once('finish', release);
-          res.once('close', release);
+        .then((acquired) => {
+          lease = acquired;
+          if (ended || responseEnded()) return release();
           next();
         })
         .catch((error: unknown) => {
+          if (ended || responseEnded()) return release();
           const domain =
             error instanceof DomainError ? error : blocked('draining');
           res.status(domain.status).json({
