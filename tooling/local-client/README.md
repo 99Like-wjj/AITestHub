@@ -12,3 +12,5 @@ pnpm --dir tooling/local-client --ignore-workspace package
 ```
 
 Host authentication stays outside model-exposed requests. Server authorization remains authoritative.
+
+Model hosts can call `host.selectModelTools([{ tool: 'ath_assets', operation: 'list' }])` on a trusted host. Supply its `definitions` to the current model request. Send the model's function name and arguments to the returned `callTool` for that request. This checks the selected operation and forwards the original tool name and operation to the official MCP transport. The host can select a new set after it receives a tool result.

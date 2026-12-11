@@ -9,8 +9,8 @@ import {
 } from './workspace.js';
 import { createSdkToolPort, type SdkRequestOnce } from './sdk.js';
 import { assertSafe, assertMcpArgumentBudget } from './safety.js';
-import { validateToolInput } from './contracts.js';
-import { LocalClientError } from './errors.js';
+import { modelToolOperation, validateToolInput } from './contracts.js';
+import { localFailure, LocalClientError } from './errors.js';
 
 type ToolHost =
   | { nativeTool: ToolPort; sdkClient?: never }
@@ -86,6 +86,34 @@ export async function createTrustedHost(config: TrustedHostConfig) {
   });
   return Object.freeze({
     tool,
+    selectModelTools(
+      selection: readonly { tool: string; operation: string }[],
+    ) {
+      if (selection.length > 6)
+        throw localFailure('VALIDATION_ERROR', '单步最多加载六项业务操作。');
+      const bindings = new Map(
+        selection.map(({ tool, operation }) => {
+          const action = modelToolOperation(tool, operation);
+          return [action.definition.name, { ...action, tool }] as const;
+        }),
+      );
+      const definitions = [...bindings.values()].map(
+        ({ definition }) => definition,
+      );
+      const bytes = Buffer.byteLength(JSON.stringify(definitions));
+      if (bytes > (definitions.length === 1 ? 128 : 48) * 1024)
+        throw localFailure('VALIDATION_ERROR', '本步工具定义超过预算。');
+      return {
+        definitions,
+        async callTool(name: string, args: Record<string, unknown>) {
+          const binding = bindings.get(name);
+          if (!binding)
+            throw localFailure('UNSUPPORTED_TOOL', '该操作未在本步加载。');
+          binding.validate(args);
+          return tool.callTool(binding.tool, args);
+        },
+      };
+    },
     result,
     workspace,
     files,

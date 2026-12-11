@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -41,9 +40,7 @@ try {
     ],
     { cwd: workspace, windowsHide: true, stdio: 'inherit' },
   );
-  // Resolve the MCP handler and compiled factory against the same workspace SDK instance.
-  const collector = join(stage, 'collect-contract.mjs');
-  await copyFile(join(import.meta.dirname, 'collect-contract.mjs'), collector);
+  const collector = join(import.meta.dirname, 'collect-contract.mjs');
   const bytes = execFileSync(
     process.execPath,
     [collector, stage, metadata.version],

@@ -71,6 +71,7 @@ type Row = { key: string; sequence: string | null } & (
   | { kind: 'progress'; progress: Progress }
   | { kind: 'tool'; tool: WorkspaceToolRow }
   | { kind: 'guidance'; entry: TaskGuidanceEntry }
+  | { kind: 'tool-recovery'; mode: 'correction' | 'summary' }
 );
 
 export function workspaceProcessTimeline(
@@ -94,6 +95,13 @@ export function workspaceProcessTimeline(
         };
         rows.push(plan);
       }
+    } else if (event.type === 'ai.toolSelection' && event.payload.recovery) {
+      rows.push({
+        key: event.sequence,
+        sequence: event.sequence,
+        kind: 'tool-recovery',
+        mode: event.payload.recovery,
+      });
     } else if (event.type === 'ai.guidance.loaded') {
       const entry = taskGuidanceEntries(event)[0];
       if (!entry) continue;

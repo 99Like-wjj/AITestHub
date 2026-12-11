@@ -333,10 +333,13 @@ export function WorkspaceTurn({
     failedTools.some((tool) => tool.unknownEffect) ||
     taskNotices?.hasUnknownToolEffects === true;
   const hasFailedTools =
-    failedTools.length > 0 ||
+    failedTools.some((tool) => tool.state === 'failed') ||
     taskNotices?.hasFailedTools === true ||
     hasUnknownToolEffects;
   const status = task?.status ?? taskStatus ?? messageStatus;
+  const replyCoverage = task?.replyCoverage ?? taskNotices?.replyCoverage;
+  const recovery = events.findLast((event) => event.type === 'ai.toolSelection')
+    ?.payload.recovery;
   const stopped = status === 'cancelled';
   const interrupted = status === 'interrupted';
   const failed = status === 'failed';
@@ -375,7 +378,7 @@ export function WorkspaceTurn({
             className={`workspace-process-dot${running ? ' is-active' : ''}`}
             aria-hidden="true"
           />
-          <span>{label}</span>
+          <span>{replyCoverage ? '已部分回答' : label}</span>
           {elapsed && (
             <span className="workspace-process-time">· {elapsed}</span>
           )}
@@ -443,6 +446,14 @@ export function WorkspaceTurn({
                     return (
                       <li key={row.key}>
                         <WorkspaceGuidanceRecord entry={row.entry} />
+                      </li>
+                    );
+                  if (row.kind === 'tool-recovery')
+                    return (
+                      <li key={row.key} className="caption">
+                        {row.mode === 'summary'
+                          ? '已停止请求工具，整理已取得的结果。'
+                          : '正在纠正本步的工具选择。'}
                       </li>
                     );
                   if (row.kind !== 'tool') return null;
@@ -630,6 +641,13 @@ export function WorkspaceTurn({
           正在停止生成。
         </p>
       )}
+      {running && !stopping && recovery && (
+        <p className="caption workspace-turn-status" role="status">
+          {recovery === 'summary'
+            ? '正在整理已取得的结果。'
+            : '正在调整本步的可用工具。'}
+        </p>
+      )}
       {(failed || interrupted || unknown || stopped) && (
         <div
           className={`workspace-turn-notice${unknown || failed ? ' is-warning' : ''}`}
@@ -674,12 +692,19 @@ export function WorkspaceTurn({
           </span>
         </div>
       )}
-      {hasFailedTools && !(failed || interrupted || unknown || stopped) && (
-        <div className="workspace-turn-notice is-warning" role="alert">
+      {status === 'completed' && replyCoverage && (
+        <div className="workspace-turn-notice is-warning" role="status">
           <span>
-            {hasUnknownToolEffects
-              ? '有工具的业务结果未知，请查询原回执，不自动重放。'
-              : '有工具未完成；回复结束不代表该业务已完成。'}
+            部分查询未完成 ·{' '}
+            {replyCoverage.unresolved
+              .slice(0, 3)
+              .map(({ name, operation }) =>
+                operation ? `${name} / ${operation}` : name,
+              )
+              .join('、')}
+            {replyCoverage.unresolved.length > 3
+              ? `等 ${replyCoverage.unresolved.length} 项`
+              : ''}
           </span>
           <button
             type="button"
@@ -697,6 +722,31 @@ export function WorkspaceTurn({
           </button>
         </div>
       )}
+      {hasFailedTools &&
+        !replyCoverage &&
+        !(failed || interrupted || unknown || stopped) && (
+          <div className="workspace-turn-notice is-warning" role="alert">
+            <span>
+              {hasUnknownToolEffects
+                ? '有工具的业务结果未知，请查询原回执，不自动重放。'
+                : '有工具未完成；回复结束不代表该业务已完成。'}
+            </span>
+            <button
+              type="button"
+              className="workspace-turn-link"
+              onClick={showProcess}
+            >
+              查看过程
+            </button>
+            <button
+              type="button"
+              className="workspace-turn-link"
+              onClick={onProposals}
+            >
+              查看工具回执
+            </button>
+          </div>
+        )}
       {!!decisions.length && (
         <div className="row wrap caption workspace-turn-status" role="status">
           <span>工具提案 · {decisions.length} 项</span>

@@ -61,6 +61,13 @@ export interface BusinessTool {
   operations: Map<string, Operation>;
   internalOnly: boolean;
 }
+
+export function businessActionName(tool: string, op: string): string {
+  const name = `${tool}__${op}`;
+  if (name.length <= 64) return name;
+  const digest = createHash('sha256').update(name).digest('hex').slice(0, 12);
+  return `${name.slice(0, 51)}_${digest}`;
+}
 /** Explicit service bindings only; neither the model nor a transport supplies a handler. */
 export class BusinessToolRegistry {
   readonly tools = new Map<string, BusinessTool>();

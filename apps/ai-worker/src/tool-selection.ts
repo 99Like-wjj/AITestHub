@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { SHARED_SKILL_RULE_TOOL_NAME } from '../../../packages/application/src/shared-skill-rules/index.js';
 import { modelTools } from './adapter-model.js';
 import type { AiHostEvent } from './host.js';
+import type { ModelBusinessAction } from './business-tools.js';
 import { AI_PROGRESS_TOOL_NAME } from './progress-tool.js';
 
 export const AI_TOOL_DISCOVERY_NAME = 'ath_tool_discovery';
@@ -17,8 +18,8 @@ const coreTools = [
 ];
 
 // Cap the schemas supplied together, independently of each provider's token budget.
-// A request for one unusually large schema still gets the ordinary model preflight.
-const preferredSchemaBytes = 48 * 1024;
+export const ordinaryToolSchemaBytes = 48 * 1024;
+export const largeToolSchemaBytes = 128 * 1024;
 const additionalToolsLimit = 6;
 const requestedToolsLimit = 3;
 const catalogPageSize = 40;
@@ -139,6 +140,7 @@ export function createModelToolSelection(
   availableNames: readonly string[],
   authorize: () => Promise<void>,
   emit: (event: AiHostEvent) => void,
+  actions: ReadonlyMap<string, ModelBusinessAction> = new Map(),
 ) {
   const authorizedNames = new Set(availableNames);
   const requested = new Set<string>();
@@ -153,7 +155,7 @@ export function createModelToolSelection(
     authorizedNames.has(name) &&
     (skillAllowed || name !== SHARED_SKILL_RULE_TOOL_NAME);
   const discovery = tool(
-    async ({ names, offset = 0 }) => {
+    async ({ names, query, offset = 0 }) => {
       const invocationId = randomUUID();
       const event = {
         type: 'tool' as const,
@@ -166,7 +168,7 @@ export function createModelToolSelection(
         const distinctNames = names ? [...new Set(names)] : undefined;
         const queryKey = JSON.stringify([
           currentNames,
-          distinctNames ?? offset,
+          distinctNames ?? [query?.trim().toLowerCase() ?? '', offset],
         ]);
         const reply = (result: object) => {
           emit({ ...event, state: 'completed' });
@@ -188,7 +190,28 @@ export function createModelToolSelection(
         }
         discoveryQueries.add(queryKey);
         if (!distinctNames) {
-          const eligible = availableNames.filter(eligibleName);
+          const term = query?.trim().toLowerCase();
+          const eligible = availableNames
+            .filter(eligibleName)
+            .map((name) => {
+              const action = actions.get(name);
+              return {
+                name,
+                ...(action
+                  ? { tool: action.tool, op: action.op, access: action.access }
+                  : {}),
+              };
+            })
+            .filter(
+              (item) =>
+                !term ||
+                item.name.includes(term) ||
+                (item.tool !== undefined &&
+                  relatedTools.some(
+                    ({ terms, names }) =>
+                      terms.test(term) && names.includes(item.tool ?? ''),
+                  )),
+            );
           return reply({
             availableTools: eligible.slice(offset, offset + catalogPageSize),
             nextOffset:
@@ -196,7 +219,7 @@ export function createModelToolSelection(
                 ? offset + catalogPageSize
                 : null,
             instruction:
-              'This catalog lists eligible names. Only attached definitions can be called.',
+              'The catalog lists individual actions. Ask for up to three exact names. Only attached functions are executable.',
           });
         }
         discoveredInStep = true;
@@ -216,7 +239,7 @@ export function createModelToolSelection(
           deferred: eligible.filter((name) => !next?.has(name)),
           unavailable: distinctNames.filter((name) => !eligibleName(name)),
           instruction:
-            'Use only attached definitions. For a deferred tool, request it alone if still needed. Do not repeat an unchanged discovery request.',
+            'selectedForNextStep will be attached to the next model request. A deferred action needs its own request or cannot fit the schema budget. Do not repeat unchanged discovery.',
         });
       } catch (error) {
         emit({ ...event, state: 'failed' });
@@ -227,6 +250,7 @@ export function createModelToolSelection(
       name: AI_TOOL_DISCOVERY_NAME,
       schema: z.strictObject({
         offset: z.number().int().min(0).max(1000).optional(),
+        query: z.string().trim().min(1).max(120).optional(),
         names: z
           .array(z.string().min(1).max(64))
           .min(1)
@@ -238,18 +262,51 @@ export function createModelToolSelection(
     },
   );
 
+  const groups = new Map<string, string[]>();
+  for (const [name, action] of actions) {
+    const group = groups.get(action.tool) ?? [];
+    group.push(name);
+    groups.set(action.tool, group);
+  }
+
   const size = (candidate: NamedTool) => {
     const cached = sizes.get(candidate);
     if (cached !== undefined) return cached;
-    const bytes = Buffer.byteLength(JSON.stringify(modelTools([candidate])));
+    const [definition] = modelTools([candidate]);
+    // The function envelope is at least as large as the corresponding native
+    // Responses or Messages definition. Include one byte for separation.
+    const bytes =
+      Buffer.byteLength(
+        JSON.stringify({ type: 'function', function: definition }),
+      ) + 1;
     sizes.set(candidate, bytes);
     return bytes;
   };
 
   return {
     discovery,
+    schemaBytes(tools: readonly NamedTool[]) {
+      return tools.reduce(
+        (total, candidate) => total + size(candidate),
+        tools.length ? 1 : 2,
+      );
+    },
+    prioritizeDeferredReads(names: readonly string[]) {
+      for (const name of names) {
+        if (actions.get(name)?.access !== 'read' || !eligibleName(name))
+          continue;
+        requested.delete(name);
+        requested.add(name);
+      }
+      while (requested.size > requestedToolsLimit) {
+        const first = requested.values().next().value;
+        if (first === undefined) break;
+        requested.delete(first);
+      }
+    },
     recordAcceptedCalls(names: readonly string[]) {
       if (!names.some((name) => name !== AI_TOOL_DISCOVERY_NAME)) return;
+      for (const name of names) requested.delete(name);
       discoveryQueries.clear();
       discoveryPaused = false;
     },
@@ -263,6 +320,35 @@ export function createModelToolSelection(
       const prompts = context.prompts.map((prompt) => prompt.slice(0, 4_000));
       const current = prompts[0] ?? '';
       const explicit = new Set(current.match(/\b(?:ath_|ext_)[\w-]+\b/g));
+      const detail = /详情|明细|正文|修订|\b(get|detail|revision)\b/iu.test(
+        current,
+      );
+      const operationOrder = detail
+        ? ['get-self', 'get', 'get-revision', 'detail', 'list', 'list-page']
+        : [
+            'get-self',
+            'list',
+            'list-page',
+            'list-index',
+            'spaces',
+            'tree',
+            'get',
+            'search',
+          ];
+      const preferred = (name: string) => {
+        const group = groups.get(name);
+        if (!group) return [name];
+        return group
+          .filter((actionName) => actions.get(actionName)?.access === 'read')
+          .sort((left, right) => {
+            const rank = (key: string) => {
+              const index = operationOrder.indexOf(actions.get(key)?.op ?? '');
+              return index < 0 ? operationOrder.length : index;
+            };
+            return rank(left) - rank(right);
+          })
+          .slice(0, 1);
+      };
       const priorityActions = businessRoute(current);
       const skillRequested = needsSkill(current);
       skillAllowed = priorityActions.length === 0 || skillRequested;
@@ -301,8 +387,9 @@ export function createModelToolSelection(
             ]
           : defaultTools),
       ];
+      const routed = priorities.flatMap(preferred);
       planNext = () => {
-        const selected = new Set(
+        const selected = new Set<string>(
           coreTools.filter(
             (name) =>
               byName.has(name) &&
@@ -312,10 +399,10 @@ export function createModelToolSelection(
         let bytes = candidates.reduce(
           (total, candidate) =>
             total + (selected.has(candidate.name) ? size(candidate) : 0),
-          0,
+          1,
         );
         let additionalCount = 0;
-        for (const name of [...[...requested].reverse(), ...priorities]) {
+        for (const name of [...[...requested].reverse(), ...routed]) {
           const candidate = byName.get(name);
           if (
             !candidate ||
@@ -325,14 +412,17 @@ export function createModelToolSelection(
           )
             continue;
           const total = bytes + size(candidate);
-          if (
-            total > preferredSchemaBytes &&
-            !(
-              (requested.has(name) || explicit.has(name)) &&
-              additionalCount === 0
+          if (total > ordinaryToolSchemaBytes) {
+            const explicitlyNeeded = requested.has(name) || explicit.has(name);
+            if (
+              !explicitlyNeeded ||
+              additionalCount !== 0 ||
+              total > largeToolSchemaBytes
             )
-          )
-            continue;
+              continue;
+            selected.add(name);
+            break;
+          }
           selected.add(name);
           bytes = total;
           if (++additionalCount === additionalToolsLimit) break;

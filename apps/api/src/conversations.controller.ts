@@ -235,6 +235,7 @@ export class ConversationsController {
       if (!conversation[2] && req.method === 'GET')
         return res.json(
           await this.conversations.get(actor, id, {
+            viewV2: req.query.view === '2',
             ...(req.query.before
               ? { before: idSchema.parse(req.query.before) }
               : {}),
@@ -278,16 +279,17 @@ export class ConversationsController {
     const task = /^ai-tasks\/([^/]+)(?:\/(status|events|cancel))?$/.exec(path);
     if (task?.[1]) {
       const id = idSchema.parse(task[1]);
+      const viewV2 = req.query.view === '2';
       if ((!task[2] || task[2] === 'status') && req.method === 'GET')
-        return res.json(await this.tasks.status(actor, id));
+        return res.json(await this.tasks.status(actor, id, viewV2));
       if (task[2] === 'cancel' && req.method === 'POST')
         return res.json(await this.tasks.cancel(actor, id, req.body));
       if (task[2] === 'events' && req.method === 'GET') {
         let after =
           req.header('last-event-id') ?? String(req.query.after ?? '0');
-        await this.tasks.events(actor, id, after); // Authorize before opening the stream.
+        await this.tasks.events(actor, id, after, viewV2); // Authorize before opening the stream.
         if (req.query.format === 'json')
-          return res.json(await this.tasks.events(actor, id, after));
+          return res.json(await this.tasks.events(actor, id, after, viewV2));
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-store, no-transform');
         res.setHeader('X-Accel-Buffering', 'no');
@@ -300,7 +302,7 @@ export class ConversationsController {
         });
         while (!closed) {
           try {
-            const page = await this.tasks.events(actor, id, after);
+            const page = await this.tasks.events(actor, id, after, viewV2);
             if (closed || res.destroyed || res.writableEnded) break;
             for (const event of page.events) {
               const ready = res.write(

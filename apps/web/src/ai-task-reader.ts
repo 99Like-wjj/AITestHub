@@ -144,7 +144,7 @@ export async function readAiTaskSession({
     const owner = attemptController;
     const serial = ++refreshSerial;
     const response = await api(
-      `/me/ai-tasks/${encodeURIComponent(taskId)}/status`,
+      `/me/ai-tasks/${encodeURIComponent(taskId)}/status?view=2`,
       { signal: requestSignal() },
       aiTaskStatusSchema,
     );
@@ -239,7 +239,7 @@ export async function readAiTaskSession({
     while (active()) {
       const before = cursor.cursor,
         page = await api(
-          `/me/ai-tasks/${encodeURIComponent(taskId)}/events?format=json&after=${encodeURIComponent(before)}`,
+          `/me/ai-tasks/${encodeURIComponent(taskId)}/events?view=2&format=json&after=${encodeURIComponent(before)}`,
           { signal: requestSignal() },
           aiTaskEventsSchema,
         );
@@ -311,7 +311,7 @@ export async function readAiTaskSession({
         }
         connectTimer = setTimeout(() => attempt.abort(), 30000);
         const response = await fetch(
-          `/api/v1/me/ai-tasks/${encodeURIComponent(taskId)}/events?after=${encodeURIComponent(cursor.cursor)}`,
+          `/api/v1/me/ai-tasks/${encodeURIComponent(taskId)}/events?view=2&after=${encodeURIComponent(cursor.cursor)}`,
           {
             method: 'GET',
             credentials: 'same-origin',

@@ -16,6 +16,8 @@ import type { ActorContext } from '../../../contracts/src/identity.js';
 import { commandIdSchema } from '../../../contracts/src/base.js';
 import {
   aiErrorDetailsSchema,
+  aiReplyCoverageSchema,
+  type AiReplyCoverage,
   type aiToolEventPayloadSchema,
   type aiToolSelectionPayloadSchema,
   frozenConversationReferenceSchema,
@@ -173,6 +175,7 @@ export interface ConversationRunner {
   ): Promise<{
     status: 'completed' | 'cancelled' | 'failed' | 'unknown';
     text: string;
+    replyCoverage?: AiReplyCoverage;
     errorCode: string | null;
     errorDetails?: {
       httpStatus: number | null;
@@ -247,7 +250,7 @@ export class AiTasksService {
     await conversationRow(tx, actor, task.conversation_id);
     return task;
   }
-  async status(actor: ActorContext, id: string) {
+  async status(actor: ActorContext, id: string, viewV2 = false) {
     return readTaskStatusSnapshot(this.db, async (tx) => {
       // Content, attempts and the event watermark must share one MVCC view.
       // A read-committed sequence of SELECTs can skip a concurrently committed delta.
@@ -270,6 +273,11 @@ export class AiTasksService {
           errorDetails: aiErrorDetailsSchema.nullable(),
         })
         .safeParse(completion?.payload);
+      const replyCoverage = viewV2
+        ? z
+            .object({ replyCoverage: aiReplyCoverageSchema })
+            .safeParse(completion?.payload).data?.replyCoverage
+        : undefined;
       const retryRow = (
         await tx.query<{ retry: unknown }>(
           "SELECT payload->'retry' retry FROM app.ai_task_events WHERE task_id=$1 AND event_type='ai.modelRetry' ORDER BY sequence DESC LIMIT 1",
@@ -336,6 +344,7 @@ export class AiTasksService {
             ? errorDetails.data.errorDetails
             : null,
           content: output.content,
+          ...(replyCoverage ? { replyCoverage } : {}),
           modelAttempts: attempts.map(
             ({ visibleText: _text, prefixLength: _boundary, ...metadata }) =>
               metadata,
@@ -350,7 +359,7 @@ export class AiTasksService {
       };
     });
   }
-  async events(actor: ActorContext, id: string, after = '0') {
+  async events(actor: ActorContext, id: string, after = '0', viewV2 = false) {
     z.string()
       .regex(/^(0|[1-9][0-9]*)$/)
       .max(19)
@@ -400,12 +409,26 @@ export class AiTasksService {
           const segmentId = body?.modelAttemptId ?? body?.segmentId;
           const scrub =
             body?.text && (segmentId ? hidden.has(segmentId) : terminalFailure);
+          let payload = scrub
+            ? { ...body, text: '' }
+            : (toolDisplay.get(event.sequence) ?? event.payload);
+          if (
+            !viewV2 &&
+            (event.event_type === 'ai.toolSelection' ||
+              event.event_type === 'task.finished')
+          ) {
+            const legacy = z.record(z.string(), z.unknown()).parse(payload);
+            if (event.event_type === 'ai.toolSelection') {
+              delete legacy.logicalStep;
+              delete legacy.schemaBytes;
+              delete legacy.recovery;
+            } else delete legacy.replyCoverage;
+            payload = legacy;
+          }
           return {
             sequence: event.sequence,
             type: event.event_type,
-            payload: scrub
-              ? { ...body, text: '' }
-              : (toolDisplay.get(event.sequence) ?? event.payload),
+            payload,
             createdAt: event.created_at.toISOString(),
           };
         }),
@@ -1332,6 +1355,7 @@ export class AiTaskWorker {
             ? 'WORKER_STOPPING'
             : result.errorCode,
         result.errorDetails ?? null,
+        status === 'completed' ? result.replyCoverage : undefined,
       );
     } catch (error: unknown) {
       await eventChain;
@@ -1365,6 +1389,7 @@ export class AiTaskWorker {
       providerType: string | null;
       requestId: string | null;
     } | null = null,
+    replyCoverage?: AiReplyCoverage,
   ): Promise<void> {
     await this.tasks.db.transaction(async (tx) => {
       const updated = await tx.query(
@@ -1401,6 +1426,9 @@ export class AiTaskWorker {
             status: state,
             errorCode,
             errorDetails,
+            ...(replyCoverage
+              ? { replyCoverage: aiReplyCoverageSchema.parse(replyCoverage) }
+              : {}),
             ...(automaticTitleTaskId ? { automaticTitleTaskId } : {}),
           },
         ],

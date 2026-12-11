@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import {
   conversationCreateInputSchema,
+  aiReplyCoverageSchema,
   conversationUpdateInputSchema,
   conversationAssociateInputSchema,
   requirementGroupUpdateInputSchema,
@@ -287,7 +288,7 @@ export class ConversationsService {
   async get(
     actor: ActorContext,
     id: string,
-    options: { before?: string; limit?: number } = {},
+    options: { before?: string; limit?: number; viewV2?: boolean } = {},
   ) {
     const limit = z
       .number()
@@ -317,6 +318,7 @@ export class ConversationsService {
       const messages = await tx.query<{
         id: string;
         task_id: string | null;
+        reply_coverage: unknown;
         task_state: TaskState | null;
         execution_origin: 'fixture' | 'liveProvider' | 'legacyUnknown' | null;
         role: string;
@@ -330,7 +332,11 @@ export class ConversationsService {
         operation_target: unknown;
         created_at: Date;
       }>(
-        `SELECT m.*,t.id task_id,t.state task_state,to_jsonb(t)->>'execution_origin' execution_origin
+        `SELECT m.*,t.id task_id,t.state task_state,to_jsonb(t)->>'execution_origin' execution_origin,
+          CASE WHEN $6::boolean AND m.role='assistant' AND t.state='completed' THEN (
+            SELECT e.payload->'replyCoverage' FROM app.ai_task_events e
+            WHERE e.task_id=t.id AND e.event_type='task.finished' ORDER BY e.sequence DESC LIMIT 1
+          ) END reply_coverage
           FROM app.ai_messages m LEFT JOIN app.ai_tasks t ON t.owner_id=$5 AND t.conversation_id=m.conversation_id
           AND ((m.role='user' AND t.user_message_id=m.id) OR (m.role='assistant' AND t.assistant_message_id=m.id))
           WHERE m.conversation_id=$1 AND m.deleted_at IS NULL AND ($2::timestamptz IS NULL OR (m.created_at,m.id)<($2,$3::uuid)) ORDER BY m.created_at DESC,m.id DESC LIMIT $4`,
@@ -340,6 +346,7 @@ export class ConversationsService {
           options.before ?? null,
           limit + 1,
           actor.userId,
+          options.viewV2 === true,
         ],
       );
       const visibleMessages = messages.rows.slice(0, limit);
@@ -372,7 +379,7 @@ export class ConversationsService {
                 SELECT DISTINCT ON (task_id,payload->>'invocationId') task_id,payload FROM relevant
                 WHERE event_type='ai.tool' ORDER BY task_id,payload->>'invocationId',sequence DESC
               ), flags AS (
-                SELECT task_id,bool_or(payload->>'state' IN ('failed','notDispatched')) has_failed_tools,
+                SELECT task_id,bool_or(payload->>'state' = 'failed' OR (NOT $4::boolean AND payload->>'state' = 'notDispatched')) has_failed_tools,
                   bool_or(COALESCE(payload->>'unknownEffect','false')='true') has_unknown_tool_effects,
                   false has_context_reset FROM latest_tools GROUP BY task_id
                 UNION ALL
@@ -380,7 +387,7 @@ export class ConversationsService {
               ) SELECT task_id,bool_or(has_failed_tools) has_failed_tools,
                 bool_or(has_unknown_tool_effects) has_unknown_tool_effects,bool_or(has_context_reset) has_context_reset
                 FROM flags GROUP BY task_id`,
-              [pageTaskIds, actor.userId, id],
+              [pageTaskIds, actor.userId, id, options.viewV2 === true],
             )
           ).rows
         : [];
@@ -396,6 +403,9 @@ export class ConversationsService {
           ...(message.role === 'assistant' && message.task_id
             ? {
                 taskNotices: {
+                  replyCoverage: aiReplyCoverageSchema.safeParse(
+                    message.reply_coverage,
+                  ).data,
                   hasFailedTools:
                     noticesByTask.get(message.task_id)?.has_failed_tools ??
                     false,

@@ -11,6 +11,7 @@ import {
 } from '../../../packages/application/src/agent-context/compaction.js';
 import { agentContextBudgetSnapshotSchema } from '../../../packages/contracts/src/agent-context.js';
 import { createAgentContextTool } from './agent-context-tools.js';
+import { summarizeToolRead } from './tool-read-summary.js';
 import type { AgentCalculationService } from '../../../packages/application/src/agent-calculation/service.js';
 import type { AgentDocumentsService } from '../../../packages/application/src/agent-documents/service.js';
 import { createAgentCalculationTool } from './agent-calculation-tools.js';
@@ -81,7 +82,9 @@ import {
 import {
   AI_BUSINESS_TOOL_NAMES,
   createAiBusinessTools,
+  type ModelBusinessAction,
 } from './business-tools.js';
+import { businessActionName } from '../../../packages/application/src/tool-registry/registry.js';
 import type { BusinessServices } from '../../../packages/application/src/tool-registry/business.js';
 import { createAiExternalTools } from './external-tools.js';
 import type { ExternalMcpService } from '../../../packages/application/src/external-mcp/service.js';
@@ -122,26 +125,8 @@ export const AI_TOOL_ALLOWLIST = [
   SHARED_SKILL_RULE_TOOL_NAME,
   ...AI_BUSINESS_TOOL_NAMES,
 ] as const;
-const reportResultBatchBytes = 32 * 1024;
-const reportReadOperations = new Set([
-  'get',
-  'get-revision',
-  'page-items',
-  'page-revisions',
-  'get-item',
-  'page-evidence',
-  'list',
-  'list-executions',
-  'search-in-scope',
-]);
+const businessReadResultBatchBytes = 32 * 1024;
 
-function isReportRead(call: { name: string; args: Record<string, unknown> }) {
-  return (
-    call.name === 'ath_reports' &&
-    typeof call.args.op === 'string' &&
-    reportReadOperations.has(call.args.op)
-  );
-}
 export type AiHostEvent = RunnerEvent;
 export interface AiHostRequest {
   conversationId: string;
@@ -189,6 +174,10 @@ export interface AiHostResult {
   status: 'completed' | 'cancelled' | 'failed' | 'unknown';
   text: string;
   contextReset: boolean;
+  replyCoverage?: {
+    state: 'partial';
+    unresolved: { name: string; operation?: string }[];
+  };
   modelCalls: number;
   requestCount: number;
   unknownRequestCount: number;
@@ -650,9 +639,11 @@ export class RestrictedAiHost {
         schema: z.strictObject({}),
       },
     );
+    const businessActions = new Map<string, ModelBusinessAction>();
     const businessTools = restricted
       ? []
       : createAiBusinessTools(this.db, internalActor, {
+          actions: businessActions,
           ...(allowedSourceProjectIds !== undefined
             ? { allowedSourceProjectIds }
             : {}),
@@ -902,6 +893,7 @@ export class RestrictedAiHost {
         await input.authorizeContext?.();
       },
       emit,
+      businessActions,
     );
     const enabledTools = draftOnly
       ? availableTools
@@ -921,11 +913,12 @@ export class RestrictedAiHost {
       JSON.stringify(proof) +
       '\n[End AITestHub tool transport receipt reference]';
     let modelOrdinal = 0;
-    let toolReplanUsed = false;
+    let toolReplans = 0;
+    let logicalStep = 0;
     let acceptedModelStep = false;
-    let initialToolCorrection = false;
-    const toolCorrection =
-      '\n\n[AITestHub runtime feedback] A proposed tool batch in this reply included a name unavailable for that step. None of that batch ran. Use only the tool definitions attached to each request, or answer from results already available and explain any gap. Do not repeat previous operations or assume the rejected batch executed.';
+    let initialToolCorrection = '';
+    let replyCoverage: AiHostResult['replyCoverage'];
+    const successfulReadIds = new Set<string>();
     const retryCoordinator = new AiModelRetryCoordinator();
     // Fixed Deep Agents 1.16.4 compatibility: same-name middleware replaces built-in entries.
     const isolation = createMiddleware({
@@ -937,7 +930,8 @@ export class RestrictedAiHost {
             typeof candidate.name === 'string' &&
             allowedToolNames.has(candidate.name),
         );
-        const allowed = toolSelection.select(candidates, {
+        const step = ++logicalStep;
+        const selectionContext = {
           prompts: request.messages
             .filter((message) => message.getType() === 'human')
             .slice(-3)
@@ -947,37 +941,43 @@ export class RestrictedAiHost {
             (source) => source.reference.kind,
           ),
           officeOnly,
-        });
-        const dispatchedTools = new Set(
-          allowed.map((candidate) => candidate.name),
-        );
-        const invoke = async (replan = false) => {
-          const exposed = [...dispatchedTools].filter((name) =>
+        };
+        const invoke = async (
+          allowed: typeof candidates,
+          phase: 'normal' | 'correction' | 'summary' = 'normal',
+          feedback = '',
+        ) => {
+          const dispatched = new Set(
+            allowed.map((candidate) => candidate.name),
+          );
+          const exposed = [...dispatched].filter((name) =>
             /^ath_[a-z0-9_-]{1,60}$/.test(name),
           );
           emit({
             type: 'toolSelection',
             tools: exposed,
-            otherToolCount: dispatchedTools.size - exposed.length,
+            otherToolCount: dispatched.size - exposed.length,
+            logicalStep: step,
+            schemaBytes: toolSelection.schemaBytes(allowed),
+            ...(phase !== 'normal' ? { recovery: phase } : {}),
           });
-          if (replan && !acceptedModelStep) initialToolCorrection = true;
-          // Before the first accepted step, bind the correction in the system
-          // prefix so the real user still ends the initial request. Use the
-          // same prefix for subsequent continuations from that accepted step.
+          // Bind the first correction before any accepted step; keep that
+          // system frame for native continuations in this turn.
+          if (feedback && !acceptedModelStep) initialToolCorrection = feedback;
           const systemMessage = initialToolCorrection
-            ? request.systemMessage.concat(toolCorrection)
+            ? request.systemMessage.concat('\n\n' + initialToolCorrection)
             : request.systemMessage;
-          // A native continuation must retain its existing system authority.
           const correction =
-            replan && acceptedModelStep
-              ? new HumanMessage(toolCorrection.trimStart())
+            feedback && acceptedModelStep
+              ? new HumanMessage(feedback)
               : undefined;
           let completedAttemptId: string | null = null;
           const response = await retryCoordinator.run({
             modelOrdinal: ++modelOrdinal,
-            policy: replan
-              ? { maxRetries: 0 }
-              : { maxRetries: 0, ...this.options.modelRetryPolicy },
+            policy:
+              phase !== 'normal'
+                ? { maxRetries: 0 }
+                : { maxRetries: 0, ...this.options.modelRetryPolicy },
             ...(input.signal ? { signal: input.signal } : {}),
             event: async (event) => {
               if (
@@ -1109,28 +1109,52 @@ export class RestrictedAiHost {
               '模型输出未完整结束，已保留实际过程；不会自动重试。',
               422,
             );
-          return { response, metadata, completedAttemptId };
+          return { response, metadata, completedAttemptId, dispatched };
         };
         const recordRejectedSelection = ({
           response,
           completedAttemptId,
+          dispatched,
         }: Awaited<ReturnType<typeof invoke>>) => {
-          if (
-            response.tool_calls?.some(
-              (call) =>
-                this.options.toolCalling === false ||
-                !allowedToolNames.has(call.name),
+          const batch = (response.tool_calls ?? []).map((call) => {
+            const action = businessActions.get(call.name);
+            if (
+              action &&
+              (call.args.op !== action.op ||
+                (dispatched.has(call.name) && !action.accepts(call.args)))
             )
-          )
-            throw new DomainError(
-              'FORBIDDEN',
-              '模型请求了此任务未开放的工具。',
-              403,
-            );
-          const rejected = response.tool_calls?.filter(
-            (call) => !dispatchedTools.has(call.name),
-          );
-          if (!rejected?.length) return false;
+              throw new DomainError(
+                'VALIDATION_ERROR',
+                '工具参数不符合本步的操作契约，整批未派发。',
+                422,
+              );
+            const candidate =
+              !action && typeof call.args.op === 'string'
+                ? businessActionName(call.name, call.args.op)
+                : call.name;
+            // Published rules and historical tool examples use the canonical
+            // pair. Resolve it for feedback only; execute attached names only.
+            const name = businessActions.has(candidate) ? candidate : call.name;
+            if (
+              this.options.toolCalling === false ||
+              !allowedToolNames.has(name)
+            )
+              throw new DomainError(
+                'FORBIDDEN',
+                '模型请求了此任务未开放的工具。',
+                403,
+              );
+            const identity = businessActions.get(name);
+            return {
+              name,
+              attached: dispatched.has(call.name),
+              display: identity
+                ? { name: identity.tool, operation: identity.op }
+                : { name: call.name },
+            };
+          });
+          const missing = batch.filter((call) => !call.attached);
+          if (!missing.length) return [];
           if (completedAttemptId)
             emit({
               type: 'segment',
@@ -1138,11 +1162,10 @@ export class RestrictedAiHost {
               phase: 'pending',
               state: 'interrupted',
             });
-          // The registered names explain why nothing in this batch entered the tool graph.
-          for (const call of response.tool_calls ?? [])
+          for (const call of batch)
             emit({
               type: 'tool',
-              name: call.name,
+              ...call.display,
               invocationId: randomUUID(),
               ...(completedAttemptId
                 ? { modelAttemptId: completedAttemptId }
@@ -1153,7 +1176,7 @@ export class RestrictedAiHost {
                 reason: 'toolNotDispatched',
               },
             });
-          return true;
+          return batch;
         };
         const toolSelectionError = () =>
           new DomainError(
@@ -1161,19 +1184,64 @@ export class RestrictedAiHost {
             '模型请求了本步不可用的工具，已保留原有工具结果。',
             422,
           );
-        let accepted = await invoke();
-        if (recordRejectedSelection(accepted)) {
+        let allowed = toolSelection.select(candidates, selectionContext);
+        let accepted = await invoke(allowed);
+        let rejected = recordRejectedSelection(accepted);
+        if (rejected.length) {
           if (toolEvents.some((event) => event.unknownEffect))
             throw new DomainError(
               'OPERATION_RESULT_UNKNOWN',
               '已有工具写结果未知，请核对原回执。',
               409,
             );
-          if (toolReplanUsed || !dispatchedTools.size)
-            throw toolSelectionError();
-          toolReplanUsed = true;
-          accepted = await invoke(true);
-          if (recordRejectedSelection(accepted)) throw toolSelectionError();
+          if (toolReplans < 2 && allowed.length) {
+            toolReplans++;
+            toolSelection.prioritizeDeferredReads(
+              rejected
+                .filter((call) => !call.attached)
+                .map((call) => call.name),
+            );
+            allowed = toolSelection.select(candidates, selectionContext);
+            const unavailable = rejected
+              .filter((call) => !call.attached)
+              .map((call) => call.name);
+            accepted = await invoke(
+              allowed,
+              'correction',
+              '[AITestHub runtime feedback] The entire proposed batch was not dispatched. ' +
+                'Unavailable in the prior request: ' +
+                unavailable.join(', ') +
+                '. Use only the functions attached now: ' +
+                allowed.map((candidate) => candidate.name).join(', ') +
+                '. Use the exact attached names; do not replay any completed operation or treat the rejected batch as executed.',
+            );
+            rejected = recordRejectedSelection(accepted);
+          }
+          if (rejected.length) {
+            if (!successfulReadIds.size) throw toolSelectionError();
+            const unresolved = [
+              ...new Map(
+                rejected.map(({ display }) => [
+                  JSON.stringify(display),
+                  display,
+                ]),
+              ).values(),
+            ].slice(0, 30);
+            accepted = await invoke(
+              [],
+              'summary',
+              '[AITestHub runtime feedback] Finish with a partial answer based only on previously completed, authorized read results in this task. ' +
+                'The last tool batch did not run. State which information still needs to be checked: ' +
+                JSON.stringify(unresolved) +
+                '. Produce user-facing text and do not request more tools or claim any unverified action completed.',
+            );
+            if (
+              recordRejectedSelection(accepted).length ||
+              !visibleText(accepted.response).trim()
+            )
+              throw toolSelectionError();
+            replyCoverage = { state: 'partial', unresolved };
+          }
         }
         acceptedModelStep = true;
         const {
@@ -1235,6 +1303,8 @@ export class RestrictedAiHost {
               { active: true },
             ),
           );
+        const action = businessActions.get(request.toolCall.name);
+        const canonicalName = action?.tool ?? request.toolCall.name;
         const facts: Extract<AiHostEvent, { type: 'tool' }>[] = [];
         const call: ToolCallIdentity = (request.toolCall.id
           ? acceptedToolCalls.get(request.toolCall.id)
@@ -1247,13 +1317,13 @@ export class RestrictedAiHost {
               request.state.messages.findLast(isAIMessage);
             if (!latestAssistant?.tool_calls?.length) return false;
             const invocationId = facts.findLast(
-              (fact) => fact.name === request.toolCall.name,
+              (fact) => fact.name === canonicalName,
             )?.invocationId;
             const pageProof = recordedToolProvenanceSchema.safeParse({
               schemaVersion: 'ath.tool-provenance.v1',
               taskId: input.taskId,
               invocationId,
-              name: request.toolCall.name,
+              name: canonicalName,
             });
             if (!pageProof.success) return false;
             // Budget the actual current native call/receipt. For parallel archive
@@ -1309,10 +1379,23 @@ export class RestrictedAiHost {
               }
             }),
         );
+        if (
+          (action?.access === 'read' ||
+            [
+              'ath_projects_list',
+              'ath_document_read',
+              'ath_semantic_search',
+            ].includes(canonicalName)) &&
+          isToolMessage(result) &&
+          facts.some(
+            (fact) => fact.name === canonicalName && fact.state === 'completed',
+          )
+        )
+          successfulReadIds.add(call.invocationId);
         const ids = [
           ...new Set(
             facts
-              .filter((fact) => fact.name === request.toolCall.name)
+              .filter((fact) => fact.name === canonicalName)
               .map((fact) => fact.invocationId),
           ),
         ];
@@ -1320,7 +1403,7 @@ export class RestrictedAiHost {
           schemaVersion: 'ath.tool-provenance.v1',
           taskId: input.taskId,
           invocationId: ids[0],
-          name: request.toolCall.name,
+          name: canonicalName,
         });
         if (isToolMessage(result) && ids.length === 1 && proof.success) {
           result.additional_kwargs = {
@@ -1330,26 +1413,30 @@ export class RestrictedAiHost {
           // Model adapters forward content, not additional_kwargs. Expose only
           // this call's host-recorded reference, never arbitrary tool metadata.
           const reference = transportReference(proof.data);
+          const originalText =
+            typeof result.content === 'string' ? result.content : null;
           result.content =
             typeof result.content === 'string'
               ? result.content + '\n\n' + reference
               : [...result.content, { type: 'text', text: reference }];
-          // Cap completed report reads before the next model request, sharing
-          // the allowance across parallel reads. Keep the call and receipt
-          // paired. Mutations, approvals and unknown effects stay intact.
+          // Keep authorized read results as history and send a bounded preview
+          // to the model. Command and confirmation receipts keep their shape.
           if (
-            isReportRead(request.toolCall) &&
+            action?.access === 'read' &&
+            originalText !== null &&
             typeof result.content === 'string' &&
             facts.at(-1)?.state === 'completed' &&
             !facts.some((fact) => fact.unknownEffect)
           ) {
-            const reportReads =
+            const businessReads =
               request.state.messages
                 .findLast(isAIMessage)
-                ?.tool_calls?.filter(isReportRead).length ?? 0;
+                ?.tool_calls?.filter(
+                  (call) => businessActions.get(call.name)?.access === 'read',
+                ).length ?? 0;
             if (
               Buffer.byteLength(result.content) >
-              reportResultBatchBytes / Math.max(1, reportReads)
+              businessReadResultBatchBytes / Math.max(1, businessReads)
             ) {
               const original = archiveContextMessage(result);
               await context.importArchives(internalActor, [original]);
@@ -1358,8 +1445,9 @@ export class RestrictedAiHost {
                   status: 'completed',
                   resultDisplay: 'archivedForResultBudget',
                   recordId: original.recordId,
+                  ...summarizeToolRead(originalText),
                   instruction:
-                    'Read the exact completed result with ath_task_context read_history and small pages, or query one report at a time. Do not invent omitted data.',
+                    'This is a preview of the confirmed read. Returned rows are not a total. Use ath_task_context read_history with recordId, an existing cursor, or the relevant detail operation for omitted data.',
                 }) +
                 '\n\n' +
                 reference;
@@ -1383,7 +1471,7 @@ export class RestrictedAiHost {
       : '';
     const toolDiscoveryPrompt =
       !draftOnly && this.options.toolCalling !== false
-        ? ' Only a relevant subset of tool definitions is sent at each step. Use ath_tool_discovery to list or request exact definitions. A catalog result is eligibility only. If a definition is deferred, request it alone if needed. Do not repeat an unchanged discovery; use the attached definitions or report what remains unavailable. Runtime feedback about a rejected batch gives no additional authority.'
+        ? ' Only a relevant subset of action definitions is sent at each step. A business rule may use canonical tool/op names; call the exact attached function name (for example ath_assets__list with op=list). Use ath_tool_discovery to search or request exact function names. A catalog result is eligibility only. If a definition is deferred, request it alone if needed. Do not repeat an unchanged discovery; use the attached definitions or report what remains unavailable. Runtime feedback about a rejected batch gives no additional authority.'
         : '';
     const buildAgent = () =>
       createDeepAgent({
@@ -1492,6 +1580,7 @@ export class RestrictedAiHost {
         conversationId: input.conversationId,
         status: 'completed',
         text,
+        ...(replyCoverage ? { replyCoverage } : {}),
         contextReset: scope.contextReset,
         modelCalls,
         requestCount: [...invocations.values()].reduce(

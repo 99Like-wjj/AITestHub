@@ -11,6 +11,7 @@ import {
   createBusinessRegistry,
   type BusinessServices,
 } from '../../../packages/application/src/tool-registry/business.js';
+import { businessActionName } from '../../../packages/application/src/tool-registry/registry.js';
 import { registerInternalTools } from '../../../packages/application/src/tool-registry/internal.js';
 import { ActionIntents } from '../../../packages/application/src/tool-registry/action-intents.js';
 import { DomainError } from '../../../packages/application/src/errors.js';
@@ -467,6 +468,13 @@ async function assertWriteTarget(
   );
 }
 
+export interface ModelBusinessAction {
+  tool: string;
+  op: string;
+  access: 'read' | 'write';
+  accepts(input: unknown): boolean;
+}
+
 export function createAiBusinessTools(
   db: Database,
   actor: ActorContext,
@@ -479,6 +487,7 @@ export function createAiBusinessTools(
     assertActive: () => Promise<void>;
     assertEffectsSettled?: () => void | Promise<void>;
     readOnly?: boolean;
+    actions?: Map<string, ModelBusinessAction>;
     emit: (event: AiHostEvent) => void;
   },
 ) {
@@ -523,289 +532,314 @@ export function createAiBusinessTools(
   }
   return entries
     .filter((entry) => entry.operations.size > 0)
-    .map((entry) => {
-      return tool(
-        async (raw: unknown) => {
-          const invocationId = randomUUID();
-          let writeStarted = false;
-          const action = z
-            .object({ op: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/) })
-            .safeParse(raw);
-          const operationFact = action.success
-            ? { operation: action.data.op }
-            : {};
-          options.emit({
-            type: 'tool',
-            invocationId,
-            name: entry.name,
-            ...operationFact,
-            state: 'started',
-          });
-          try {
-            await options.assertActive();
-            const requested = z.object({ op: z.string() }).parse(raw);
-            const operation = entry.operations.get(requested.op);
-            const assertPolicy = async () => {
-              let officePolicy = options.readOnly === true;
-              if (!options.taskId) {
-                if (options.readOnly)
+    .flatMap((entry) => {
+      const bind = (
+        name: string,
+        description: string,
+        schema: z.ZodType,
+        onlyOp?: string,
+      ) =>
+        tool(
+          async (raw: unknown) => {
+            if (onlyOp !== undefined)
+              z.object({ op: z.literal(onlyOp) }).parse(raw);
+            const invocationId = randomUUID();
+            let writeStarted = false;
+            const action = z
+              .object({ op: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/) })
+              .safeParse(raw);
+            const operationFact = action.success
+              ? { operation: action.data.op }
+              : {};
+            options.emit({
+              type: 'tool',
+              invocationId,
+              name: entry.name,
+              ...operationFact,
+              state: 'started',
+            });
+            try {
+              await options.assertActive();
+              const requested = z.object({ op: z.string() }).parse(raw);
+              const operation = entry.operations.get(requested.op);
+              const assertPolicy = async () => {
+                let officePolicy = options.readOnly === true;
+                if (!options.taskId) {
+                  if (options.readOnly)
+                    throw new DomainError(
+                      'FORBIDDEN',
+                      '只读办公工具须关联原任务。',
+                      403,
+                    );
+                } else {
+                  const persisted = await db.transaction((tx) =>
+                    assertTaskCapability(
+                      tx,
+                      actor,
+                      {
+                        taskId: options.taskId!,
+                        conversationId: options.conversationId,
+                      },
+                      operation?.access === 'write'
+                        ? 'businessWrite'
+                        : 'businessRead',
+                      { active: true },
+                    ),
+                  );
+                  officePolicy ||= persisted.executionPolicy === 'officeOnly';
+                }
+                const schema =
+                  operation &&
+                  officeBusinessOperationSchema(
+                    entry.name,
+                    requested.op,
+                    operation,
+                  );
+                if (officePolicy && (!schema || !schema.safeParse(raw).success))
                   throw new DomainError(
                     'FORBIDDEN',
-                    '只读办公工具须关联原任务。',
+                    '定时办公任务只读取既有业务资料，不创建业务快照、提案或辅助任务。',
                     403,
                   );
-              } else {
-                const persisted = await db.transaction((tx) =>
-                  assertTaskCapability(
-                    tx,
-                    actor,
-                    {
-                      taskId: options.taskId!,
-                      conversationId: options.conversationId,
-                    },
-                    operation?.access === 'write'
-                      ? 'businessWrite'
-                      : 'businessRead',
-                    { active: true },
-                  ),
-                );
-                officePolicy ||= persisted.executionPolicy === 'officeOnly';
-              }
-              const schema =
-                operation &&
-                officeBusinessOperationSchema(
-                  entry.name,
-                  requested.op,
-                  operation,
-                );
-              if (officePolicy && (!schema || !schema.safeParse(raw).success))
-                throw new DomainError(
-                  'FORBIDDEN',
-                  '定时办公任务只读取既有业务资料，不创建业务快照、提案或辅助任务。',
-                  403,
-                );
-            };
-            await assertPolicy();
-            const prepared = await registry.prepare(actor, entry.name, raw);
-            if (options.allowedSourceProjectIds !== undefined) {
-              let sourceProjectId = prepared.projectId;
-              if (!sourceProjectId && entry.name === 'ath_operation_status') {
-                const lookup = z
-                  .union([
-                    z.object({ commandId: z.uuid() }),
-                    z.object({ operation: z.string(), key: z.string() }),
-                  ])
-                  .parse(prepared.input);
-                let row = (
-                  'commandId' in lookup
-                    ? await db.query<{ project_id: string | null }>(
-                        'SELECT project_id FROM app.commands WHERE id=$1 AND actor_id=$2',
-                        [lookup.commandId, actor.userId],
-                      )
-                    : await db.query<{ project_id: string | null }>(
-                        'SELECT project_id FROM app.commands WHERE operation=$1 AND key=$2 AND actor_id=$3',
-                        [lookup.operation, lookup.key, actor.userId],
-                      )
-                ).rows[0];
-                if (!row && (await recoveryFencesReady(db)))
-                  row = (
+              };
+              await assertPolicy();
+              const prepared = await registry.prepare(actor, entry.name, raw);
+              if (options.allowedSourceProjectIds !== undefined) {
+                let sourceProjectId = prepared.projectId;
+                if (!sourceProjectId && entry.name === 'ath_operation_status') {
+                  const lookup = z
+                    .union([
+                      z.object({ commandId: z.uuid() }),
+                      z.object({ operation: z.string(), key: z.string() }),
+                    ])
+                    .parse(prepared.input);
+                  let row = (
                     'commandId' in lookup
                       ? await db.query<{ project_id: string | null }>(
-                          'SELECT project_id FROM app.recovery_operation_fences WHERE command_id=$1 AND actor_id=$2',
+                          'SELECT project_id FROM app.commands WHERE id=$1 AND actor_id=$2',
                           [lookup.commandId, actor.userId],
                         )
                       : await db.query<{ project_id: string | null }>(
-                          'SELECT project_id FROM app.recovery_operation_fences WHERE operation=$1 AND key=$2 AND actor_id=$3',
+                          'SELECT project_id FROM app.commands WHERE operation=$1 AND key=$2 AND actor_id=$3',
                           [lookup.operation, lookup.key, actor.userId],
                         )
                   ).rows[0];
-                sourceProjectId = row?.project_id ?? undefined;
-              }
-              assertSourceProjectAllowed(
-                sourceProjectId,
-                options.allowedSourceProjectIds,
-              );
-            }
-            if (entry.operations.get(prepared.op)?.access === 'write') {
-              await options.assertEffectsSettled?.();
-            }
-            if (
-              operation?.access === 'write' &&
-              operation.scope === 'project'
-            ) {
-              await assertWriteTarget(
-                db,
-                entry.name,
-                prepared.input,
-                options.operationTarget,
-              );
-            }
-            if (prepared.confirmation) {
-              await assertPolicy();
-              if (!options.taskId)
-                throw new DomainError(
-                  'PRECONDITIONS_MISSING',
-                  '人工决策需要持久消息任务，未执行。',
-                  422,
+                  if (!row && (await recoveryFencesReady(db)))
+                    row = (
+                      'commandId' in lookup
+                        ? await db.query<{ project_id: string | null }>(
+                            'SELECT project_id FROM app.recovery_operation_fences WHERE command_id=$1 AND actor_id=$2',
+                            [lookup.commandId, actor.userId],
+                          )
+                        : await db.query<{ project_id: string | null }>(
+                            'SELECT project_id FROM app.recovery_operation_fences WHERE operation=$1 AND key=$2 AND actor_id=$3',
+                            [lookup.operation, lookup.key, actor.userId],
+                          )
+                    ).rows[0];
+                  sourceProjectId = row?.project_id ?? undefined;
+                }
+                assertSourceProjectAllowed(
+                  sourceProjectId,
+                  options.allowedSourceProjectIds,
                 );
-              const pending = await confirmations.propose(actor, prepared, {
-                taskId: options.taskId,
-                conversationId: options.conversationId,
-              });
-              const waiting = pending.status === 'waitingConfirmation';
+              }
+              if (entry.operations.get(prepared.op)?.access === 'write') {
+                await options.assertEffectsSettled?.();
+              }
+              if (
+                operation?.access === 'write' &&
+                operation.scope === 'project'
+              ) {
+                await assertWriteTarget(
+                  db,
+                  entry.name,
+                  prepared.input,
+                  options.operationTarget,
+                );
+              }
+              if (prepared.confirmation) {
+                await assertPolicy();
+                if (!options.taskId)
+                  throw new DomainError(
+                    'PRECONDITIONS_MISSING',
+                    '人工决策需要持久消息任务，未执行。',
+                    422,
+                  );
+                const pending = await confirmations.propose(actor, prepared, {
+                  taskId: options.taskId,
+                  conversationId: options.conversationId,
+                });
+                const waiting = pending.status === 'waitingConfirmation';
+                options.emit({
+                  type: 'tool',
+                  invocationId,
+                  name: entry.name,
+                  ...operationFact,
+                  state: waiting
+                    ? 'waitingConfirmation'
+                    : pending.status === 'completed' ||
+                        pending.status === 'declined'
+                      ? 'completed'
+                      : 'failed',
+                  confirmationId: pending.id,
+                  ...(pending.status === 'unknown'
+                    ? { unknownEffect: true }
+                    : {}),
+                  ...(prepared.projectId
+                    ? {
+                        sourceRefs: [
+                          {
+                            kind: 'projectAccess' as const,
+                            projectId: prepared.projectId,
+                          },
+                        ],
+                      }
+                    : {}),
+                });
+                return JSON.stringify({
+                  status: pending.status,
+                  actionIntent: {
+                    id: pending.id,
+                    title: pending.title,
+                    summary: pending.summary,
+                    projectName: pending.projectName,
+                    targets: pending.targets,
+                    changes: pending.changes,
+                    details: pending.details,
+                    result: pending.resultPresentation,
+                  },
+                  humanActionRequired: waiting,
+                  interaction: 'conversation-reply',
+                  instruction: waiting
+                    ? '原对话已生成确认卡。说明变更对象与动作，并请用户在卡片确认或取消。'
+                    : '读取原卡状态，不重新执行。',
+                });
+              }
+              writeStarted =
+                entry.operations.get(prepared.op)?.access === 'write';
+              await assertPolicy();
+              const result = await prepared.execute();
+              const sourceRefs: AiToolSourceReference[] = prepared.projectId
+                ? [{ kind: 'projectAccess', projectId: prepared.projectId }]
+                : [];
+              if (
+                entry.name === 'ath_knowledge' ||
+                entry.name === 'ath_knowledge_changes'
+              ) {
+                const selected = z
+                  .object({
+                    entry: z.object({ id: z.string(), deleted: z.boolean() }),
+                    revision: z.object({ id: z.string() }),
+                  })
+                  .safeParse(result);
+                if (selected.success && !selected.data.entry.deleted)
+                  sourceRefs.push({
+                    kind: 'knowledge',
+                    entryId: selected.data.entry.id,
+                    revisionId: selected.data.revision.id,
+                  });
+                if (prepared.op === 'list-index' || prepared.op === 'search') {
+                  const indexed = z
+                    .object({
+                      entries: z.array(
+                        z.object({
+                          id: z.string(),
+                          revisionId: z.string(),
+                          deleted: z.boolean(),
+                        }),
+                      ),
+                    })
+                    .parse(result);
+                  for (const item of indexed.entries)
+                    if (!item.deleted)
+                      sourceRefs.push({
+                        kind: 'knowledge',
+                        entryId: item.id,
+                        revisionId: item.revisionId,
+                      });
+                }
+              }
               options.emit({
                 type: 'tool',
                 invocationId,
                 name: entry.name,
                 ...operationFact,
-                state: waiting
-                  ? 'waitingConfirmation'
-                  : pending.status === 'completed' ||
-                      pending.status === 'declined'
-                    ? 'completed'
-                    : 'failed',
-                confirmationId: pending.id,
-                ...(pending.status === 'unknown'
+                state: 'completed',
+                ...(sourceRefs.length ? { sourceRefs } : {}),
+              });
+              if (
+                entry.name === 'ath_reviews' &&
+                (prepared.op === 'preview-approve' ||
+                  prepared.op === 'preview-approve-remaining')
+              )
+                return JSON.stringify({
+                  preview: result,
+                  instruction:
+                    '预览供工具固定对象。用户要求批准时，请在本轮继续调用 ath_reviews approve 生成对话确认卡，再请人确认。向用户说明对象名称和动作，内部 ID 与摘要仅作工具参数。',
+                });
+              if (
+                entry.name === 'ath_reviews' &&
+                prepared.op === 'optimization-notes'
+              )
+                return JSON.stringify({
+                  ...optimizationNotesReceiptSchema.parse(result),
+                  instruction:
+                    '本回执中的用例已读回本次修订。用它报告处理结果。如需单独回读意见，使用 ath_reviews opinions 读取该修订。',
+                });
+              return JSON.stringify(result);
+            } catch (error: unknown) {
+              const failure =
+                error instanceof DomainError
+                  ? error
+                  : new DomainError(
+                      'INTERNAL_ERROR',
+                      '工具结果未知，请查原command；不会自动重放。',
+                      500,
+                    );
+              options.emit({
+                type: 'tool',
+                invocationId,
+                name: entry.name,
+                ...operationFact,
+                state: 'failed',
+                failure: { code: failure.code },
+                ...(writeStarted &&
+                [
+                  'OPERATION_RESULT_UNKNOWN',
+                  'INTERNAL_ERROR',
+                  'DEPENDENCY_UNAVAILABLE',
+                ].includes(failure.code)
                   ? { unknownEffect: true }
                   : {}),
-                ...(prepared.projectId
-                  ? {
-                      sourceRefs: [
-                        {
-                          kind: 'projectAccess' as const,
-                          projectId: prepared.projectId,
-                        },
-                      ],
-                    }
-                  : {}),
               });
               return JSON.stringify({
-                status: pending.status,
-                actionIntent: {
-                  id: pending.id,
-                  title: pending.title,
-                  summary: pending.summary,
-                  projectName: pending.projectName,
-                  targets: pending.targets,
-                  changes: pending.changes,
-                  details: pending.details,
-                  result: pending.resultPresentation,
-                },
-                humanActionRequired: waiting,
-                interaction: 'conversation-reply',
-                instruction: waiting
-                  ? '原对话已生成确认卡。说明变更对象与动作，并请用户在卡片确认或取消。'
-                  : '读取原卡状态，不重新执行。',
+                error: { code: failure.code, message: failure.message },
+                recovery: 'status-lookup-required',
               });
             }
-            writeStarted =
-              entry.operations.get(prepared.op)?.access === 'write';
-            await assertPolicy();
-            const result = await prepared.execute();
-            const sourceRefs: AiToolSourceReference[] = prepared.projectId
-              ? [{ kind: 'projectAccess', projectId: prepared.projectId }]
-              : [];
-            if (
-              entry.name === 'ath_knowledge' ||
-              entry.name === 'ath_knowledge_changes'
-            ) {
-              const selected = z
-                .object({
-                  entry: z.object({ id: z.string(), deleted: z.boolean() }),
-                  revision: z.object({ id: z.string() }),
-                })
-                .safeParse(result);
-              if (selected.success && !selected.data.entry.deleted)
-                sourceRefs.push({
-                  kind: 'knowledge',
-                  entryId: selected.data.entry.id,
-                  revisionId: selected.data.revision.id,
-                });
-              if (prepared.op === 'list-index' || prepared.op === 'search') {
-                const indexed = z
-                  .object({
-                    entries: z.array(
-                      z.object({
-                        id: z.string(),
-                        revisionId: z.string(),
-                        deleted: z.boolean(),
-                      }),
-                    ),
-                  })
-                  .parse(result);
-                for (const item of indexed.entries)
-                  if (!item.deleted)
-                    sourceRefs.push({
-                      kind: 'knowledge',
-                      entryId: item.id,
-                      revisionId: item.revisionId,
-                    });
-              }
-            }
-            options.emit({
-              type: 'tool',
-              invocationId,
-              name: entry.name,
-              ...operationFact,
-              state: 'completed',
-              ...(sourceRefs.length ? { sourceRefs } : {}),
-            });
-            if (
-              entry.name === 'ath_reviews' &&
-              (prepared.op === 'preview-approve' ||
-                prepared.op === 'preview-approve-remaining')
-            )
-              return JSON.stringify({
-                preview: result,
-                instruction:
-                  '预览供工具固定对象。用户要求批准时，请在本轮继续调用 ath_reviews approve 生成对话确认卡，再请人确认。向用户说明对象名称和动作，内部 ID 与摘要仅作工具参数。',
-              });
-            if (
-              entry.name === 'ath_reviews' &&
-              prepared.op === 'optimization-notes'
-            )
-              return JSON.stringify({
-                ...optimizationNotesReceiptSchema.parse(result),
-                instruction:
-                  '本回执中的用例已读回本次修订。用它报告处理结果。如需单独回读意见，使用 ath_reviews opinions 读取该修订。',
-              });
-            return JSON.stringify(result);
-          } catch (error: unknown) {
-            const failure =
-              error instanceof DomainError
-                ? error
-                : new DomainError(
-                    'INTERNAL_ERROR',
-                    '工具结果未知，请查原command；不会自动重放。',
-                    500,
-                  );
-            options.emit({
-              type: 'tool',
-              invocationId,
-              name: entry.name,
-              ...operationFact,
-              state: 'failed',
-              failure: { code: failure.code },
-              ...(writeStarted &&
-              [
-                'OPERATION_RESULT_UNKNOWN',
-                'INTERNAL_ERROR',
-                'DEPENDENCY_UNAVAILABLE',
-              ].includes(failure.code)
-                ? { unknownEffect: true }
-                : {}),
-            });
-            return JSON.stringify({
-              error: { code: failure.code, message: failure.message },
-              recovery: 'status-lookup-required',
-            });
-          }
-        },
-        {
-          name: entry.name,
-          description: registry.description(entry),
-          schema: registry.schema(entry),
-        },
-      );
+          },
+          { name, description, schema },
+        );
+      const actions = options.actions;
+      if (!actions)
+        return [
+          bind(entry.name, registry.description(entry), registry.schema(entry)),
+        ];
+      return [...entry.operations].map(([op, operation]) => {
+        const name = businessActionName(entry.name, op);
+        if (actions.has(name)) throw new Error(`Repeated model action ${name}`);
+        actions.set(name, {
+          tool: entry.name,
+          op,
+          access: operation.access,
+          accepts: (input) => operation.schema.safeParse(input).success,
+        });
+        return bind(
+          name,
+          `${entry.description}\n${operation.access} ${entry.name}/${op}. This function accepts op=${op} only.`,
+          operation.schema,
+          op,
+        );
+      });
     });
 }

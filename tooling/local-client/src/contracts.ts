@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { localFailure } from './errors.js';
 
 const jsonSchema = z.record(z.string(), z.json());
+type JsonSchema = z.infer<typeof jsonSchema>;
 const artifactSchema = z.strictObject({
   schemaVersion: z.literal('ath.local-sdk-contract.v1'),
   protocolVersion: z.iso.date(),
@@ -93,4 +94,56 @@ export function validateComponent(name: string, value: unknown): void {
   if (!Object.hasOwn(schemas, name))
     throw localFailure('UNSUPPORTED_CONTRACT', '此组件不在发布快照。');
   validate(`component:${name}`, schemas[name], value);
+}
+
+function operationSchema(
+  schema: JsonSchema,
+  op: string,
+): JsonSchema | undefined {
+  const properties = jsonSchema.safeParse(schema.properties).data;
+  const selector = jsonSchema.safeParse(properties?.op).data;
+  if (selector) {
+    if (selector.const === op) return schema;
+    if (Array.isArray(selector.enum) && selector.enum.includes(op))
+      return {
+        ...schema,
+        properties: { ...properties, op: { ...selector, const: op } },
+      };
+    return undefined;
+  }
+  const union = Array.isArray(schema.anyOf) ? 'anyOf' : 'oneOf';
+  const alternatives = schema[union];
+  if (!Array.isArray(alternatives)) return undefined;
+  const matches = alternatives.flatMap((branch) => {
+    const nested = operationSchema(jsonSchema.parse(branch), op);
+    return nested ? [nested] : [];
+  });
+  return matches.length ? { ...schema, [union]: matches } : undefined;
+}
+
+/** Single-action view for a model host; the official MCP call still uses tool/op. */
+export function modelToolOperation(tool: string, operation: string) {
+  const source = contract.inputs.get(tool);
+  const inputSchema = source && operationSchema(source, operation);
+  if (!inputSchema)
+    throw localFailure('UNSUPPORTED_TOOL', '该操作不在当前官方契约。');
+  const fullName = `${tool}__${operation}`;
+  const digest = createHash('sha256')
+    .update(fullName)
+    .digest('hex')
+    .slice(0, 12);
+  const name =
+    fullName.length <= 64 ? fullName : `${fullName.slice(0, 51)}_${digest}`;
+  return {
+    definition: {
+      name,
+      description: `AITestHub ${tool}/${operation}. Use op=${operation}.`,
+      inputSchema: structuredClone({ ...inputSchema, type: 'object' }),
+    },
+    validate(args: Record<string, unknown>) {
+      if (args.op !== operation)
+        throw localFailure('VALIDATION_ERROR', '操作与本步工具定义不一致。');
+      validate(`model-tool:${tool}/${operation}`, inputSchema, args);
+    },
+  };
 }

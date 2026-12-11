@@ -249,6 +249,19 @@ export function createOfficialMcpServer(
   );
   return server;
 }
+export function createOfficialMcpHandler(
+  db: Database,
+  actor: ActorContext,
+  services: DomainMcpServices = {},
+) {
+  return createMcpHandler(() => createOfficialMcpServer(db, actor, services), {
+    legacy: 'reject',
+    responseMode: 'auto',
+    maxRequestBodySize: 1024 * 1024,
+    onerror: () => undefined,
+  });
+}
+
 function bearer(req: Request): string {
   const authorization = req.get('authorization');
   if (
@@ -291,15 +304,7 @@ export function mountMcp(
         requestId,
       );
       await requireCurrentKey(db, actor);
-      const handler = createMcpHandler(
-        () => createOfficialMcpServer(db, actor, services),
-        {
-          legacy: 'reject',
-          responseMode: 'auto',
-          maxRequestBodySize: 1024 * 1024,
-          onerror: () => undefined,
-        },
-      );
+      const handler = createOfficialMcpHandler(db, actor, services);
       try {
         await toNodeHandler(handler)(req, res, req.body);
       } finally {

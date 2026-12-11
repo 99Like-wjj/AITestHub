@@ -986,7 +986,7 @@ export function Workspace({
     setConversationError(undefined);
     try {
       const response = await api(
-        `/me/conversations/${id}`,
+        `/me/conversations/${id}?view=2`,
         signal ? { signal } : {},
         conversationDetailSchema,
       );
@@ -2105,7 +2105,7 @@ export function Workspace({
     const id = activeId;
     try {
       const response = await api(
-        `/me/conversations/${id}?before=${detail.nextMessageCursor}&limit=50`,
+        `/me/conversations/${id}?view=2&before=${detail.nextMessageCursor}&limit=50`,
         {},
         conversationDetailSchema,
       );
@@ -2210,7 +2210,7 @@ export function Workspace({
         return;
       const id = parsed.data.conversationId;
       setTaskId(parsed.data.receipt.taskId);
-      void api(`/me/conversations/${id}`, {}, conversationDetailSchema)
+      void api(`/me/conversations/${id}?view=2`, {}, conversationDetailSchema)
         .then((result) => {
           if (
             mounted.current &&
@@ -2460,7 +2460,7 @@ export function Workspace({
         }
         try {
           const response = await api(
-            `/me/conversations/${active.id}`,
+            `/me/conversations/${active.id}?view=2`,
             {},
             conversationDetailSchema,
           );

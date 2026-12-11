@@ -5,7 +5,6 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { createMcpHandler } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 const compiled = process.argv[2];
@@ -18,7 +17,7 @@ function unavailable() {
 }
 
 globalThis.fetch = unavailable;
-const { createOfficialMcpServer, OFFICIAL_MCP_PROTOCOL_VERSION } =
+const { createOfficialMcpHandler, OFFICIAL_MCP_PROTOCOL_VERSION } =
   await fromBuild('apps/api/src/mcp.js');
 const { fileResourceCapabilitiesSchema } = await fromBuild(
   'packages/contracts/src/file-resources.js',
@@ -28,25 +27,22 @@ const { knowledgeExportSelectionSchema } = await fromBuild(
 );
 
 const dependency = new Proxy({}, { get: unavailable });
-const handler = createMcpHandler(
-  () =>
-    createOfficialMcpServer(
-      dependency,
-      { entrypoint: 'official-mcp', requestId: 'contract-collection' },
-      {
-        auxiliary: { requirementNameAdmission: () => unavailable },
-        files: dependency,
-        schedules: dependency,
-        testConfiguration: dependency,
-        plans: dependency,
-        apiExecution: dependency,
-        configuration: { v2: dependency },
-        conversations: dependency,
-        fileCenter: dependency,
-        externalMcp: dependency,
-      },
-    ),
-  { legacy: 'reject', responseMode: 'auto', onerror: unavailable },
+// The factory owns both the handler and server from the same SDK installation.
+const handler = createOfficialMcpHandler(
+  dependency,
+  { entrypoint: 'official-mcp', requestId: 'contract-collection' },
+  {
+    auxiliary: { requirementNameAdmission: () => unavailable },
+    files: dependency,
+    schedules: dependency,
+    testConfiguration: dependency,
+    plans: dependency,
+    apiExecution: dependency,
+    configuration: { v2: dependency },
+    conversations: dependency,
+    fileCenter: dependency,
+    externalMcp: dependency,
+  },
 );
 
 const toolSchema = z.object({

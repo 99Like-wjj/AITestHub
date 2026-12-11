@@ -250,10 +250,19 @@ export const messageModelSnapshotSchema = z.union([
   legacyMessageModelSnapshotSchema,
   messageModelSnapshotV2Schema,
 ]);
+export const aiReplyCoverageSchema = z.strictObject({
+  state: z.literal('partial'),
+  unresolved: z.array(z.strictObject({
+    name: z.string().min(1).max(200),
+    operation: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).optional(),
+  })).min(1).max(30),
+});
+export type AiReplyCoverage = z.infer<typeof aiReplyCoverageSchema>;
 export const conversationTaskNoticesSchema = z.strictObject({
   hasFailedTools: z.boolean(),
   hasUnknownToolEffects: z.boolean(),
   hasContextReset: z.boolean(),
+  replyCoverage: aiReplyCoverageSchema.optional(),
 });
 export const conversationMessageSchema = z.strictObject({
   id: idSchema,
@@ -389,6 +398,7 @@ export const aiTaskStatusSchema = z.strictObject({
     operationTarget: operationTargetSchema.nullable(),
     errorCode: z.string().max(100).nullable(),
     errorDetails: aiErrorDetailsSchema.nullable(),
+    replyCoverage: aiReplyCoverageSchema.optional(),
     modelAttempts: z.array(modelAttemptViewSchema.omit({ visibleText: true, prefixLength: true })).default([]),
     modelRetry: modelRetryEventSchema.nullable().default(null),
     presentation: aiTaskPresentationSchema.optional(),
@@ -438,6 +448,9 @@ export const aiToolSelectionPayloadSchema = z.strictObject({
   type: z.literal('toolSelection'),
   tools: z.array(z.string().regex(/^ath_[a-z0-9_-]{1,60}$/)).max(30),
   otherToolCount: z.number().int().nonnegative(),
+  logicalStep: z.number().int().positive().optional(),
+  schemaBytes: z.number().int().nonnegative().optional(),
+  recovery: z.enum(['correction', 'summary']).optional(),
 });
 export const aiToolEventPayloadSchema = z.strictObject({
   type: z.literal('tool'),
@@ -493,6 +506,7 @@ export const aiTaskEventSchema = z.discriminatedUnion('type', [
       status: taskStateSchema,
       errorCode: z.string().max(100).nullable(),
       errorDetails: aiErrorDetailsSchema.nullable().optional(),
+      replyCoverage: aiReplyCoverageSchema.optional(),
       automaticTitleTaskId: idSchema.optional(),
     }),
   }),
