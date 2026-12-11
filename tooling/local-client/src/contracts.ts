@@ -121,12 +121,53 @@ function operationSchema(
   return matches.length ? { ...schema, [union]: matches } : undefined;
 }
 
+function reachableOperationSchema(schema: JsonSchema): JsonSchema {
+  const { $defs, ...root } = schema;
+  if (!$defs) return root;
+  const all = jsonSchema.parse($defs),
+    retained = new Map<string, JsonSchema[string]>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const child of value) visit(child);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (
+        key !== '$ref' ||
+        typeof child !== 'string' ||
+        !child.startsWith('#/$defs/')
+      ) {
+        visit(child);
+        continue;
+      }
+      const id = decodeURIComponent(child.slice(8).split('/')[0] ?? '')
+        .replaceAll('~1', '/')
+        .replaceAll('~0', '~');
+      if (retained.has(id)) continue;
+      const definition = Object.hasOwn(all, id) ? all[id] : undefined;
+      if (definition === undefined)
+        throw localFailure(
+          'UNSUPPORTED_CONTRACT',
+          '操作契约缺少被引用的定义。',
+        );
+      retained.set(id, definition);
+      visit(definition);
+    }
+  };
+  visit(root);
+  return retained.size
+    ? { ...root, $defs: Object.fromEntries(retained) }
+    : root;
+}
+
 /** Single-action view for a model host; the official MCP call still uses tool/op. */
 export function modelToolOperation(tool: string, operation: string) {
   const source = contract.inputs.get(tool);
-  const inputSchema = source && operationSchema(source, operation);
-  if (!inputSchema)
+  const selected = source && operationSchema(source, operation);
+  if (!selected)
     throw localFailure('UNSUPPORTED_TOOL', '该操作不在当前官方契约。');
+  const inputSchema = reachableOperationSchema(selected);
   const fullName = `${tool}__${operation}`;
   const digest = createHash('sha256')
     .update(fullName)
