@@ -27,7 +27,8 @@
   width: 100%;
   padding: 9px 12px;
   color: var(--text);
-  background: var(--subtle);
+  min-height: 36px;
+  background: var(--hover);
   border: 0;
   cursor: pointer;
   text-align: left;
@@ -39,6 +40,6 @@
 }
 .api-library-origin {
   display: block;
-  margin: 0 0 4px 12px;
+  margin: 3px 0 0 4px;
   overflow-wrap: anywhere;
 }

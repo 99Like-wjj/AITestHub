@@ -1,0 +1,43 @@
+.night-pane-grip {
+  position: relative;
+  align-self: stretch;
+  cursor: col-resize;
+  min-width: 0;
+  min-height: 0;
+  touch-action: none;
+  user-select: none;
+  background: var(--line);
+  transition: background 0.16s;
+}
+.night-pane-grip::before {
+  content: '';
+  position: absolute;
+  inset: 0 -1px;
+}
+.night-pane-grip::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 32px;
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  background: var(--muted);
+  opacity: 0.55;
+}
+.night-pane-grip:is(:hover, :focus-visible, [data-dragging]) {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  z-index: 1;
+}
+.night-pane-grip:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--accent);
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .night-pane-grip {
+    transition: none;
+  }
+}

@@ -44,6 +44,7 @@ import { CommandDialog, useBusinessCommand } from './business-command';
 import { registerNavigationBlocker } from './navigation-guard';
 import { StatusTag } from './semantic-status';
 import { AppIcon } from './app-icon';
+import { NightPaneGrip } from './night-pane';
 import { BeijingTime } from './beijing-time';
 import { ApiAutomationSources, ApiFlowEditor } from './api-automation-flow';
 import { ApiStageFields } from './api-stage-fields';
@@ -144,9 +145,8 @@ export function ApiAutomationEditor({
     restoration ?? null,
   );
   const [diagnosticBusy, setDiagnosticBusy] = useState(false);
-  const [evidenceOpen, setEvidenceOpen] = useState(
-    Boolean(restoration || diagnosticOnly),
-  );
+  const [evidenceOpen, setEvidenceOpen] = useState(true);
+  const [sequenceOpen, setSequenceOpen] = useState(true);
   const evidenceId = useId();
   const restoreEvidenceFocus = useRef(false);
   const keepEvidenceCollapsed = useRef(false);
@@ -331,13 +331,32 @@ export function ApiAutomationEditor({
     : kind === 'single'
       ? '项目级 · 独立单接口用例'
       : currentScene
-        ? '项目场景 · ' + currentScene.title
+        ? [
+            currentScene.requirementVersionId ? '需求场景' : '项目场景',
+            currentScene.module?.title,
+            currentScene.title,
+          ]
+            .filter(Boolean)
+            .join(' / ')
         : '项目场景待选择';
   return (
-    <article className="card api-catalog-detail api-automation-editor api-immersive-content">
+    <article
+      className="card api-catalog-detail api-automation-editor api-immersive-content"
+      data-sequence-hidden={!sequenceOpen || undefined}
+    >
       <header className="api-catalog-section-head">
         <div>
           <div className="row wrap">
+            <Button
+              type="text"
+              size="small"
+              className="night-api-collapse"
+              aria-expanded={sequenceOpen}
+              title={sequenceOpen ? '收起执行流程' : '展开执行流程'}
+              aria-label={sequenceOpen ? '收起执行流程' : '展开执行流程'}
+              onClick={() => setSequenceOpen((open) => !open)}
+              icon={<AppIcon name="panel" />}
+            />
             <StatusTag tone="info">
               {diagnosticOnly
                 ? '请求调试'
@@ -345,7 +364,7 @@ export function ApiAutomationEditor({
                   ? '单接口用例'
                   : '场景用例'}
             </StatusTag>
-            <h2>
+            <h2 title={draft.base.title}>
               {draft.base.title ||
                 (diagnosticOnly ? '请求调试' : '新建接口用例')}
             </h2>
@@ -355,7 +374,11 @@ export function ApiAutomationEditor({
                 {!writable && ' · 只读'}
               </StatusTag>
             )}
-            {dirty && <small>草稿有未保存的修改</small>}
+            {dirty ? (
+              <small>草稿有未保存的修改</small>
+            ) : asset && writable ? (
+              <small>已保存</small>
+            ) : null}
             <RequirementBasisTag basis={asset?.requirementBasis} />
             {activeQualification && (
               <StatusTag tone="success">
@@ -369,8 +392,12 @@ export function ApiAutomationEditor({
         </div>
         {writable && (
           <Space wrap>
+            <Button disabled={disabled} onClick={validate}>
+              结构检查
+            </Button>
             {!diagnosticOnly && (
               <Button
+                type="primary"
                 disabled={disabled}
                 loading={command.pending}
                 onClick={() => void save()}
@@ -380,7 +407,6 @@ export function ApiAutomationEditor({
             )}
             {canDiagnose && (
               <Button
-                type="primary"
                 icon={<PlayCircleOutlined />}
                 disabled={disabled || Boolean(diagnosticBlock)}
                 onClick={() => run()}
@@ -392,38 +418,38 @@ export function ApiAutomationEditor({
           </Space>
         )}
       </header>
-      {asset ? (
-        <RequirementBasisNotice
-          projectId={projectId}
-          basis={asset.requirementBasis}
-          showLinks
-        />
-      ) : currentScene?.requirementBasis ? (
-        <div>
-          <Button
-            size="small"
-            href={requirementMaterialsHref(
-              projectId,
-              currentScene.requirementBasis.requirementId,
-            )}
-          >
-            查看当前需求资料
-          </Button>
-        </div>
-      ) : null}
-      {command.error && !command.uncertain && (
-        <Alert showIcon type="error" title={command.error} />
-      )}
-      {command.uncertain && (
-        <Alert
-          showIcon
-          type="warning"
-          title={'保存回执待核对 · ' + command.commandId}
-          description={command.error}
-        />
-      )}
-      {diagError && <Alert showIcon type="error" title={diagError} />}
       <div className="api-automation-toolbar row wrap">
+        {asset ? (
+          <RequirementBasisNotice
+            projectId={projectId}
+            basis={asset.requirementBasis}
+            showLinks
+          />
+        ) : currentScene?.requirementBasis ? (
+          <div>
+            <Button
+              size="small"
+              href={requirementMaterialsHref(
+                projectId,
+                currentScene.requirementBasis.requirementId,
+              )}
+            >
+              查看当前需求资料
+            </Button>
+          </div>
+        ) : null}
+        {command.error && !command.uncertain && (
+          <Alert showIcon type="error" title={command.error} />
+        )}
+        {command.uncertain && (
+          <Alert
+            showIcon
+            type="warning"
+            title={'保存回执待核对 · ' + command.commandId}
+            description={command.error}
+          />
+        )}
+        {diagError && <Alert showIcon type="error" title={diagError} />}
         {!diagnosticOnly && (
           <Button size="small" onClick={() => setMetadata(true)}>
             用例说明
@@ -638,6 +664,14 @@ export function ApiAutomationEditor({
             }}
           />
         </div>
+        {evidenceOpen && (
+          <NightPaneGrip
+            side="right"
+            label="调试与证据栏宽度"
+            min={285}
+            maxFraction={0.42}
+          />
+        )}
         <ApiDraftDebugger
           projectId={projectId}
           draft={diagnostic}

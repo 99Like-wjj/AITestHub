@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -399,7 +400,7 @@ export function IssueDetailPanel({
             </Space>
             <Table
               rowKey="resultId"
-              pagination={false}
+              pagination={nightTablePagination(problem.results.length)}
               dataSource={problem.results}
               scroll={{ x: 900 }}
               columns={[
@@ -441,7 +442,7 @@ export function IssueDetailPanel({
             <Card size="small" title="人工决定保留历史">
               <Table
                 rowKey="id"
-                pagination={false}
+                pagination={nightTablePagination(problem.history.length)}
                 dataSource={problem.history}
                 columns={[
                   { title: '动作', dataIndex: 'action' },

@@ -9,7 +9,11 @@ import {
   type UiDirectoryEntry,
 } from './use-ui-library';
 import { groupDirectory } from './asset-directory';
-import { EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  EllipsisOutlined,
+  ImportOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import { z } from 'zod';
 import {
   assetDetailSchema,
@@ -35,6 +39,14 @@ import { UiCaseLibraryPane } from './ui-case-library-pane';
 import { canEditProjectAssets } from './project-access';
 import type { CoverageCheckpoint } from '../../../packages/contracts/src/coverage-checkpoints';
 
+import { AssetDirectoryEditor } from './asset-directory-editor';
+import {
+  ModuleActionMenu,
+  SceneActionMenu,
+  type SceneAction,
+} from './ui-case-actions';
+import './night-assets.css';
+
 type Navigation = z.infer<typeof assetNavigationSchema>;
 type DirectoryEntry = UiDirectoryEntry;
 const libraryOriginSchema = z.object({
@@ -58,7 +70,7 @@ function readListQuery() {
     size = Number(query.get('pageSize'));
   return {
     page: Number.isSafeInteger(page) && page >= 1 && page <= 1000000 ? page : 1,
-    size: queryPageSizeSchema.safeParse(size).data ?? 20,
+    size: queryPageSizeSchema.safeParse(size).data ?? 10,
     search: (query.get('search') ?? '').slice(0, 200),
   };
 }
@@ -112,6 +124,11 @@ export function AssetsPage({
   const [coverage, setCoverage] = useState(false);
   const [caseRoute, setCaseRoute] = useState(caseWorkbenchRoute);
   const [importScope, setImportScope] = useState<CaseScope | null>(null);
+  const [groupTarget, setGroupTarget] = useState<{
+    scope: CaseScope;
+    moduleId?: string;
+  }>();
+  const directoryAction = useRef<AbortController | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Asset | null>(null);
   const recentCase = useRef(new Map<string, string>());
   const readerWorkspace = caseRoute.mode === 'workbench';
@@ -252,7 +269,7 @@ export function AssetsPage({
     const query = new URLSearchParams(window.location.hash.split('?')[1]);
     for (const [key, val] of Object.entries({
       page: page === 1 ? '' : String(page),
-      pageSize: size === 20 ? '' : String(size),
+      pageSize: size === 10 ? '' : String(size),
       search: text,
       review: stage === 'all' ? '' : stage,
     }))
@@ -333,6 +350,7 @@ export function AssetsPage({
     browseContext.current = context;
     setAssets([]);
     if (changedContext) {
+      setGroupTarget(undefined);
       setEditor(null);
       const list = readListQuery();
       setSearch(list.search);
@@ -341,7 +359,10 @@ export function AssetsPage({
       setReviewFilter(reviewFromUrl());
     }
     void load(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      directoryAction.current?.abort();
+    };
   }, [
     project.id,
     kind,
@@ -457,7 +478,7 @@ export function AssetsPage({
     setListPage(1);
     setSearch('');
     const query = new URLSearchParams({ projectId: project.id });
-    if (pageSize !== 20) query.set('pageSize', String(pageSize));
+    if (pageSize !== 10) query.set('pageSize', String(pageSize));
     if (nextRequirementId) query.set('requirementId', nextRequirementId);
     if (selection?.sceneId) query.set('sceneId', selection.sceneId);
     if (selection?.moduleId) query.set('moduleId', selection.moduleId);
@@ -677,7 +698,7 @@ export function AssetsPage({
         ?.archived
     );
   }
-  function createScene(id: string) {
+  function createScene(id: string, groupId?: string) {
     const target = requirementScope(id);
     if (
       !target ||
@@ -687,6 +708,7 @@ export function AssetsPage({
       return;
     setEditor({
       targetType: 'scenario',
+      ...(groupId && { moduleId: groupId }),
       requirementId: target.requirementId,
       requirementVersionId: target.requirementVersionId,
       requirementTitle: target.title,
@@ -740,6 +762,55 @@ export function AssetsPage({
     if (!canEditAsset(scene)) return;
     const target = scopeOf(scene);
     if (target) openUiScenarioDraft({ scope: target, scene, userId });
+  }
+  function openGroup(id: string, groupId?: string) {
+    const owner = requirementScope(id);
+    if (
+      !owner ||
+      !canWrite ||
+      owner.historical ||
+      navigation.requirements.find((r) => r.id === id)?.archived
+    )
+      return;
+    setGroupTarget({ scope: owner, ...(groupId && { moduleId: groupId }) });
+  }
+  function handleScene(scene: Asset, op: SceneAction) {
+    if (!canEditAsset(scene)) return;
+    if (op === 'edit') edit(scene);
+    if (op === 'add') createCase(scene);
+    if (op === 'generate') generateFor(scene);
+    if (op === 'remove') remove(scene);
+  }
+  async function fromDirectory(row: DirectoryEntry, op: SceneAction) {
+    const scene = scopeScenarios.find((item) => item.id === row.id);
+    if (scene) return handleScene(scene, op);
+    directoryAction.current?.abort();
+    const request = new AbortController();
+    directoryAction.current = request;
+    const href = window.location.hash;
+    try {
+      const { asset } = await api(
+        '/projects/' + project.id + '/assets/' + row.id,
+        { signal: request.signal },
+        assetDetailSchema,
+      );
+      if (request.signal.aborted || href !== window.location.hash) return;
+      if (
+        asset.id !== row.id ||
+        asset.projectId !== project.id ||
+        scopeOf(asset)?.requirementId !== row.requirementId ||
+        asset.targetType !== row.targetType ||
+        !canEditAsset(asset)
+      ) {
+        void message.warning('目录对象已变化，请刷新后重新选择。');
+        return;
+      }
+      if (asset.targetType === 'scenario') handleScene(asset, op);
+      else if (op === 'edit') edit(asset);
+      else if (op === 'remove') remove(asset);
+    } catch (failure) {
+      if (!request.signal.aborted) void message.error(describeError(failure));
+    }
   }
   const tree = useMemo<ExplorerNode[]>(
     () => [
@@ -821,6 +892,12 @@ export function AssetsPage({
           error={caseRoute.invalid ? '用例工作台链接无效。' : error}
           tester={canReview}
           onBack={returnToLibrary}
+          canWrite={canWrite}
+          onGroup={(id) => openGroup(scope.requirementId, id)}
+          onAddScene={(id) => createScene(scope.requirementId, id)}
+          onSceneAction={handleScene}
+          onAdd={createCase}
+          onEdit={edit}
           onCase={browseCase}
           onScene={browseScene}
           onRevision={(id) =>
@@ -867,7 +944,43 @@ export function AssetsPage({
         </>
       )}
       <div hidden={immersive} className="ui-case-library">
-        <PageHeading primaryLayout title="UI 用例管理" />
+        <PageHeading
+          primaryLayout
+          title="UI 用例管理"
+          actions={
+            scope &&
+            canWrite &&
+            scopeExists && (
+              <>
+                <Button
+                  disabled={loading}
+                  icon={<ImportOutlined />}
+                  onClick={() => setImportScope(scope)}
+                >
+                  导入用例
+                </Button>
+                <Button
+                  disabled={loading}
+                  onClick={() => createScene(scope.requirementId)}
+                >
+                  新增场景
+                </Button>
+                <Button
+                  disabled={loading || !scopeScenarios.length}
+                  icon={<PlusOutlined />}
+                  type="primary"
+                  onClick={() =>
+                    createCase(
+                      scopeScenarios.find((item) => item.id === sceneId),
+                    )
+                  }
+                >
+                  新增用例
+                </Button>
+              </>
+            )
+          }
+        />
         {(error || pageResult?.error || directoryQuery.error) && (
           <Alert
             type="error"
@@ -899,7 +1012,7 @@ export function AssetsPage({
             }}
             search={directorySearch}
             onSearchChange={setDirectorySearch}
-            searchPlaceholder="搜索需求、场景或用例"
+            searchPlaceholder="搜索需求、模块或用例"
           >
             {loading && !navigation.requirements.length ? (
               <Skeleton active />
@@ -927,44 +1040,72 @@ export function AssetsPage({
                       </Tooltip>
                     );
                   }
-                  const scene = node.id.startsWith('scenario:')
-                    ? scopeScenarios.find(
-                        (item) => item.id === node.id.slice(9),
+                  if (!canWrite || loading) return null;
+                  const [type, id, groupId] = node.id.split(':');
+                  if (!id) return null;
+                  if (type === 'module' && groupId) {
+                    if (
+                      !navigation.requirements.some(
+                        (item) => item.id === id && !item.archived,
                       )
-                    : undefined;
-                  if (!scene || !canEditAsset(scene)) return null;
+                    )
+                      return null;
+                    return (
+                      <ModuleActionMenu
+                        title={node.title}
+                        onGroup={() => openGroup(id, groupId)}
+                        onAdd={() => createScene(id, groupId)}
+                      />
+                    );
+                  }
+                  const entry = directory.byId.get(id);
+                  if (
+                    !entry ||
+                    !navigation.requirements.some(
+                      (item) =>
+                        item.id === entry.requirementId && !item.archived,
+                    )
+                  )
+                    return null;
+                  if (type === 'scenario')
+                    return (
+                      <SceneActionMenu
+                        title={node.title}
+                        tester={tester}
+                        onAction={(op) => void fromDirectory(entry, op)}
+                      />
+                    );
+                  if (type !== 'case') return null;
                   return (
                     <Dropdown
                       classNames={{ root: 'compact-action-menu' }}
                       trigger={['click']}
                       menu={{
                         items: [
-                          { key: 'edit', label: '改名及编辑场景' },
-                          { key: 'add', label: '手动新增用例' },
-                          { key: 'generate', label: '按此场景生成用例' },
+                          { key: 'review', label: '打开用例评审' },
+                          { key: 'edit', label: '编辑用例' },
                           ...(tester
                             ? [
                                 {
                                   key: 'remove',
-                                  label: '删除场景',
+                                  label: '删除用例',
                                   danger: true,
                                 },
                               ]
                             : []),
                         ],
                         onClick: ({ key }) => {
-                          if (key === 'edit') edit(scene);
-                          else if (key === 'add') createCase(scene);
-                          else if (key === 'generate') generateFor(scene);
-                          else if (key === 'remove') remove(scene);
+                          if (key === 'review') selectDirectoryNode(node.id);
+                          else if (key === 'edit' || key === 'remove')
+                            void fromDirectory(entry, key);
                         },
                       }}
                     >
                       <Button
-                        size="small"
                         type="text"
+                        size="small"
                         icon={<EllipsisOutlined />}
-                        aria-label={`场景操作 · ${scene.title}`}
+                        aria-label={'用例操作 · ' + node.title}
                       />
                     </Dropdown>
                   );
@@ -1031,15 +1172,45 @@ export function AssetsPage({
             basisVersions={basisVersions}
             onSearch={(text) => updateList(1, pageSize, text)}
             onReview={(stage) => updateList(1, pageSize, search, stage)}
+            onVersion={(versionId) => {
+              if (!scope || !selectedRequirement) return;
+              if (versionId === selectedRequirement.currentVersionId) {
+                selectRequirement(scope.requirementId);
+                return;
+              }
+              const version = selectedRequirement.versions.find(
+                (entry) => entry.id === versionId,
+              );
+              if (!version) return;
+              updateCaseLink((query) => {
+                for (const key of [
+                  'page',
+                  'sceneId',
+                  'moduleId',
+                  'assetId',
+                  'caseId',
+                  'assetRevisionId',
+                ])
+                  query.delete(key);
+                query.set('projectId', project.id);
+                query.set('requirementId', scope.requirementId);
+                query.set('kind', 'UI');
+                query.set('title', scope.title);
+                query.set('versionId', version.id);
+                query.set('versionNo', String(version.versionNo));
+                query.set('basis', 'snapshot');
+              });
+            }}
             onCurrent={() => {
               if (scope) selectRequirement(scope.requirementId);
             }}
             onCoverage={() => setCoverage(true)}
             onOpen={openScopedWorkbench}
-            onAdd={() =>
-              createCase(scopeScenarios.find((item) => item.id === sceneId))
-            }
-            onImport={() => setImportScope(scope)}
+            onAdd={createCase}
+            onSceneAction={handleScene}
+            onGroup={() => {
+              if (scope) openGroup(scope.requirementId, moduleId);
+            }}
             onOpenCase={openCase}
             canEdit={canEditAsset}
             canRemove={(asset) => tester && canEditAsset(asset)}
@@ -1048,6 +1219,32 @@ export function AssetsPage({
           />
         </div>
       </div>
+      {groupTarget && canWrite && (
+        <AssetDirectoryEditor
+          key={
+            userId +
+            ':' +
+            project.id +
+            ':' +
+            groupTarget.scope.requirementVersionId
+          }
+          projectId={project.id}
+          userId={userId}
+          title={groupTarget.scope.title}
+          moduleId={groupTarget.moduleId}
+          requirementVersionId={groupTarget.scope.requirementVersionId}
+          kind="UI"
+          onClose={() => setGroupTarget(undefined)}
+          onSaved={async () => {
+            if (moduleId && requirementId === groupTarget.scope.requirementId)
+              updateCaseLink((query) => {
+                query.delete('moduleId');
+                query.delete('page');
+              }, true);
+            await changed();
+          }}
+        />
+      )}
       {importScope && (
         <UiCaseImportDialog
           key={importScope.requirementId}

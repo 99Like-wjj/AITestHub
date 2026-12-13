@@ -45,6 +45,7 @@ export type AssetEditorTarget = {
   requirementTitle: string;
   asset?: Asset;
   scenarioId?: string;
+  moduleId?: string;
   scenarios?: Asset[];
   checkpoint?: CoverageCheckpoint;
 };
@@ -131,13 +132,20 @@ export function AssetEditor({
       assetDirectoryContentSchema,
     )
       .then((result) => {
-        if (!controller.signal.aborted) setModules(result.modules);
+        if (!controller.signal.aborted) {
+          setModules(result.modules);
+          if (
+            target.moduleId &&
+            result.modules.some((m) => m.id === target.moduleId)
+          )
+            form.setFieldValue('moduleId', target.moduleId);
+        }
       })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) setError(describeError(failure));
       });
     return () => controller.abort();
-  }, [target, projectId]);
+  }, [target, projectId, form]);
   const [adoptCurrentBasis, setAdoptCurrentBasis] = useState(false);
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);

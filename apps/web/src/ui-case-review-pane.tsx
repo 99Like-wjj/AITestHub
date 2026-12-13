@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Button, Input, Space, Typography } from 'antd';
+import { Alert, Button, Checkbox, Input, Space, Typography } from 'antd';
 import { z } from 'zod';
 import {
   assetSchema,
@@ -30,6 +30,8 @@ export function UiCaseReviewPane({
   writable,
   approving,
   approvalReasons,
+  autoNext,
+  onAutoNext,
   onDraft,
   onBusy,
   onApprove,
@@ -44,6 +46,8 @@ export function UiCaseReviewPane({
   writable: boolean;
   approving: boolean;
   approvalReasons: string[] | undefined;
+  autoNext: boolean;
+  onAutoNext: (checked: boolean) => void;
   onDraft: (value: CaseSuggestionDraft | undefined) => void;
   onBusy: (busy: boolean) => void;
   onApprove: () => void;
@@ -162,10 +166,20 @@ export function UiCaseReviewPane({
     <>
       {editing && (
         <div className="ui-case-opinion-editor">
-          <label htmlFor="ui-case-suggestion">当前用例的修改建议</label>
+          <label htmlFor="ui-case-suggestion">修改建议</label>
           <Input.TextArea
             id="ui-case-suggestion"
-            rows={4}
+            rows={5}
+            onKeyDown={(event) => {
+              if (
+                !event.nativeEvent.isComposing &&
+                (event.ctrlKey || event.metaKey) &&
+                event.key === 'Enter'
+              ) {
+                event.preventDefault();
+                void save();
+              }
+            }}
             autoFocus={focusOnOpen}
             onFocus={onSuggestionFocus}
             value={text}
@@ -180,25 +194,21 @@ export function UiCaseReviewPane({
               {formatBeijingTime(latest.editedAt, true)}
             </div>
           )}
-          <Space wrap size={8}>
+          <div className="night-suggestion-actions">
+            <span className="caption">
+              {asset.id.slice(0, 8)} · r{asset.revisionNo}
+            </span>
             <Button
               size="small"
+              type="link"
+              title="Ctrl + Enter 保存建议"
               disabled={!draft?.body.trim() || approving}
               loading={saving}
               onClick={() => void save()}
             >
               保存建议
             </Button>
-            <Button
-              size="small"
-              type="primary"
-              loading={approving}
-              disabled={saving || approvalReasons?.length !== 0}
-              onClick={onApprove}
-            >
-              {draft ? '放弃草稿并通过' : '审批通过'}
-            </Button>
-          </Space>
+          </div>
         </div>
       )}
       {conflict && (
@@ -230,6 +240,26 @@ export function UiCaseReviewPane({
         <Typography.Text type="secondary">
           {approvalReasons?.join(' ')}
         </Typography.Text>
+      )}
+      {editing && (
+        <div className="night-approval-dock">
+          <Checkbox
+            checked={autoNext}
+            onChange={(event) => onAutoNext(event.target.checked)}
+            disabled={saving || approving}
+          >
+            通过后自动切到下一条待评审用例
+          </Checkbox>
+          <Button
+            type="primary"
+            block
+            loading={approving}
+            disabled={saving || approvalReasons?.length !== 0}
+            onClick={onApprove}
+          >
+            {draft ? '放弃草稿并通过' : '审批通过'}
+          </Button>
+        </div>
       )}
       {asset.reviewState === 'approved' && review.latestApproval && (
         <Space direction="vertical" size={6}>

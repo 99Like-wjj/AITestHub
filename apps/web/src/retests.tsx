@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { useCopyFeedback } from './use-copy-feedback';
 import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
@@ -300,7 +301,9 @@ export function RetestScopeView({
           </summary>
           <Table
             rowKey={(row, index) => `${row.code}:${row.objectId}:${index}`}
-            pagination={false}
+            pagination={nightTablePagination(
+              preparation.missingRequirements.length,
+            )}
             dataSource={preparation.missingRequirements}
             columns={[
               {
@@ -346,7 +349,7 @@ export function RetestScopeView({
             </Typography.Text>
             <Table
               rowKey={(row) => `${row.ordinal}:${row.caseId}`}
-              pagination={{ pageSize: 8 }}
+              pagination={nightTablePagination(group.items.length)}
               dataSource={group.items}
               scroll={{ x: 900 }}
               columns={[
@@ -424,7 +427,7 @@ export function RetestScopeView({
             </Typography.Paragraph>
             <Table
               rowKey="caseId"
-              pagination={false}
+              pagination={nightTablePagination(preview.group.items.length)}
               dataSource={preview.group.items}
               columns={[
                 { title: '用例', render: (_, row) => row.content.title },
@@ -956,7 +959,7 @@ export function RetestHistory({
         />
         <Table
           rowKey="id"
-          pagination={{ pageSize: 10 }}
+          pagination={nightTablePagination(rows.length)}
           loading={loading}
           dataSource={rows}
           scroll={{ x: 800 }}

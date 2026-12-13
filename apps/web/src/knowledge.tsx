@@ -31,6 +31,7 @@ import { ExplorerTree, type ExplorerNode } from './explorer-tree';
 import { MarkdownDocumentPreview } from './markdown-document-preview';
 import type { Project } from './types';
 import {
+  pinKnowledgeReference,
   emptyKnowledgeDraft,
   draftFromKnowledge,
   parseKnowledgeDraft,
@@ -38,6 +39,11 @@ import {
   applyKnowledgeSelectionReceipt,
   type KnowledgeDraft,
 } from './knowledge-helpers';
+
+import { workspaceDrafts } from './workspace-drafts';
+import { currentIdentityOwner } from './identity-context';
+import { requestNavigation } from './navigation-guard';
+import './night-assets.css';
 
 type KSpace = z.infer<typeof knowledgeSpaceResponseSchema>['space'];
 type KNode = z.infer<typeof knowledgeTreeResponseSchema>['nodes'][number];
@@ -2280,6 +2286,45 @@ export function KnowledgePage({ project }: { project: Project }) {
       : undefined;
   const initialSpaceId =
     selected?.kind === 'space' ? selected.id : (selected?.parentId ?? '');
+  function referenceKnowledge() {
+    const owner = currentIdentityOwner(),
+      entry = selectedEntry;
+    if (
+      !owner ||
+      !selected ||
+      selected.kind !== 'entry' ||
+      !entry ||
+      entry.entry.id !== selected.id ||
+      entry.revision.entryId !== selected.id ||
+      entry.revision.deleted ||
+      selected.archived ||
+      selected.deleted ||
+      selected.projectId !== project.id
+    )
+      return;
+    requestNavigation(() => {
+      if (currentIdentityOwner() !== owner) return;
+      const key = 'new:detached:' + crypto.randomUUID();
+      workspaceDrafts(owner).set(key, {
+        content: '',
+        references: [
+          {
+            id: crypto.randomUUID(),
+            label: entry.revision.content.title,
+            note: '项目知识 · r' + entry.revision.revisionNo,
+            reference: pinKnowledgeReference(
+              { id: entry.entry.id, revisionId: entry.revision.id },
+              'authorizedRelevantTestData',
+            ),
+          },
+        ],
+        operationTarget: { projectId: project.id },
+      });
+      window.location.hash =
+        'workspace?' +
+        new URLSearchParams({ projectId: project.id, draft: key }).toString();
+    });
+  }
   const treeNodes = explorerNodes(nodes);
   const entryNodes = nodes.filter(
     (node): node is Extract<KNode, { kind: 'entry' }> =>
@@ -2422,12 +2467,14 @@ export function KnowledgePage({ project }: { project: Project }) {
       />
       <div className="row wrap mb knowledge-filters">
         <label className="field-label grow">
-          检索标题、标签、路径或正文
+          <span className="night-knowledge-label">
+            检索标题、标签、路径或正文
+          </span>
           <input
             className="field"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="输入关键词，树只展示轻索引"
+            placeholder="搜索标题、标签、路径或正文"
           />
         </label>
         <FilterToggle
@@ -2468,9 +2515,18 @@ export function KnowledgePage({ project }: { project: Project }) {
         <section className="knowledge-tree-panel">
           <div className="knowledge-tree-head">
             <strong>知识目录</strong>
-            <span className="caption">
-              {nodes.length} 个节点{loading ? ' · 正在读取…' : ''}
-            </span>
+            <span className="caption">{loading ? '正在读取…' : ''}</span>
+            <Button
+              icon="plus"
+              kind="small"
+              aria-label="新建根级子知识库"
+              title="新建根级子知识库"
+              onClick={() =>
+                setSpaceEditor({
+                  target: { project, session: crypto.randomUUID() },
+                })
+              }
+            />
           </div>
           <ExplorerTree
             nodes={treeNodes}
@@ -2509,9 +2565,22 @@ export function KnowledgePage({ project }: { project: Project }) {
                     {selected.kind === 'entry' &&
                       !selected.deleted &&
                       !selected.archived && (
-                        <Button kind="small" onClick={() => edit(selected)}>
-                          编辑
-                        </Button>
+                        <>
+                          <Button
+                            kind="small"
+                            disabled={
+                              !selectedEntry ||
+                              selectedEntry.entry.id !== selected.id ||
+                              selectedEntry.revision.deleted
+                            }
+                            onClick={referenceKnowledge}
+                          >
+                            引用到对话
+                          </Button>
+                          <Button kind="small" onClick={() => edit(selected)}>
+                            编辑
+                          </Button>
+                        </>
                       )}
                     {!selected.deleted && !selected.archived && (
                       <Button kind="small" onClick={() => setMoving(selected)}>

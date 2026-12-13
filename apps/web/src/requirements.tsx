@@ -5,7 +5,6 @@ import {
   Button,
   Dropdown,
   Modal,
-  Select,
   Skeleton,
   Space,
   Table,
@@ -63,14 +62,7 @@ import { PageHeading } from './page-heading';
 import { BeijingTime, formatBeijingTime } from './beijing-time';
 import { StatusTag } from './semantic-status';
 import { canEditProjectRequirements } from './project-access';
-import { RequirementDirectory } from './requirement-directory';
-import { ExplorerTree, type ExplorerNode } from './explorer-tree';
-import {
-  ResultFilters,
-  ResultListState,
-  noMatchingResultsHint,
-  QueryPagination,
-} from './result-list';
+import { FilterSearch, ResultListState, QueryPagination } from './result-list';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import { downloadPrivateFile } from './file-channel';
 import {
@@ -85,6 +77,8 @@ import {
   usePendingRequirementDeletions,
 } from './requirement-delete';
 import type { RequirementDeleteTarget } from './requirement-delete';
+
+import './night-assets.css';
 
 type Material = z.infer<typeof materialSchema>;
 type Lifecycle = z.infer<typeof requirementLifecycleSchema>;
@@ -158,9 +152,40 @@ export function RequirementsPage({
     useState<z.infer<typeof requirementPageQuerySchema>['status']>('all');
   const archived = status === 'archived';
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
+  const [highlighted, setHighlighted] = useState<string>();
+  const projectRows = requirements.filter(
+    (item) => item.projectId === project.id,
+  );
+  const currentRow =
+    projectRows.find((item) => item.id === highlighted) ?? projectRows[0];
+  const [overview, setOverview] = useState<RequirementDetail>();
+  const [overviewError, setOverviewError] = useState<string>();
+  useEffect(() => {
+    setOverview(undefined);
+    setOverviewError(undefined);
+    if (!currentRow || currentRow.projectId !== project.id) return;
+    const request = new AbortController();
+    void api(
+      '/projects/' + project.id + '/requirements/' + currentRow.id,
+      { signal: request.signal },
+      requirementDetailSchema,
+    )
+      .then((data) => {
+        if (request.signal.aborted) return;
+        if (
+          data.requirement.id !== currentRow.id ||
+          data.requirement.projectId !== project.id
+        )
+          throw Error('需求范围已变化，请刷新。');
+        setOverview(data);
+      })
+      .catch((e: unknown) => {
+        if (!request.signal.aborted) setOverviewError(describeError(e));
+      });
+    return () => request.abort();
+  }, [project.id, currentRow]);
   const [total, setTotal] = useState(0);
-  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -252,7 +277,6 @@ export function RequirementsPage({
       if (!signal?.aborted && epoch === listEpoch.current) {
         setRequirements(response.requirements);
         setTotal(response.total);
-        setLoadedProjectId(project.id);
         if (
           response.total > 0 &&
           response.page > Math.ceil(response.total / response.pageSize)
@@ -336,6 +360,7 @@ export function RequirementsPage({
   }
   useEffect(() => {
     setSelectedId(null);
+    setHighlighted(undefined);
     setHistoricalVersionId(undefined);
     setHistoricalMaterials(undefined);
     setDetail(null);
@@ -348,7 +373,6 @@ export function RequirementsPage({
     setRequirementFeedback(undefined);
     setRequirements([]);
     setTotal(0);
-    setLoadedProjectId(null);
     setPage(1);
   }, [project.id]);
   useEffect(() => {
@@ -428,6 +452,7 @@ export function RequirementsPage({
     setPage(1);
   }
   function openCurrent(id: string) {
+    setHighlighted(id);
     setArchiveFeedback(undefined);
     const url = new URLSearchParams(window.location.hash.split('?')[1]);
     if (project && url.has('requirementVersionId')) {
@@ -693,17 +718,17 @@ export function RequirementsPage({
     });
   }
 
-  const requirementsDirectory: ExplorerNode[] = [
-    { id: 'all', title: '全部需求', kind: 'all' },
-    ...directory.map((requirement) => ({
-      id: `requirement:${requirement.id}`,
-      title: requirement.title,
-      kind: 'requirement' as const,
-      archived: requirement.archived,
-      count: `${requirement.caseCount} 条 UI 用例`,
-    })),
+  const selectedOverview =
+    overview?.requirement.id === currentRow?.id &&
+    overview?.requirement.projectId === project.id
+      ? overview
+      : undefined;
+  const statuses: readonly [typeof status, string][] = [
+    ['all', '当前需求'],
+    ['inProgress', '进行中'],
+    ['inactive', '长期未活跃'],
+    ['archived', '已归档'],
   ];
-
   return (
     <>
       <section className="requirements-page">
@@ -711,19 +736,30 @@ export function RequirementsPage({
           primaryLayout
           title="需求管理"
           actions={
-            canEdit && (
+            <>
               <Button
-                className="btn primary"
-                type="primary"
-                icon={<PlusOutlined />}
+                aria-pressed={participation === 'mine'}
                 onClick={() => {
-                  setComposerRequirement(undefined);
-                  setComposerOpen(true);
+                  setParticipation(participation === 'mine' ? 'all' : 'mine');
+                  setPage(1);
                 }}
               >
-                新增需求
+                {participation === 'mine' ? '我参与的' : '全部需求'}
               </Button>
-            )
+              {canEdit && (
+                <Button
+                  className="btn primary"
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setComposerRequirement(undefined);
+                    setComposerOpen(true);
+                  }}
+                >
+                  新增需求
+                </Button>
+              )}
+            </>
           }
         />
         {archiveFeedback && (
@@ -803,265 +839,393 @@ export function RequirementsPage({
           </div>
         )}
 
-        <div className="requirement-directory-layout">
-          <RequirementDirectory
-            archiveLabel="查看已归档需求"
-            includeArchived={archived}
-            onIncludeArchivedChange={(value) => {
-              setLoading(true);
-              setStatus(value ? 'archived' : 'all');
-              setPage(1);
-            }}
-            search={search}
-            onSearchChange={setSearch}
-            searchPlaceholder="搜索需求名称"
-          >
-            {directoryError ? (
-              <Alert type="warning" title={directoryError} showIcon />
-            ) : (
-              <ExplorerTree
-                label="需求目录"
-                nodes={requirementsDirectory}
-                search={search}
-                storageKey={`explorer:requirements:${me.user.id}:${project.id}`}
-                selected={selectedId ? `requirement:${selectedId}` : 'all'}
-                onSelect={(key) => {
-                  if (key === 'all') {
-                    setSelectedId(null);
-                    setHistoricalVersionId(undefined);
-                    return;
-                  }
-                  if (key.startsWith('requirement:'))
-                    openCurrent(key.slice(12));
-                }}
-              />
-            )}
-          </RequirementDirectory>
-          <div className="explorer-workspace-main">
-            <div className="requirement-filters">
-              <ResultFilters
-                onReset={clearResultFilters}
-                summary={
-                  loading
-                    ? '正在读取'
-                    : error
-                      ? '读取失败'
-                      : `共 ${total} 个需求`
-                }
-              >
-                <div className="segmented" role="group" aria-label="需求范围">
-                  <button
-                    type="button"
-                    className={`tab ${participation === 'all' ? 'active' : ''}`}
-                    aria-pressed={participation === 'all'}
-                    onClick={() => {
-                      if (participation !== 'all' || page !== 1) {
-                        setLoading(true);
-                        setParticipation('all');
-                        setPage(1);
-                      }
-                    }}
-                  >
-                    全部需求
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab ${participation === 'mine' ? 'active' : ''}`}
-                    aria-pressed={participation === 'mine'}
-                    onClick={() => {
-                      if (participation !== 'mine' || page !== 1) {
-                        setLoading(true);
-                        setParticipation('mine');
-                        setPage(1);
-                      }
-                    }}
-                  >
-                    我参与的
-                  </button>
-                </div>
-                <Select
-                  aria-label="需求状态"
-                  value={status}
-                  onChange={(value: typeof status) => {
-                    if (value === status) return;
-                    setLoading(true);
-                    setStatus(value);
+        {directoryError && (
+          <Alert type="warning" title={directoryError} showIcon />
+        )}
+        <div className="night-requirements">
+          <div className="night-asset-filters">
+            <div className="segmented" role="group" aria-label="需求状态">
+              {statuses.map(([key, label]) => (
+                <button
+                  key={key}
+                  className={status === key ? 'tab active' : 'tab'}
+                  type="button"
+                  aria-pressed={status === key}
+                  onClick={() => {
+                    setStatus(key);
                     setPage(1);
                   }}
-                  options={[
-                    { value: 'all', label: '当前需求' },
-                    { value: 'inProgress', label: '进行中' },
-                    { value: 'inactive', label: '长期未活跃' },
-                    { value: 'archived', label: '已归档' },
-                  ]}
-                />
-              </ResultFilters>
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <div className="card tablewrap requirement-list-card">
-              <table aria-label="需求列表" aria-busy={loading}>
-                <thead>
-                  <tr>
-                    <th scope="col">需求 / 最新版本</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">参与人</th>
-                    <th scope="col">最近业务更新</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading || (!error && loadedProjectId !== project.id) ? (
-                    <tr>
-                      <td colSpan={5}>
-                        <ResultListState
-                          state="loading"
-                          title="正在读取需求列表"
-                        />
-                      </td>
-                    </tr>
-                  ) : requirements.length ? (
-                    requirements.map((item) => (
-                      <tr key={item.id}>
-                        <td className="table-title">
-                          <b>{item.title}</b>
-                          <div className="sub">
-                            {item.businessNumber ?? `ID ${item.id.slice(0, 8)}`}
-                          </div>
-                        </td>
-                        <td
-                          title={
-                            item.lifecycle !== 'archived' && item.inactive
-                              ? '例行回归、浏览和参与名单更新不计入业务活跃时间。'
-                              : undefined
-                          }
-                        >
+            <FilterSearch
+              label="搜索需求"
+              placeholder="搜索需求名称或编号"
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
+          <div className="night-requirements-split">
+            <aside className="night-requirements-rail" aria-label="需求目录">
+              <div className="night-asset-heading">
+                <h2>需求目录</h2>
+                <span className="caption">{total} 项</span>
+              </div>
+              <div className="night-requirement-list">
+                {loading ? (
+                  <Skeleton active />
+                ) : (
+                  projectRows.map((row) => (
+                    <div
+                      className="night-requirement-item"
+                      key={row.id}
+                      data-selected={row.id === currentRow?.id}
+                    >
+                      <button
+                        type="button"
+                        className="night-requirement-select"
+                        aria-current={row.id === currentRow?.id}
+                        onClick={() => setHighlighted(row.id)}
+                      >
+                        <span className="night-asset-heading">
+                          <small title={row.id}>
+                            {row.businessNumber ?? row.id.slice(0, 8)} · v
+                            {row.latestVersionNo}
+                          </small>
                           <StatusTag
                             tone={
-                              item.lifecycle === 'archived'
+                              archived
                                 ? 'neutral'
-                                : item.inactive
+                                : row.inactive
                                   ? 'warning'
                                   : 'success'
                             }
                           >
-                            {statusLabel(item)}
+                            {statusLabel(row)}
                           </StatusTag>
-                        </td>
-                        <td>
-                          <div className="avatars">
-                            {item.participantPreview.map((person) => (
-                              <span
-                                className="avatar"
-                                key={person.id}
-                                title={`${person.displayName}（${person.account}）`}
-                                aria-label={`${person.displayName}（${person.account}）`}
-                              >
-                                {person.displayName.slice(0, 2) ||
-                                  person.account.slice(0, 2)}
-                              </span>
-                            ))}
-                          </div>
-                          <div className="sub">
-                            {item.participantCount} 人参与
-                          </div>
-                        </td>
-                        <td>
-                          <BeijingTime value={item.businessUpdatedAt} />
-                        </td>
-                        <td>
-                          <div className="row wrap">
+                        </span>
+                        <strong>{row.title}</strong>
+                        <span className="night-asset-heading">
+                          <span className="avatars">
+                            {row.participantPreview
+                              .slice(0, 2)
+                              .map((person) => (
+                                <span
+                                  className="avatar"
+                                  key={person.id}
+                                  title={
+                                    person.displayName + ' · ' + person.account
+                                  }
+                                >
+                                  {person.displayName.slice(0, 1)}
+                                </span>
+                              ))}
+                            <small>{row.participantCount} 人</small>
+                          </span>
+                          <small>
+                            {formatBeijingTime(row.businessUpdatedAt, true)}
+                          </small>
+                        </span>
+                      </button>
+                      <Dropdown
+                        trigger={['click']}
+                        classNames={{ root: 'compact-action-menu' }}
+                        menu={{
+                          items: [
+                            { key: 'open', label: '查看需求详情' },
+                            { key: 'people', label: '管理参与人' },
+                            { key: 'ui', label: '查看 UI 用例' },
+                            { key: 'api', label: '查看接口用例' },
+                            { key: 'issues', label: '查看缺陷' },
+                          ],
+                          onClick: ({ key }) => {
+                            if (key === 'ui' || key === 'api')
+                              cases(
+                                row,
+                                {
+                                  id: row.latestVersionId,
+                                  versionNo: row.latestVersionNo,
+                                },
+                                key === 'ui' ? 'UI' : 'API',
+                              );
+                            else if (key === 'issues')
+                              window.location.hash =
+                                'issues?projectId=' +
+                                project.id +
+                                '&requirementId=' +
+                                row.id;
+                            else openCurrent(row.id);
+                          },
+                        }}
+                      >
+                        <Button
+                          aria-label={'需求操作 · ' + row.title}
+                          size="small"
+                          type="text"
+                          icon={<EllipsisOutlined />}
+                        />
+                      </Dropdown>
+                    </div>
+                  ))
+                )}
+                {!loading && !requirements.length && (
+                  <p className="caption">没有匹配的需求</p>
+                )}
+              </div>
+              {!error && (
+                <QueryPagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={total}
+                  unit="个需求"
+                  onChange={(next, size) => {
+                    setPage(next);
+                    setPageSize(size);
+                    setHighlighted(undefined);
+                    document
+                      .querySelector('.night-requirement-list')
+                      ?.scrollTo(0, 0);
+                  }}
+                />
+              )}
+            </aside>
+            <article className="night-requirement-overview">
+              {loading ? (
+                <Skeleton active />
+              ) : error ? (
+                <Alert
+                  type="error"
+                  title={error}
+                  action={<Button onClick={() => void load()}>重新读取</Button>}
+                />
+              ) : !currentRow ? (
+                <ResultListState
+                  state="empty"
+                  title="没有匹配的需求"
+                  description="可以调整状态、参与范围或搜索条件。"
+                  action={
+                    <Button
+                      onClick={() => {
+                        clearResultFilters();
+                        setParticipation('all');
+                      }}
+                    >
+                      重置筛选
+                    </Button>
+                  }
+                />
+              ) : (
+                <>
+                  <div className="night-asset-heading">
+                    <Space wrap>
+                      <Tag>
+                        {currentRow.businessNumber ?? currentRow.id.slice(0, 8)}
+                      </Tag>
+                      <StatusTag
+                        tone={
+                          archived
+                            ? 'neutral'
+                            : currentRow.inactive
+                              ? 'warning'
+                              : 'success'
+                        }
+                      >
+                        {statusLabel(currentRow)}
+                      </StatusTag>
+                    </Space>
+                    <Space>
+                      <Button
+                        size="small"
+                        type="link"
+                        onClick={() => openCurrent(currentRow.id)}
+                      >
+                        查看需求
+                      </Button>
+                      {directory.find((entry) => entry.id === currentRow.id)
+                        ?.versions.length ? (
+                        <Dropdown
+                          trigger={['click']}
+                          menu={{
+                            items:
+                              directory
+                                .find((entry) => entry.id === currentRow.id)
+                                ?.versions.map((v) => ({
+                                  key: v.id,
+                                  label:
+                                    '资料 v' +
+                                    v.versionNo +
+                                    (v.id === currentRow.latestVersionId
+                                      ? ' · 当前'
+                                      : ''),
+                                })) ?? [],
+                            onClick: ({ key }) => {
+                              if (key === currentRow.latestVersionId)
+                                openCurrent(currentRow.id);
+                              else {
+                                setHistoricalVersionId(key);
+                                setSelectedId(currentRow.id);
+                              }
+                            },
+                          }}
+                        >
+                          <Button size="small" type="text">
+                            版本历史
+                          </Button>
+                        </Dropdown>
+                      ) : null}
+                    </Space>
+                  </div>
+                  <h2>{currentRow.title}</h2>
+                  <Space wrap className="caption">
+                    <BeijingTime value={currentRow.businessUpdatedAt} />
+                    <span>资料版本 v{currentRow.latestVersionNo}</span>
+                    <span>
+                      {selectedOverview?.participants
+                        .map((person) => person.displayName)
+                        .join('、') || currentRow.participantCount + ' 人参与'}
+                    </span>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => openCurrent(currentRow.id)}
+                    >
+                      管理参与人
+                    </Button>
+                  </Space>
+                  <div className="night-asset-links">
+                    <Button
+                      onClick={() =>
+                        cases(
+                          currentRow,
+                          {
+                            id: currentRow.latestVersionId,
+                            versionNo: currentRow.latestVersionNo,
+                          },
+                          'UI',
+                        )
+                      }
+                    >
+                      查看 UI 用例 · {currentRow.uiCaseCount}
+                    </Button>
+                    <Button
+                      onClick={() =>
+                        cases(
+                          currentRow,
+                          {
+                            id: currentRow.latestVersionId,
+                            versionNo: currentRow.latestVersionNo,
+                          },
+                          'API',
+                        )
+                      }
+                    >
+                      查看接口用例 · {currentRow.apiCaseCount}
+                    </Button>
+                    <Button
+                      href={
+                        '#issues?projectId=' +
+                        project.id +
+                        '&requirementId=' +
+                        currentRow.id
+                      }
+                    >
+                      查看缺陷
+                    </Button>
+                  </div>
+                  {overviewError ? (
+                    <Alert type="error" title={overviewError} />
+                  ) : !selectedOverview ? (
+                    <Skeleton active />
+                  ) : (
+                    <>
+                      <div className="night-asset-heading">
+                        <h3>
+                          需求资料 · v
+                          {selectedOverview.currentVersion.versionNo}
+                        </h3>
+                        {canEdit &&
+                          selectedOverview.requirement.lifecycle !==
+                            'archived' && (
                             <Button
-                              className="btn small"
                               size="small"
-                              onClick={() => openCurrent(item.id)}
-                            >
-                              查看需求
-                            </Button>
-                            <Button
-                              className="btn small"
-                              size="small"
-                              onClick={() =>
-                                cases(
-                                  item,
-                                  {
-                                    id: item.latestVersionId,
-                                    versionNo: item.latestVersionNo,
-                                  },
-                                  'UI',
+                              type="link"
+                              disabled={
+                                mutating ||
+                                pendingDeletions.records.some(
+                                  (r) => r.requirementId === currentRow.id,
                                 )
                               }
+                              onClick={() => {
+                                setComposerRequirement({
+                                  requirement: selectedOverview.requirement,
+                                  currentVersion:
+                                    selectedOverview.currentVersion,
+                                });
+                                setComposerOpen(true);
+                              }}
                             >
-                              查看用例
+                              更新需求资料
                             </Button>
-                          </div>
-                          <div className="sub">
-                            UI {item.uiCaseCount} · 接口 {item.apiCaseCount}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={5}>
-                        {error ? (
-                          <ResultListState
-                            state="error"
-                            title="需求列表读取失败"
-                            description={error}
-                            action={
-                              <Button onClick={() => void load()}>
-                                重新读取
+                          )}
+                      </div>
+                      {selectedOverview.currentVersion.summary && (
+                        <p className="night-material-summary">
+                          {selectedOverview.currentVersion.summary}
+                        </p>
+                      )}
+                      {selectedOverview.currentVersion.materials.map((m) => (
+                        <div key={m.id} className="night-material">
+                          <strong>{m.originalName}</strong>
+                          {m.sourceLink ? (
+                            <a
+                              href={m.sourceLink}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              查看来源链接
+                            </a>
+                          ) : m.fileResourceId ? (
+                            <Space>
+                              <Button
+                                type="link"
+                                size="small"
+                                onClick={() => setPreview(m)}
+                              >
+                                预览
                               </Button>
-                            }
-                          />
-                        ) : appliedSearch || status !== 'all' ? (
-                          <ResultListState
-                            state="no-match"
-                            title={
-                              archived
-                                ? '没有匹配的已归档需求'
-                                : '没有匹配的需求'
-                            }
-                            description={noMatchingResultsHint}
-                          />
-                        ) : (
-                          <ResultListState
-                            state="empty"
-                            title={
-                              participation === 'mine'
-                                ? '暂无我参与的需求'
-                                : '暂无需求'
-                            }
-                            description={
-                              participation === 'mine'
-                                ? '可切换需求范围查看其他有权限的需求。'
-                                : canEdit
-                                  ? '新增需求后可上传资料并设计用例。'
-                                  : undefined
-                            }
-                          />
-                        )}
-                      </td>
-                    </tr>
+                              <Button
+                                type="text"
+                                aria-label={'下载原件 · ' + m.originalName}
+                                icon={<DownloadOutlined />}
+                                onClick={() => {
+                                  if (m.fileResourceId)
+                                    void downloadPrivateFile(
+                                      m.fileResourceId,
+                                      m.originalName,
+                                    ).catch((failure: unknown) =>
+                                      message.error(describeError(failure)),
+                                    );
+                                }}
+                              />
+                            </Space>
+                          ) : (
+                            <span>当前材料不可用</span>
+                          )}
+                        </div>
+                      ))}
+                      <details className="caption technical-details">
+                        <summary>版本校验信息</summary>
+                        <code>
+                          {selectedOverview.currentVersion.materialSetDigest}
+                        </code>
+                      </details>
+                    </>
                   )}
-                </tbody>
-              </table>
-            </div>
-            {!error && total > 0 && (
-              <QueryPagination
-                page={page}
-                pageSize={pageSize}
-                total={total}
-                unit="个需求"
-                onChange={(next, size) => {
-                  setLoading(true);
-                  setPage(next);
-                  setPageSize(size);
-                  document
-                    .querySelector('.requirement-list-card')
-                    ?.scrollIntoView({ block: 'start' });
-                }}
-              />
-            )}
+                </>
+              )}
+            </article>
           </div>
         </div>
       </section>

@@ -35,11 +35,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--subtle);
+  min-height: 30px;
+  max-width: 100%;
   color: var(--muted);
   overflow-x: auto;
   white-space: nowrap;
@@ -60,7 +57,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 70px;
+  min-height: 56px;
   padding-block: 12px;
 }
 
@@ -72,6 +69,8 @@
 }
 
 .api-catalog-section-head h2 {
+  font-size: 16px;
+  font-weight: 650;
   overflow-wrap: anywhere;
 }
 
@@ -159,57 +158,12 @@
   border-bottom: 1px solid var(--line);
 }
 
-.api-automation-editor .api-automation-toolbar {
-  padding-block: 5px 9px;
-}
-
 .api-automation-editor .api-automation-evidence-toggle {
   margin-inline-start: auto;
 }
 
-.api-automation-editor .api-automation-split {
-  grid-template-columns: minmax(0, 1fr) minmax(205px, 27%);
-  padding: 0;
-  gap: 9px;
-}
-
-.api-automation-editor .api-automation-split[data-evidence-collapsed] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.api-automation-editor.api-immersive-content .api-proto-fields {
-  grid-template-columns: minmax(132px, 27%) minmax(0, 1fr);
-  gap: 8px;
-}
-
-.api-automation-editor
-  .api-automation-split[data-evidence-collapsed]
-  .api-proto-fields {
-  grid-template-columns: minmax(
-      132px,
-      calc((100% - max(205px, 27%) - 9px) * 0.27)
-    ) minmax(0, 1fr);
-}
-
 .api-automation-editor .workbench-request-card {
   min-width: 0;
-}
-
-.api-automation-editor .api-proto-pane-heading {
-  padding-inline: 8px;
-}
-
-@container (max-width: 730px) {
-  .api-automation-editor .api-automation-split {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
-
-  .api-automation-editor
-    .api-automation-split[data-evidence-collapsed]
-    .api-proto-fields {
-    grid-template-columns: minmax(132px, 27%) minmax(0, 1fr);
-  }
 }
 
 @container (max-width: 540px) {
@@ -218,13 +172,6 @@
   }
 
   .api-catalog-form-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .api-automation-editor.api-immersive-content .api-proto-fields,
-  .api-automation-editor
-    .api-automation-split[data-evidence-collapsed]
-    .api-proto-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }

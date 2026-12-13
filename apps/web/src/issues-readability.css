@@ -14,12 +14,6 @@
 .issue-review-snapshot {
   margin-block: 8px;
 }
-.issue-source-files {
-  margin-top: 10px;
-}
-.issue-source-files summary {
-  cursor: pointer;
-}
 .issue-human-review-evidence {
   display: grid;
   gap: 9px;
@@ -61,14 +55,6 @@
 
 .issue-list-summary {
   padding: 12px 14px 0;
-}
-.issue-list-summary .stats {
-  margin-top: 9px;
-  gap: 9px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.issue-list-summary .mini-stat {
-  padding: 7px 11px;
 }
 .issue-query-tabs {
   padding: 3px 14px 0;
@@ -163,14 +149,12 @@
 .issue-query-table td,
 .issue-query-table th {
   text-align: left;
-  padding: 9px 7px;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 .issue-query-table thead th {
   background: var(--subtle);
   color: var(--muted);
-  font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
 }
@@ -184,8 +168,6 @@
   text-align: left;
   padding: 0;
   justify-content: start;
-  font-weight: 650;
-  color: var(--text);
 }
 .issue-query-table .caption {
   font-size: 12px;

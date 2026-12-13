@@ -648,7 +648,11 @@ export function ArchivedConversationsPanel() {
         size="small"
         dataSource={rows}
         loading={loading}
-        pagination={{ pageSize: 15 }}
+        pagination={{
+          defaultPageSize: 10,
+          hideOnSinglePage: true,
+          showSizeChanger: false,
+        }}
         locale={{
           emptyText:
             loading || error ? (
@@ -724,7 +728,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
     query: '',
     projectId: 'all',
     page: 1,
-    pageSize: 20,
+    pageSize: 10,
   });
   const [refreshCount, setRefreshCount] = useState(0);
   const [read, setRead] = useState<{

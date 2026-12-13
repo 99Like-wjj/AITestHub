@@ -1,4 +1,5 @@
 import { compactSelectAlign } from './compact-select';
+import { createPortal } from 'react-dom';
 import {
   useLibraryRead,
   useLibraryPaging,
@@ -60,6 +61,7 @@ import {
   statusLabels,
 } from './api-catalog-definition';
 import { ApiCatalogImportDialog } from './api-catalog-import';
+import { ApiDirectoryActions } from './api-directory-actions';
 import { ApiScriptLibraryPanel } from './api-script-library';
 import { CatalogDiagnosticLookup } from './api-draft-debugger';
 import { ApiStageFields } from './api-stage-fields';
@@ -86,6 +88,7 @@ import { BeijingListTime, BeijingTime } from './beijing-time';
 import type { Project } from './types';
 import { canEditProjectAssets } from './project-access';
 import './api-assets-workbench.css';
+import './night-api.css';
 
 type CatalogTab =
   'document' | 'edit' | 'debug' | 'cases' | 'mock' | 'revisions';
@@ -229,6 +232,7 @@ export function ApiCatalogPage({
   onNavigate: (hash: string) => void;
 }) {
   const [assetView, setAssetView] = useState(readApiAssetView);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const sync = () => setAssetView(readApiAssetView());
     window.addEventListener('hashchange', sync);
@@ -241,13 +245,37 @@ export function ApiCatalogPage({
   function changeAssetView(view: string) {
     const picked = apiAssetViews.find((item) => item === view);
     if (!picked) return;
-    setAssetView(picked);
-    onNavigate(apiAssetHash(project.id, picked));
+    requestNavigation(() => {
+      setAssetView(picked);
+      onNavigate(apiAssetHash(project.id, picked));
+    });
   }
   return (
     <>
-      <PageHeading primaryLayout title="接口管理" />
+      <PageHeading
+        primaryLayout
+        title="接口管理"
+        actions={
+          assetView === 'catalog' ? <div ref={setToolbarHost} /> : undefined
+        }
+      />
       <Tabs
+        className="night-api-catalog-tabs"
+        tabBarExtraContent={
+          <Button
+            type="link"
+            onClick={() =>
+              requestNavigation(() =>
+                onNavigate(
+                  '#api-regression?' +
+                    new URLSearchParams({ projectId: project.id }),
+                ),
+              )
+            }
+          >
+            自动化测试
+          </Button>
+        }
         activeKey={assetView}
         destroyOnHidden={false}
         onChange={changeAssetView}
@@ -257,6 +285,7 @@ export function ApiCatalogPage({
             label: '接口目录',
             children: (
               <ApiCatalogView
+                toolbarHost={toolbarHost}
                 project={project}
                 userId={userId}
                 onNavigate={onNavigate}
@@ -285,9 +314,11 @@ function ApiCatalogView({
   project,
   userId,
   onNavigate,
+  toolbarHost,
 }: {
   project: Project;
   userId: string;
+  toolbarHost: HTMLDivElement | null;
   onNavigate: (hash: string) => void;
 }) {
   const { message } = App.useApp();
@@ -336,6 +367,10 @@ function ApiCatalogView({
   );
   const index = directory.data ?? directory.previous;
   const nodes = index?.nodes ?? [];
+  const byId = useMemo(
+    () => new Map(index?.nodes.map((node) => [node.id, node])),
+    [index],
+  );
   const loading = directory.pending && !index;
   const error = directory.error;
   const selected =
@@ -470,6 +505,89 @@ function ApiCatalogView({
       parentId,
     });
   }
+  // Opening a directory editor requires its own current stage definitions.
+  // A context action must never borrow the currently selected node's settings.
+  const [organizing, setOrganizing] = useState<string>();
+  useEffect(() => {
+    if (!organizing || !allowed) return;
+    const controller = new AbortController();
+    void api(
+      base + '/nodes/' + organizing,
+      { signal: controller.signal },
+      apiCatalogGetResultSchema,
+    ).then(
+      (entry) => {
+        if (controller.signal.aborted) return;
+        setOrganizing(undefined);
+        if (
+          entry.node.id !== organizing ||
+          entry.node.projectId !== project.id
+        ) {
+          void message.error('目录项已变化，请重新打开。');
+          return;
+        }
+        setDialog({
+          kind: 'organize',
+          session: crypto.randomUUID(),
+          node: entry.node,
+          directoryStages: entry.directoryStages,
+          directoryProviders: entry.directoryProviders,
+        });
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setOrganizing(undefined);
+        void message.error(describeError(failure));
+      },
+    );
+    return () => controller.abort();
+  }, [organizing, allowed, base, project.id, message]);
+  useEffect(() => {
+    setOrganizing(undefined);
+  }, [route.id, route.revisionId]);
+  function directoryActions(entry: ExplorerNode) {
+    const node = byId.get(entry.id);
+    if (!node || !allowed || save.pending || save.uncertain || route.revisionId)
+      return null;
+    const nextKind = node.kind === 'module' ? 'folder' : 'interface';
+    function withDraft(action: () => void) {
+      requestNavigation(() => {
+        setDraft(savedDraft);
+        setRestoredFrom(undefined);
+        action();
+      });
+    }
+    return (
+      <ApiDirectoryActions
+        title={node.title}
+        create={
+          node.kind !== 'interface' && !node.archivedAt
+            ? {
+                label: '新建' + nodeTitle(nextKind),
+                run: () => withDraft(() => create(nextKind, node.id)),
+              }
+            : undefined
+        }
+        menu={[
+          {
+            label:
+              node.kind === 'interface'
+                ? '名称与归属'
+                : '管理' + nodeTitle(node.kind),
+            run: () => withDraft(() => setOrganizing(node.id)),
+          },
+          ...(node.kind === 'interface' && !node.archivedAt
+            ? [
+                {
+                  label: '编辑接口定义',
+                  run: () => select(node.id, undefined, 'edit'),
+                },
+              ]
+            : []),
+        ]}
+      />
+    );
+  }
   function changed(node?: ApiCatalogNode) {
     setSavedDraft(draft);
     setRestoredFrom(undefined);
@@ -602,30 +720,33 @@ function ApiCatalogView({
   }
   return (
     <>
-      <div className="toolbar mb api-asset-toolbar">
-        <Button type="text" onClick={() => setHistory(true)}>
-          请求历史
-        </Button>
-        <Button
-          icon={<UploadOutlined />}
-          disabled={!allowed || !folders.length}
-          onClick={() =>
-            setDialog({ kind: 'import', session: crypto.randomUUID() })
-          }
-        >
-          导入 OpenAPI
-        </Button>
-        <Button
-          className="api-asset-create"
-          type="primary"
-          icon={<PlusOutlined />}
-          disabled={!allowed || !folders.length}
-          onClick={() => create('interface', folder ?? undefined)}
-        >
-          新建接口
-        </Button>
-      </div>
-      <div className="requirement-directory-layout api-assets-layout">
+      {toolbarHost &&
+        createPortal(
+          <div className="toolbar api-asset-toolbar">
+            <Button type="text" onClick={() => setHistory(true)}>
+              请求历史
+            </Button>
+            <Button
+              icon={<UploadOutlined />}
+              disabled={!allowed || !folders.length}
+              onClick={() =>
+                setDialog({ kind: 'import', session: crypto.randomUUID() })
+              }
+            >
+              导入 OpenAPI
+            </Button>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              disabled={!allowed || !folders.length}
+              onClick={() => create('interface', folder ?? undefined)}
+            >
+              新建接口
+            </Button>
+          </div>,
+          toolbarHost,
+        )}
+      <div className="requirement-directory-layout api-assets-layout night-api-library">
         <RequirementDirectory
           title="接口目录"
           search={search}
@@ -654,6 +775,7 @@ function ApiCatalogView({
               selected={route.id ?? 'all'}
               search={search}
               storageKey={`explorer:catalog:${userId}:${project.id}`}
+              renderAction={directoryActions}
               onSelect={(id) => select(id === 'all' ? null : id)}
             />
           )}
@@ -1190,6 +1312,16 @@ function ApiCatalogView({
           onClose={() => setDialog(undefined)}
           onApplied={(created) => changed(created[0])}
         />
+      )}
+      {organizing && (
+        <Modal
+          open
+          title="读取目录项"
+          footer={null}
+          onCancel={() => setOrganizing(undefined)}
+        >
+          <Skeleton active />
+        </Modal>
       )}
       {dialog?.kind === 'diagnostic' && (
         <CatalogDiagnosticSourceDialog

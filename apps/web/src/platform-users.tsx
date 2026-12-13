@@ -55,7 +55,7 @@ export function PlatformUsers({
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [includeRemoved, setIncludeRemoved] = useState(false);
   const [removals, setRemovals] = useState<AccountRemovalIntent[]>([]);
@@ -400,18 +400,22 @@ export function PlatformUsers({
               />
             ),
         }}
-        pagination={{
-          current: page,
-          pageSize,
-          total,
-          showSizeChanger: true,
-          pageSizeOptions: [20, 50, 100],
-          showTotal: (count) => '共 ' + count + ' 个账号',
-          onChange: (next, size) => {
-            setPage(next);
-            setPageSize(size);
-          },
-        }}
+        pagination={
+          total <= 10
+            ? false
+            : {
+                current: page,
+                pageSize,
+                total,
+                showSizeChanger: true,
+                pageSizeOptions: [10, 20, 50, 100],
+                showTotal: (count) => '共 ' + count + ' 个账号',
+                onChange: (next, size) => {
+                  setPage(size === pageSize ? next : 1);
+                  setPageSize(size);
+                },
+              }
+        }
         scroll={{ x: 700 }}
         columns={[
           { title: '姓名', dataIndex: 'displayName' },

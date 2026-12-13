@@ -1,3 +1,4 @@
+import { NightBrand } from './night-navigation';
 import { useState } from 'react';
 import { Alert, Button, Form, Input, Space } from 'antd';
 import { api, describeError } from './api';
@@ -100,11 +101,9 @@ export function AuthPage({
   }[mode];
   return (
     <main className="auth-page">
-      <section className="auth-visual" aria-label="AITestHub">
-        <img src="/brand-f-horizontal.png" alt="AITestHub" />
-      </section>
       <section className="auth-form-wrap">
         <div className="auth-form">
+          <NightBrand />
           <h1>{title}</h1>
           {mode === 'register' && (
             <p className="caption">

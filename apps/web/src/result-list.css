@@ -69,18 +69,6 @@
   }
 }
 
-.record-list-card {
-  min-inline-size: 0;
-}
-
-.record-list-card > .between {
-  flex-wrap: wrap;
-}
-
-.record-list-card > .between > .grow {
-  min-inline-size: min(100%, 280px);
-}
-
 .result-filter-summary {
   margin-inline-start: auto;
 }

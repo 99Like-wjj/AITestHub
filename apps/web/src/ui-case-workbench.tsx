@@ -1,5 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Fragment } from 'react';
+import { NightPaneGrip } from './night-pane';
+import {
+  ModuleActionMenu,
+  SceneActionMenu,
+  type SceneAction,
+} from './ui-case-actions';
+import {
+  FullscreenOutlined,
+  FullscreenExitOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  PlusOutlined,
+  LeftOutlined,
+  RightOutlined,
+  MoreOutlined,
+} from '@ant-design/icons';
 import { groupDirectory } from './asset-directory';
 import {
   readSuggestionDrafts,
@@ -168,6 +183,12 @@ export function UiCaseWorkbench({
   onScene,
   onRevision,
   onChanged,
+  canWrite,
+  onGroup,
+  onSceneAction,
+  onAddScene,
+  onAdd,
+  onEdit,
 }: {
   scope: CaseScope;
   projectName: string;
@@ -186,7 +207,17 @@ export function UiCaseWorkbench({
   onScene: (sceneId: string) => void;
   onRevision: (revisionId?: string) => void;
   onChanged: () => Promise<void>;
+  canWrite: boolean;
+  onGroup: (id?: string) => void;
+  onSceneAction: (scene: Asset, op: SceneAction) => void;
+  onAddScene: (id: string) => void;
+  onAdd: (scene?: Asset) => void;
+  onEdit: (asset: Asset) => void;
 }) {
+  const [parentReview, setParentReview] = useState<Asset>();
+  const [wide, setWide] = useState(false);
+  const [autoNext, setAutoNext] = useState(true);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState<Detail>();
@@ -337,7 +368,7 @@ export function UiCaseWorkbench({
   const activeId = active?.id;
   const activeRevision = active?.revisionId;
   const activeRowVersion = active?.rowVersion;
-  const displayedRows = cases.filter(
+  const matches = cases.filter(
     (asset) =>
       (filter === 'all' || caseStage(asset) === filter) &&
       [
@@ -348,6 +379,17 @@ export function UiCaseWorkbench({
       ].some((value) =>
         value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
       ),
+  );
+  const sceneOrder = new Map(sceneAssets.map((asset, i) => [asset.id, i]));
+  const displayedRows = groupDirectory(
+    matches,
+    (asset) => asset.module ?? sceneModules.get(asset.parentId ?? ''),
+  ).flatMap((group) =>
+    group.rows.sort(
+      (a, b) =>
+        (sceneOrder.get(a.parentId ?? '') ?? Infinity) -
+        (sceneOrder.get(b.parentId ?? '') ?? Infinity),
+    ),
   );
   const position = displayedRows.findIndex((asset) => asset.id === activeId);
   const visibleSceneIds = new Set(displayedRows.map((asset) => asset.parentId));
@@ -498,7 +540,7 @@ export function UiCaseWorkbench({
   const latestRevision = focusedDetail?.asset.revisionId;
   const revisionId = requestedRevision ?? latestRevision;
   const earlier = Boolean(
-    latestRevision && revisionId && latestRevision !== revisionId,
+    requestedRevision && requestedRevision !== latestRevision,
   );
   const writable = tester && !readonly && !earlier && !currentAsset?.removedAt;
   const displayedReview =
@@ -593,6 +635,15 @@ export function UiCaseWorkbench({
   const sourceInScope =
     origin && cases.some((asset) => asset.id === origin.caseId);
   const openedRevision = revisions.find((entry) => entry.id === revisionId);
+  const activeParents =
+    active && !earlier && !readonly
+      ? assets.filter(
+          (item) =>
+            !item.removedAt &&
+            ((item.targetType === 'scenario' && item.id === active.parentId) ||
+              (item.targetType === 'set' && item.id === active.setId)),
+        )
+      : [];
   const displayTitle = openedRevision?.content.title ?? active?.title;
   const nextCandidate = displayedRows[position + 1];
   const previousCandidate = displayedRows[position - 1];
@@ -600,6 +651,74 @@ export function UiCaseWorkbench({
   function select(id: string) {
     if (!busy && !approving) onCase(id);
   }
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.isComposing ||
+        busy ||
+        approving ||
+        loading ||
+        scopePlan ||
+        approvalConfirmation
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          'input,textarea,select,[contenteditable=true],[role=combobox],.ant-dropdown,.ant-modal,.ant-drawer',
+        )
+      )
+        return;
+      if (
+        document.querySelector(
+          '.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-dropdown:not(.ant-dropdown-hidden)',
+        )
+      )
+        return;
+      const candidate =
+        event.key.toLowerCase() === 'j'
+          ? nextCandidate
+          : event.key.toLowerCase() === 'k'
+            ? previousCandidate
+            : undefined;
+      if (candidate) {
+        event.preventDefault();
+        onCase(candidate.id);
+      }
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [
+    nextCandidate,
+    previousCandidate,
+    busy,
+    approving,
+    loading,
+    scopePlan,
+    approvalConfirmation,
+    onCase,
+  ]);
+  useLayoutEffect(() => {
+    if (loading) return;
+    const reader = document.querySelector<HTMLElement>(
+      '[data-ui-case-workbench] .ui-case-reader-content',
+    );
+    if (reader) reader.scrollTop = 0;
+    const item = document.querySelector<HTMLElement>(
+      '[data-ui-case-workbench] .ui-case-tree [aria-current="true"]',
+    );
+    for (
+      let group = item?.closest('details');
+      group;
+      group = group.parentElement?.closest('details')
+    )
+      group.open = true;
+    item?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, activeScene?.id, loading, wide]);
   async function acceptReceipt(
     record: ApprovalRecovery,
     result: ApprovalReceipt,
@@ -772,6 +891,21 @@ export function UiCaseWorkbench({
       }
       setRecovery(record);
       await acceptReceipt(record, result, omitted);
+      if (
+        mode === 'single' &&
+        autoNext &&
+        activeId &&
+        result.results.some(
+          (row) => row.id === activeId && row.status === 'approved',
+        ) &&
+        approvalMounted.current
+      ) {
+        const pending = [
+          ...displayedRows.slice(position + 1),
+          ...displayedRows.slice(0, Math.max(0, position)),
+        ].find((row) => row.id !== activeId && caseStage(row) !== 'approved');
+        if (pending) onCase(pending.id);
+      }
     } catch (failure: unknown) {
       setApprovalError(describeError(failure));
     } finally {
@@ -833,40 +967,108 @@ export function UiCaseWorkbench({
 
   return (
     <section className="ui-case-workbench" data-ui-case-workbench>
+      {parentReview && (
+        <Modal
+          open
+          title={
+            (parentReview.targetType === 'set' ? '测试集意见' : '场景意见') +
+            ' · ' +
+            parentReview.title
+          }
+          footer={null}
+          onCancel={() => setParentReview(undefined)}
+          mask={{ closable: false }}
+          width={710}
+        >
+          <AssetReviewPanel
+            key={parentReview.id + parentReview.revisionId}
+            projectId={scope.projectId}
+            asset={parentReview}
+            revisionId={parentReview.revisionId}
+            tester={
+              tester &&
+              !readonly &&
+              !earlier &&
+              activeParents.some(
+                (p) =>
+                  p.id === parentReview.id &&
+                  p.revisionId === parentReview.revisionId,
+              )
+            }
+            onChanged={async () => {
+              await onChanged();
+              setParentReview(undefined);
+            }}
+          />
+        </Modal>
+      )}
       <StandaloneWorkbenchHeader
-        title="UI 用例工作台"
-        projectName={projectName}
+        title="用例评审"
+        projectName={
+          projectName + '　/　' + scope.title + ' · v' + scope.versionNo
+        }
         backLabel="返回 UI 用例管理"
         onBack={onBack}
         backDisabled={busy || approving}
       />
       <div className="ui-case-workbench-main">
         <header className="ui-case-workbench-heading">
-          <div>
-            <div className="row wrap">
-              <h1>{scope.title}</h1>
-              <UiRequirementBasis scope={scope} cases={cases} />
-            </div>
-            <p className="caption">
-              {scope.historical && `资料快照 v${scope.versionNo} · `}
-              {sceneAssets.length} 个场景 · {cases.length} 条 UI 用例
-              {readonly && ' · 只读'}
-            </p>
+          <div className="night-review-progress">
+            <Button
+              size="small"
+              type="text"
+              icon={wide ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              aria-label={wide ? '展开目录' : '收起目录'}
+              onClick={() => setWide(!wide)}
+            />
+            <strong>评审进度</strong>
+            <progress
+              value={cases.filter((c) => caseStage(c) === 'approved').length}
+              max={Math.max(1, cases.length)}
+            />
+            <span>
+              {cases.filter((c) => caseStage(c) === 'approved').length} /{' '}
+              {cases.length} 已通过
+            </span>
+            {scope.historical && <Tag>资料快照 v{scope.versionNo}</Tag>}
+            {readonly && <Tag>只读</Tag>}
+            <UiRequirementBasis scope={scope} cases={cases} />
           </div>
-          <Space wrap>
-            {tester && !readonly && (
+          <div className="night-review-actions">
+            {writable && (
               <Button
-                disabled={
-                  !eligibleForReview.length || busy || approving || !!recovery
-                }
-                onClick={() =>
-                  void approveCases(eligibleForReview, 'remaining')
-                }
+                size="small"
+                icon={<MoreOutlined />}
+                aria-expanded={batchOpen}
+                onClick={() => setBatchOpen(!batchOpen)}
               >
-                评审通过本需求版本剩余用例（{eligibleForReview.length}）
+                批量审批{selected.length ? ' · ' + selected.length : ''}
               </Button>
             )}
             <Button
+              size="small"
+              icon={wide ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+              onClick={() => setWide(!wide)}
+            >
+              {wide ? '退出全宽' : '全宽阅读'}
+            </Button>
+            {canWrite && !readonly && !earlier && (
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                disabled={busy || approving || !sceneAssets.length}
+                onClick={() =>
+                  onAdd(
+                    activeScene ??
+                      sceneAssets.find((row) => row.id === active?.parentId),
+                  )
+                }
+              >
+                新增用例
+              </Button>
+            )}
+            <Button
+              size="small"
               type="primary"
               icon={<CalendarOutlined />}
               aria-label="预览执行范围"
@@ -883,18 +1085,37 @@ export function UiCaseWorkbench({
               预览执行范围
               {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
             </Button>
-          </Space>
+            <kbd>J / K</kbd>
+            <Button
+              size="small"
+              type="text"
+              aria-label="上一条"
+              title="上一条 · K"
+              icon={<LeftOutlined />}
+              disabled={busy || approving || position <= 0}
+              onClick={() => previousCandidate && select(previousCandidate.id)}
+            />
+            <span>
+              {position < 0 ? '—' : position + 1} / {displayedRows.length}
+            </span>
+            <Button
+              size="small"
+              type="text"
+              aria-label="下一条"
+              title="下一条 · J"
+              icon={<RightOutlined />}
+              disabled={busy || approving || position < 0 || !nextCandidate}
+              onClick={() => nextCandidate && select(nextCandidate.id)}
+            />
+          </div>
         </header>
-        {writable && !loading && available && (
+        {writable && !loading && available && batchOpen && (
           <div className="ui-case-batch-actions" aria-label="批量审批">
             <Checkbox
               checked={allSelected}
               indeterminate={selected.length > 0 && !allSelected}
               disabled={
-                !eligibleForReview.length ||
-                busy ||
-                approving ||
-                Boolean(recovery)
+                !eligibleForReview.length || busy || approving || !!recovery
               }
               onChange={(event) =>
                 setSelectedCases(
@@ -922,13 +1143,21 @@ export function UiCaseWorkbench({
               </details>
             )}
             <Button
-              type="primary"
               size="small"
               loading={approving}
-              disabled={!selected.length || busy || Boolean(recovery)}
+              disabled={!selected.length || busy || !!recovery}
               onClick={() => void approveCases(selected)}
             >
-              批量审批（{selected.length}）
+              通过所选（{selected.length}）
+            </Button>
+            <Button
+              size="small"
+              disabled={
+                !eligibleForReview.length || busy || approving || !!recovery
+              }
+              onClick={() => void approveCases(eligibleForReview, 'remaining')}
+            >
+              评审通过本需求版本剩余用例（{eligibleForReview.length}）
             </Button>
           </div>
         )}
@@ -1015,36 +1244,26 @@ export function UiCaseWorkbench({
         ) : (
           available && (
             <>
-              <div className="ui-case-metrics">
-                {(Object.entries(filters) as [Filter, string][]).map(
-                  ([key, label]) => (
-                    <button
-                      type="button"
-                      key={key}
-                      aria-pressed={filter === key}
-                      onClick={() => setFilter(key)}
-                    >
-                      <span className="ui-case-measure" data-stage={key}>
-                        <i aria-hidden="true" />
-                        {label}
-                      </span>
-                      <strong>
-                        {key === 'all'
-                          ? cases.length
-                          : cases.filter((asset) => caseStage(asset) === key)
-                              .length}
-                      </strong>
-                    </button>
-                  ),
-                )}
-              </div>
-              <div className="ui-case-workbench-grid">
+              <div className="ui-case-workbench-grid" data-wide={wide}>
                 <aside
                   className="ui-case-workbench-column ui-case-directory"
                   aria-label="场景与用例"
                 >
                   <header className="ui-case-column-head">
                     <h2>场景与用例</h2>
+                    {canWrite &&
+                      !readonly &&
+                      !earlier &&
+                      sceneAssets.length >= 2 && (
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => onGroup()}
+                          disabled={busy || approving}
+                        >
+                          模块分组
+                        </Button>
+                      )}
                     <span aria-live="polite" className="caption">
                       {displayedRows.length} / {cases.length} 条
                     </span>
@@ -1067,17 +1286,52 @@ export function UiCaseWorkbench({
                       onClick={locate}
                     />
                   </div>
+                  <div className="ui-case-metrics">
+                    {(Object.entries(filters) as [Filter, string][]).map(
+                      ([key, label]) => (
+                        <button
+                          type="button"
+                          key={key}
+                          aria-pressed={filter === key}
+                          onClick={() => setFilter(key)}
+                        >
+                          <span className="ui-case-measure" data-stage={key}>
+                            <i aria-hidden="true" />
+                            {label}
+                          </span>
+                          <strong>
+                            {key === 'all'
+                              ? cases.length
+                              : cases.filter(
+                                  (asset) => caseStage(asset) === key,
+                                ).length}
+                          </strong>
+                        </button>
+                      ),
+                    )}
+                  </div>
                   <div className="ui-case-pane-scroll ui-case-tree">
                     {groupDirectory([...visibleSceneIds], (id) =>
                       id ? sceneModules.get(id) : undefined,
                     ).map((module) => (
-                      <Fragment key={module.key}>
+                      <div className="night-scene-group" key={module.key}>
                         {module.title && (
                           <h3 className="ui-case-directory-module">
-                            {module.title}
+                            <span>{module.title}</span>
+                            {canWrite && !readonly && !earlier && (
+                              <ModuleActionMenu
+                                title={module.title}
+                                disabled={busy || approving}
+                                onGroup={() => onGroup(module.key)}
+                                onAdd={() => onAddScene(module.key)}
+                              />
+                            )}
                           </h3>
                         )}
                         {module.rows.map((parentId) => {
+                          const scene = sceneAssets.find(
+                            (entry) => entry.id === parentId,
+                          );
                           const group = displayedRows.filter(
                             (asset) => asset.parentId === parentId,
                           );
@@ -1102,6 +1356,21 @@ export function UiCaseWorkbench({
                                   (scenarios.get(parentId ?? '') ?? '用例场景')
                                 )}{' '}
                                 <small>{group.length}</small>
+                                {scene && canWrite && !readonly && !earlier && (
+                                  <span
+                                    className="night-actions"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <SceneActionMenu
+                                      title={scene.title}
+                                      tester={tester}
+                                      disabled={busy || approving}
+                                      onAction={(op) =>
+                                        onSceneAction(scene, op)
+                                      }
+                                    />
+                                  </span>
+                                )}
                               </summary>
                               {group.map((asset) => (
                                 <div
@@ -1135,7 +1404,8 @@ export function UiCaseWorkbench({
                                   >
                                     <strong>{asset.title}</strong>
                                     <span className="ui-case-directory-revision">
-                                      r{asset.revisionNo}
+                                      {asset.id.slice(0, 8)} · r
+                                      {asset.revisionNo}
                                     </span>
                                     <UiCaseStageBadge
                                       stage={caseStage(asset)}
@@ -1151,7 +1421,7 @@ export function UiCaseWorkbench({
                             </details>
                           );
                         })}
-                      </Fragment>
+                      </div>
                     ))}
                     {!visibleSceneIds.size && (
                       <Empty
@@ -1161,10 +1431,21 @@ export function UiCaseWorkbench({
                     )}
                   </div>
                   <footer className="ui-case-column-foot">
+                    {writable && (
+                      <Button
+                        size="small"
+                        type="primary"
+                        loading={approving}
+                        disabled={!selected.length || busy || !!recovery}
+                        onClick={() => void approveCases(selected)}
+                      >
+                        批量通过{selected.length ? ' ' + selected.length : ''}
+                      </Button>
+                    )}
                     <span>
                       {activeId && position < 0
                         ? '当前用例在筛选之外'
-                        : '目录仅作用于当前工作台范围'}
+                        : sceneAssets.length + ' 个场景'}
                     </span>
                     {(search || filter !== 'all') && (
                       <Button
@@ -1180,6 +1461,7 @@ export function UiCaseWorkbench({
                     )}
                   </footer>
                 </aside>
+                <NightPaneGrip side="left" label="场景与用例目录宽度" />
                 <section
                   className="ui-case-workbench-column ui-case-workbench-reader"
                   aria-label="用例内容"
@@ -1191,26 +1473,16 @@ export function UiCaseWorkbench({
                         ? ''
                         : ' · ' + (position + 1) + ' / ' + displayedRows.length}
                     </h2>
-                    <Space size={4}>
+                    {canWrite && !earlier && !readonly && active && (
                       <Button
                         size="small"
-                        disabled={busy || position <= 0}
-                        onClick={() =>
-                          previousCandidate && select(previousCandidate.id)
-                        }
+                        type="text"
+                        disabled={busy || approving}
+                        onClick={() => onEdit(active)}
                       >
-                        上一条
+                        编辑用例
                       </Button>
-                      <Button
-                        size="small"
-                        disabled={busy || position < 0 || !nextCandidate}
-                        onClick={() =>
-                          nextCandidate && select(nextCandidate.id)
-                        }
-                      >
-                        下一条
-                      </Button>
-                    </Space>
+                    )}
                   </header>
                   <div
                     className="ui-case-pane-scroll ui-case-reader-content"
@@ -1265,7 +1537,15 @@ export function UiCaseWorkbench({
                       <>
                         <div className="ui-case-reading-meta">
                           <span>
-                            {scenarios.get(active.parentId ?? '') ?? '用例场景'}
+                            {[
+                              active.module?.title ??
+                                sceneModules.get(active.parentId ?? '')?.title,
+                              scenarios.get(active.parentId ?? '') ??
+                                '用例场景',
+                              active.id.slice(0, 8),
+                            ]
+                              .filter(Boolean)
+                              .join(' / ')}
                           </span>
                           {earlier ? (
                             <Tag>历史修订</Tag>
@@ -1393,12 +1673,13 @@ export function UiCaseWorkbench({
                     )}
                   </div>
                 </section>
+                <NightPaneGrip side="right" label="评审记录栏宽度" />
                 <aside
                   className="ui-case-workbench-column ui-case-workbench-review"
                   aria-label={activeScene ? '场景意见' : '用例评审'}
                 >
                   <header className="ui-case-column-head">
-                    <h2>{activeScene ? '场景意见' : '用例评审'}</h2>
+                    <h2>{activeScene ? '场景意见' : '评审记录'}</h2>
                     {(readonly || earlier) && <Tag>只读</Tag>}
                   </header>
                   <div className="ui-case-pane-scroll ui-case-review-content">
@@ -1440,6 +1721,8 @@ export function UiCaseWorkbench({
                         onDraft={(value) =>
                           updateDraft(draftKey(currentAsset), value)
                         }
+                        autoNext={autoNext}
+                        onAutoNext={setAutoNext}
                         onBusy={setBusy}
                         onApprove={() =>
                           void approveCases([currentAsset], 'single')
@@ -1457,6 +1740,24 @@ export function UiCaseWorkbench({
                     ) : active && !readError ? (
                       <Skeleton active paragraph={{ rows: 2 }} />
                     ) : null}
+                    {activeParents.length > 0 && (
+                      <div className="night-parent-opinions">
+                        {activeParents.map((parent) => (
+                          <Button
+                            key={parent.id}
+                            size="small"
+                            type="link"
+                            disabled={busy || approving}
+                            title={parent.title}
+                            onClick={() => setParentReview(parent)}
+                          >
+                            {parent.targetType === 'set'
+                              ? '测试集意见'
+                              : '场景意见'}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </aside>
               </div>

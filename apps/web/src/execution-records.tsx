@@ -26,7 +26,7 @@ import {
   ResultFilters,
   ResultListState,
   noMatchingResultsHint,
-  ResultPagination,
+  QueryPagination,
 } from './result-list';
 
 export type ExecutionRecord = z.infer<typeof executionRecordSchema>;
@@ -73,14 +73,15 @@ export function ExecutionRecords({
   onViewPlans: () => void;
   onRun: (id: string) => void;
 }) {
-  const [kind, setKind] = useState<'UI' | 'API'>(() =>
-    new URLSearchParams(window.location.hash.split('?')[1]).get('kind') ===
-    'API'
-      ? 'API'
-      : 'UI',
-  );
+  const [kind, setKind] = useState<'all' | 'UI' | 'API'>(() => {
+    const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+      'kind',
+    );
+    return value === 'API' || value === 'UI' ? value : 'all';
+  });
   const [origin, setOrigin] = useState<'formal' | 'archive'>('formal');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [composing, setComposing] = useState(false);
@@ -131,6 +132,7 @@ export function ExecutionRecords({
       kind,
       origin,
       page,
+      pageSize,
       query,
       state,
     ]);
@@ -140,7 +142,7 @@ export function ExecutionRecords({
     setError(undefined);
     const params = new URLSearchParams({
       page: String(page),
-      pageSize: '20',
+      pageSize: String(pageSize),
       kind: origin === 'archive' ? 'UI' : kind,
       source: origin,
       search: query,
@@ -153,6 +155,14 @@ export function ExecutionRecords({
     )
       .then((response) => {
         if (!controller.signal.aborted && generation === epoch.current) {
+          if (
+            response.page > 1 &&
+            !response.records.length &&
+            response.total <= (response.page - 1) * response.pageSize
+          ) {
+            setPage(Math.max(1, Math.ceil(response.total / response.pageSize)));
+            return;
+          }
           setData(response);
           loadedScope.current = scope;
         }
@@ -176,7 +186,17 @@ export function ExecutionRecords({
           setLoading(false);
       });
     return () => controller.abort();
-  }, [project.id, kind, origin, page, query, state, refresh, refreshKey]);
+  }, [
+    project.id,
+    kind,
+    origin,
+    page,
+    pageSize,
+    query,
+    state,
+    refresh,
+    refreshKey,
+  ]);
   useEffect(() => {
     if (
       loading ||
@@ -209,9 +229,9 @@ export function ExecutionRecords({
   }
   return (
     <>
-      <div className="between mb">
+      <div className="night-delivery-toolbar">
         <div className="segmented" aria-label="执行类型">
-          {(['UI', 'API'] as const).map((value) => (
+          {(['all', 'UI', 'API'] as const).map((value) => (
             <button
               type="button"
               className={`tab ${origin === 'formal' && kind === value ? 'active' : ''}`}
@@ -223,7 +243,7 @@ export function ExecutionRecords({
                 setPage(1);
               }}
             >
-              {value === 'UI' ? 'UI 自主测试' : '接口回归'}
+              {value === 'all' ? '全部' : value}
             </button>
           ))}
           <button
@@ -239,8 +259,6 @@ export function ExecutionRecords({
             独立归档
           </button>
         </div>
-      </div>
-      <div className="mb">
         <ResultFilters
           fullWidth
           search={{
@@ -274,19 +292,6 @@ export function ExecutionRecords({
             }))}
             style={{ minWidth: 150 }}
           />
-          <span className="caption">结果视角</span>
-          <Select
-            aria-label="执行列表结果视角"
-            value={mode}
-            onChange={setMode}
-            style={{ width: 160 }}
-            options={[
-              { value: 'original', label: '执行原判' },
-              { value: 'reported', label: '当前上报' },
-              { value: 'final', label: '人工最终结论' },
-              { value: 'effective', label: '当前有效结论' },
-            ]}
-          />
         </ResultFilters>
       </div>
       {error && data?.records.length ? (
@@ -299,7 +304,7 @@ export function ExecutionRecords({
         />
       ) : null}
       {origin === 'formal' &&
-        kind === 'UI' &&
+        kind !== 'API' &&
         project.roles.includes('tester') && (
           <BulkActionBar
             selected={selected.size}
@@ -416,230 +421,337 @@ export function ExecutionRecords({
           <ResultListState state="loading" title="正在读取执行记录" />
         </section>
       )}
-      {data?.records.map((row) => {
-        const statistics = row.statistics?.[mode];
-        return (
-          <section className="card pad mb record-list-card" key={row.runId}>
-            <div className="between">
-              {kind === 'UI' &&
-                row.kind === 'UI' &&
-                row.source !== 'uiArchive' &&
-                project.roles.includes('tester') && (
-                  <input
-                    type="checkbox"
-                    aria-label={`选择 UI 轮次 ${row.name}`}
-                    checked={selected.has(row.runId)}
-                    disabled={
-                      (!selected.has(row.runId) && !!row.progressClosedAt) ||
-                      blockedRuns.has(row.runId) ||
-                      (!selected.has(row.runId) && selected.size >= 200)
-                    }
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      setSelected((previous) => {
-                        const next = new Map(previous);
-                        if (checked && next.size < 200)
-                          next.set(row.runId, {
-                            runId: row.runId,
-                            rowVersion: row.rowVersion,
-                            name: row.name,
-                          });
-                        else next.delete(row.runId);
-                        return next;
-                      });
-                    }}
-                  />
-                )}
-              <div className="grow">
-                <h2>{row.name}</h2>
-                <p className="caption">
-                  {source[row.source]} ·{' '}
-                  <BeijingTime value={row.startedAt ?? row.createdAt} /> ·{' '}
-                  {row.environment.name}
-                </p>
-                <details className="caption">
-                  <summary>执行编号</summary>
-                  <Typography.Text copyable code>
-                    {row.runId}
-                  </Typography.Text>
-                </details>
-              </div>
-              <div className="row wrap">
-                <ExecutionStateTag state={row.state} />
-                {row.kind === 'API' &&
-                  (row.state === 'running' || row.state === 'stopping') && (
+      {data && data.records.length > 0 && (
+        <section className="card night-records">
+          <div className="night-records-view">
+            <div className="segmented" aria-label="执行列表结果视角">
+              {(
+                [
+                  ['original', '执行原判'],
+                  ['reported', '当前上报'],
+                  ['final', '人工最终结论'],
+                  ['effective', '当前有效结论'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={mode === value ? 'tab active' : 'tab'}
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="caption">
+              按冻结范围统计 · 共 {counts(data.total)} 轮
+            </span>
+          </div>
+          <div className="night-record-row night-list-head" aria-hidden="true">
+            <span>执行记录</span>
+            <span>类型与来源</span>
+            <span>环境</span>
+            <span>进度</span>
+            <span>业务结果</span>
+            <span>交付</span>
+            <span>操作</span>
+          </div>
+          {data.records.map((row) => {
+            const statistics = row.statistics?.[mode];
+            return (
+              <article className="night-record-entry" key={row.runId}>
+                <div className="night-record-row">
+                  <div className="night-record-name">
+                    {kind !== 'API' &&
+                      row.kind === 'UI' &&
+                      row.source !== 'uiArchive' &&
+                      project.roles.includes('tester') && (
+                        <input
+                          type="checkbox"
+                          aria-label={`选择 UI 轮次 ${row.name}`}
+                          checked={selected.has(row.runId)}
+                          disabled={
+                            (!selected.has(row.runId) &&
+                              !!row.progressClosedAt) ||
+                            blockedRuns.has(row.runId) ||
+                            (!selected.has(row.runId) && selected.size >= 200)
+                          }
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelected((previous) => {
+                              const next = new Map(previous);
+                              if (checked && next.size < 200)
+                                next.set(row.runId, {
+                                  runId: row.runId,
+                                  rowVersion: row.rowVersion,
+                                  name: row.name,
+                                });
+                              else next.delete(row.runId);
+                              return next;
+                            });
+                          }}
+                        />
+                      )}
+                    <div>
+                      <button
+                        type="button"
+                        className="night-name"
+                        onClick={() =>
+                          row.reportId
+                            ? onReport(row.reportId)
+                            : onRun(row.runId)
+                        }
+                      >
+                        {row.name}
+                      </button>
+                      <small>
+                        <BeijingTime value={row.startedAt ?? row.createdAt} />
+                      </small>
+                    </div>
+                  </div>
+                  <div>
+                    <b className={'night-kind ' + row.kind}>{row.kind}</b>{' '}
+                    {source[row.source]}
+                  </div>
+                  <span>{row.environment.name}</span>
+                  <div>
+                    <ExecutionStateTag state={row.state} />
+                    <small>
+                      已完成 {counts(row.completedItems)}/
+                      {counts(row.totalItems)}
+                    </small>
+                    {row.progressClosedAt ? (
+                      <small>平台进度已关闭</small>
+                    ) : (
+                      <div
+                        className="progress mt"
+                        role="progressbar"
+                        aria-label={`${row.name}执行进度`}
+                        aria-valuenow={progress(row)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <span style={{ width: `${progress(row)}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    {statistics ? (
+                      <>
+                        <strong>
+                          {counts(statistics.passed)} /{' '}
+                          {counts(
+                            row.statistics?.denominator ?? row.totalItems,
+                          )}{' '}
+                          通过
+                        </strong>
+                        <small>
+                          {counts(statistics.failed)} 失败 ·{' '}
+                          {counts(statistics.notReported)} 未回传
+                        </small>
+                        {'notAssessed' in statistics &&
+                          BigInt(statistics.notAssessed) > 0n && (
+                            <small>
+                              {counts(statistics.notAssessed)} 未评估
+                            </small>
+                          )}
+                      </>
+                    ) : (
+                      <small>暂无可查看结果</small>
+                    )}
+                  </div>
+                  <div>
+                    <DeliveryStatusTag status={row.deliveryStatus} />
+                    <small>
+                      回传 {counts(row.reportedItems)}/{counts(row.totalItems)}
+                    </small>
+                  </div>
+                  <div className="night-record-controls">
                     <Button
-                      danger
-                      disabled={
-                        !project.roles.includes('tester') ||
-                        row.state === 'stopping'
-                      }
+                      size="small"
                       onClick={() =>
-                        setStopTarget({
-                          runId: row.runId,
-                          name: row.name,
-                          currentCase: row.currentCase?.title ?? null,
-                          session: crypto.randomUUID(),
-                        })
+                        row.reportId ? onReport(row.reportId) : onRun(row.runId)
                       }
                     >
-                      停止后续用例
+                      {row.reportId ? '查看报告' : '查看进度'}
                     </Button>
+                  </div>
+                </div>
+                {row.kind === 'API' &&
+                  (row.state === 'running' || row.state === 'stopping') && (
+                    <div className="row wrap night-stop">
+                      <Button
+                        danger
+                        disabled={
+                          !project.roles.includes('tester') ||
+                          row.state === 'stopping'
+                        }
+                        onClick={() =>
+                          setStopTarget({
+                            runId: row.runId,
+                            name: row.name,
+                            currentCase: row.currentCase?.title ?? null,
+                            session: crypto.randomUUID(),
+                          })
+                        }
+                      >
+                        停止后续用例
+                      </Button>
+                    </div>
                   )}
-                <Button
-                  onClick={() =>
-                    row.reportId ? onReport(row.reportId) : onRun(row.runId)
-                  }
-                >
-                  {row.reportId ? '查看报告' : '查看进度'}
-                </Button>
-              </div>
-            </div>
-            <div className="row wrap mt">
-              <span className="caption">
-                已完成 {counts(row.completedItems)}/{counts(row.totalItems)}
-              </span>
-              {statistics ? (
-                <>
-                  <span className="badge green">
-                    通过 {counts(statistics.passed)}
-                  </span>
-                  <span className="badge red">
-                    失败 {counts(statistics.failed)}
-                  </span>
-                  <span className="badge amber">
-                    未执行 {counts(statistics.notExecuted)}
-                  </span>
-                  {BigInt(statistics.blocked) > 0n && (
-                    <span className="badge amber">
-                      阻塞 {counts(statistics.blocked)}
-                    </span>
-                  )}
-                  {BigInt(statistics.inconclusive) > 0n && (
-                    <span className="badge">
-                      无法判断 {counts(statistics.inconclusive)}
-                    </span>
-                  )}
-                  {'notAssessed' in statistics &&
-                    BigInt(statistics.notAssessed) > 0n && (
-                      <span className="badge">
-                        未人工评估 {counts(statistics.notAssessed)}
+                <details className="night-run-details">
+                  <summary
+                    aria-label={'更多执行信息 · ' + row.name}
+                    title="更多执行信息"
+                  >
+                    …
+                  </summary>
+                  <div className="night-run-expanded">
+                    <div className="row wrap">
+                      <span>执行编号</span>
+                      <Typography.Text code copyable>
+                        {row.runId}
+                      </Typography.Text>
+                      {statistics ? (
+                        <>
+                          <span className="badge green">
+                            通过 {counts(statistics.passed)}
+                          </span>
+                          <span className="badge red">
+                            失败 {counts(statistics.failed)}
+                          </span>
+                          <span className="badge amber">
+                            未执行 {counts(statistics.notExecuted)}
+                          </span>
+                          {BigInt(statistics.blocked) > 0n && (
+                            <span className="badge amber">
+                              阻塞 {counts(statistics.blocked)}
+                            </span>
+                          )}
+                          {BigInt(statistics.inconclusive) > 0n && (
+                            <span className="badge">
+                              无法判断 {counts(statistics.inconclusive)}
+                            </span>
+                          )}
+                          {'notAssessed' in statistics &&
+                            BigInt(statistics.notAssessed) > 0n && (
+                              <span className="badge">
+                                未人工评估 {counts(statistics.notAssessed)}
+                              </span>
+                            )}
+                        </>
+                      ) : (
+                        <span className="caption">暂无可查看结果</span>
+                      )}
+                    </div>
+                    {row.kind === 'UI' &&
+                      row.source !== 'uiArchive' &&
+                      row.progressClosedAt && (
+                        <p className="caption mt">
+                          平台进度展示已关闭 ·{' '}
+                          <BeijingTime value={row.progressClosedAt} detail />
+                        </p>
+                      )}
+                    {row.kind === 'UI' &&
+                      row.source !== 'uiArchive' &&
+                      !row.progressClosedAt &&
+                      row.state === 'running' && (
+                        <p className="caption mt">
+                          {row.lastProgressAt ? (
+                            <>
+                              最近上报：
+                              <BeijingTime value={row.lastProgressAt} />
+                            </>
+                          ) : (
+                            '尚未收到进度'
+                          )}
+                        </p>
+                      )}
+                    <div className="row wrap mt">
+                      <span className="caption">
+                        创建人 {row.createdBy.name}
+                        {!row.createdBy.active ? '（当前账号已停用）' : ''}
                       </span>
-                    )}
-                </>
-              ) : (
-                <span className="caption">暂无可查看结果</span>
-              )}
-              <span className="grow" />
-              <DeliveryStatusTag status={row.deliveryStatus} />
-            </div>
-            {row.kind === 'UI' &&
-            row.source !== 'uiArchive' &&
-            row.progressClosedAt ? (
-              <p className="caption mt">
-                平台进度展示已关闭 ·{' '}
-                <BeijingTime value={row.progressClosedAt} detail />
-              </p>
-            ) : (
-              <div
-                className="progress mt"
-                role="progressbar"
-                aria-label={`${row.name}执行进度`}
-                aria-valuenow={progress(row)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <span style={{ width: `${progress(row)}%` }} />
-              </div>
-            )}
-            {row.kind === 'UI' &&
-              row.source !== 'uiArchive' &&
-              !row.progressClosedAt &&
-              row.state === 'running' && (
-                <p className="caption mt">
-                  {row.lastProgressAt ? (
-                    <>
-                      最近上报：
-                      <BeijingTime value={row.lastProgressAt} />
-                    </>
-                  ) : (
-                    '尚未收到进度'
-                  )}
-                </p>
-              )}
-            <div className="row wrap mt">
-              <span className="caption">
-                创建人 {row.createdBy.name}
-                {!row.createdBy.active ? '（当前账号已停用）' : ''}
-              </span>
-              {row.productBuild && (
-                <span className="caption">被测版本 {row.productBuild}</span>
-              )}
-              <span className="caption">
-                {row.requirementPreview
-                  .map(
-                    (requirement) =>
-                      `${requirement.title} v${requirement.versionNo}`,
-                  )
-                  .join('、')}
-                {BigInt(row.requirementCount) >
-                BigInt(row.requirementPreview.length)
-                  ? ` 等 ${counts(row.requirementCount)} 项需求`
-                  : ''}
-              </span>
-              {row.kind === 'API' && (
-                <span className="caption">
-                  清理：{cleanup[row.cleanupState]}
-                </span>
-              )}
-              {row.durationMs !== null && (
-                <span className="caption">
-                  耗时{' '}
-                  {row.durationMs < 1000
-                    ? `${row.durationMs} 毫秒`
-                    : `${(row.durationMs / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 秒`}
-                </span>
-              )}
-            </div>
-            {row.executionProvenance === 'protocol-synthetic' && (
-              <p className="caption mt">
-                合成协议结果，未代表真实 UI 目标执行。
-              </p>
-            )}
-            {row.executionProvenance === 'unknown' && (
-              <p className="caption mt">执行来源未核实，需结合实际证据判断。</p>
-            )}
-            {row.currentCase && (
-              <p className="caption mt">
-                当前用例：{row.currentCase.title}
-                {row.state === 'stopping'
-                  ? '；按原策略完成当前用例及清理后停止后续用例。'
-                  : ''}
-              </p>
-            )}
-            {row.deliveryStatus === 'incomplete' && (
-              <div className="notice amber mt">
-                业务结论保留；已提交结果 {counts(row.reportedItems)}/
-                {counts(row.totalItems)}，缺失文件{' '}
-                {counts(row.missingFileCount)}。
-                {row.reportId && (
-                  <Button size="small" onClick={() => onReport(row.reportId!)}>
-                    查看补传与证据缺口
-                  </Button>
+                      {row.productBuild && (
+                        <span className="caption">
+                          被测版本 {row.productBuild}
+                        </span>
+                      )}
+                      <span className="caption">
+                        {row.requirementPreview
+                          .map(
+                            (requirement) =>
+                              `${requirement.title} v${requirement.versionNo}`,
+                          )
+                          .join('、')}
+                        {BigInt(row.requirementCount) >
+                        BigInt(row.requirementPreview.length)
+                          ? ` 等 ${counts(row.requirementCount)} 项需求`
+                          : ''}
+                      </span>
+                      {row.kind === 'API' && (
+                        <span className="caption">
+                          清理：{cleanup[row.cleanupState]}
+                        </span>
+                      )}
+                      {row.durationMs !== null && (
+                        <span className="caption">
+                          耗时{' '}
+                          {row.durationMs < 1000
+                            ? `${row.durationMs} 毫秒`
+                            : `${(row.durationMs / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 秒`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </details>
+                {row.executionProvenance === 'protocol-synthetic' && (
+                  <p className="caption mt">
+                    合成协议结果，未代表真实 UI 目标执行。
+                  </p>
                 )}
-              </div>
-            )}
-            {(BigInt(row.invalidResultCount) > 0n ||
-              BigInt(row.assessmentBasisChangedCount) > 0n) && (
-              <p className="caption mt">
-                结果结构异常 {counts(row.invalidResultCount)} ·
-                人工结论基准已变化 {counts(row.assessmentBasisChangedCount)}
-                ，请核对逐项事实。
-              </p>
-            )}
-          </section>
-        );
-      })}
+                {row.executionProvenance === 'unknown' && (
+                  <p className="caption mt">
+                    执行来源未核实，需结合实际证据判断。
+                  </p>
+                )}
+                {row.currentCase && (
+                  <p className="caption mt">
+                    当前用例：{row.currentCase.title}
+                    {row.state === 'stopping'
+                      ? '；按原策略完成当前用例及清理后停止后续用例。'
+                      : ''}
+                  </p>
+                )}
+                {row.deliveryStatus === 'incomplete' && (
+                  <div className="notice amber mt">
+                    业务结论保留；已提交结果 {counts(row.reportedItems)}/
+                    {counts(row.totalItems)}，缺失文件{' '}
+                    {counts(row.missingFileCount)}。
+                    {row.reportId && (
+                      <Button
+                        size="small"
+                        onClick={() => onReport(row.reportId!)}
+                      >
+                        查看补传与证据缺口
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {(BigInt(row.invalidResultCount) > 0n ||
+                  BigInt(row.assessmentBasisChangedCount) > 0n) && (
+                  <p className="caption mt">
+                    结果结构异常 {counts(row.invalidResultCount)} ·
+                    人工结论基准已变化 {counts(row.assessmentBasisChangedCount)}
+                    ，请核对逐项事实。
+                  </p>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      )}
 
       {!loading && !data?.records.length && (data || error) ? (
         <section className="card mb">
@@ -678,23 +790,19 @@ export function ExecutionRecords({
           )}
         </section>
       ) : null}
-      {data && (data.records.length > 0 || data.page > 1) && (
-        <ResultPagination
-          summary={`第 ${data.page} 页 · 共 ${counts(data.total)} 条`}
-        >
-          <Button
-            disabled={loading || page === 1}
-            onClick={() => setPage((value) => value - 1)}
-          >
-            上一页
-          </Button>
-          <Button
-            disabled={loading || !data.hasMore || page >= 1000000}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            下一页
-          </Button>
-        </ResultPagination>
+      {data && (
+        <QueryPagination
+          page={data.page}
+          pageSize={data.pageSize}
+          total={data.total}
+          unit="条执行记录"
+          maxPageSize={100}
+          onChange={(next, size) => {
+            if (loading) return;
+            setPageSize(size);
+            setPage(next);
+          }}
+        />
       )}
       {stopTarget && (
         <ExecutionStopDialog

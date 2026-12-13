@@ -29,6 +29,7 @@ import { ResultDetailPanel } from './result-detail';
 import { ReportWorkbench } from './report-workbench';
 import { StandaloneWorkbenchHeader } from './standalone-workbench-header';
 import './report-workbench.css';
+import './night-delivery.css';
 import { EvidenceViewer } from './evidence-viewer';
 import type { EvidenceGalleryItem } from './evidence-gallery';
 import type { Project } from './types';

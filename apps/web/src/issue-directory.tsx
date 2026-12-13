@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from 'antd';
-import type { IssueCounts } from '../../../packages/contracts/src/issues';
+import type {
+  Issue,
+  IssueCounts,
+} from '../../../packages/contracts/src/issues';
+import { IssueSourceList } from './issue-source-path';
 import {
   directoryPageResponseSchema,
   type DirectoryRecord,
@@ -42,6 +46,7 @@ type Props = {
   projectId: string;
   userId: string;
   family: 'issues' | 'problems';
+  issues: Issue[];
   triage: boolean;
   baseQuery: string;
   requirements: IssueNavigation;
@@ -58,6 +63,8 @@ export function IssueDirectory(props: Props) {
   const { search, counts, requirements, family, baseQuery, projectId } = props;
   const [expanded, setExpanded] = useState<string[]>([]);
   const [requests, setRequests] = useState<Record<string, Load>>({});
+  const [sources, setSources] = useState(false);
+  const [sourceSearch, setSourceSearch] = useState('');
   const [pages, setPages] = useState<Record<string, number>>({});
   const [retry, setRetry] = useState(0);
   const received = useCallback(
@@ -174,48 +181,90 @@ export function IssueDirectory(props: Props) {
     <RequirementDirectory
       includeArchived={props.archived}
       onIncludeArchivedChange={props.setArchived}
-      search={search}
-      onSearchChange={props.setSearch}
-      searchPlaceholder="搜索需求、模块或缺陷"
+      search={sources ? sourceSearch : search}
+      onSearchChange={sources ? setSourceSearch : props.setSearch}
+      searchPlaceholder={
+        sources ? '搜索本页缺陷编号或标题' : '搜索需求、模块或缺陷'
+      }
+      action={
+        family === 'issues' ? (
+          <div
+            className="segmented night-source-tabs"
+            aria-label="缺陷目录视图"
+          >
+            <button
+              type="button"
+              className={'tab' + (sources ? '' : ' active')}
+              aria-pressed={!sources}
+              onClick={() => setSources(false)}
+            >
+              责任归属
+            </button>
+            <button
+              type="button"
+              className={'tab' + (sources ? ' active' : '')}
+              aria-pressed={sources}
+              onClick={() => setSources(true)}
+            >
+              测试来源
+            </button>
+          </div>
+        ) : undefined
+      }
     >
-      <ExplorerTree
-        nodes={nodes}
-        label="缺陷目录"
-        selected={props.selected}
-        search={search}
-        onSelect={props.onSelect}
-        storageKey={'explorer:issues:' + props.userId + ':' + projectId}
-        onExpandedIdsChange={setExpanded}
-      />
-      {tasks.map(({ url }) => (
-        <LeafRequest key={url + ':' + retry} url={url} received={received} />
-      ))}
-      {tasks.some((t) => !requests[t.url]) && (
-        <div role="status" className="caption">
-          正在读取目录记录…
-        </div>
-      )}
-      {more.map((group) => (
-        <Button
-          key={group.key}
-          size="small"
-          onClick={() =>
-            setPages((prev) => ({
-              ...prev,
-              [group.key]: (prev[group.key] ?? 1) + 1,
-            }))
-          }
-        >
-          继续读取{group.label}中的记录
-        </Button>
-      ))}
-      {failures.length > 0 && (
-        <div role="alert">
-          目录读取失败：{failures[0]}{' '}
-          <Button size="small" onClick={() => setRetry((n) => n + 1)}>
-            重试
-          </Button>
-        </div>
+      {sources ? (
+        <IssueSourceList
+          projectId={projectId}
+          issues={props.issues}
+          search={sourceSearch}
+          onOpen={(id) => props.onSelect('record:' + id)}
+        />
+      ) : (
+        <>
+          <ExplorerTree
+            nodes={nodes}
+            label="缺陷目录"
+            selected={props.selected}
+            search={search}
+            onSelect={props.onSelect}
+            storageKey={'explorer:issues:' + props.userId + ':' + projectId}
+            onExpandedIdsChange={setExpanded}
+          />
+          {tasks.map(({ url }) => (
+            <LeafRequest
+              key={url + ':' + retry}
+              url={url}
+              received={received}
+            />
+          ))}
+          {tasks.some((t) => !requests[t.url]) && (
+            <div role="status" className="caption">
+              正在读取目录记录…
+            </div>
+          )}
+          {more.map((group) => (
+            <Button
+              key={group.key}
+              size="small"
+              onClick={() =>
+                setPages((prev) => ({
+                  ...prev,
+                  [group.key]: (prev[group.key] ?? 1) + 1,
+                }))
+              }
+            >
+              继续读取{group.label}中的记录
+            </Button>
+          ))}
+          {failures.length > 0 && (
+            <div role="alert">
+              目录读取失败：{failures[0]}{' '}
+              <Button size="small" onClick={() => setRetry((n) => n + 1)}>
+                重试
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </RequirementDirectory>
   );

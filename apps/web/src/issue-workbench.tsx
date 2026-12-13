@@ -1,3 +1,11 @@
+import { useState } from 'react';
+import {
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  MoreOutlined,
+} from '@ant-design/icons';
+import { NightPaneGrip } from './night-pane';
+import { IssueSourcePath } from './issue-source-path';
 import { Button, Dropdown, Space, Tag, type MenuProps } from 'antd';
 import type { z } from 'zod';
 import type {
@@ -493,7 +501,12 @@ function IssueActions({
         menu={menu}
         trigger={['click']}
       >
-        <Button loading={refreshing}>更多操作</Button>
+        <Button
+          aria-label="更多操作"
+          title="更多操作"
+          loading={refreshing}
+          icon={<MoreOutlined />}
+        />
       </Dropdown>
     </Space>
   );
@@ -514,27 +527,28 @@ export function IssueWorkbench(props: Props) {
   } = props;
   const issue = data.issue,
     tester = project.roles.includes('tester');
+  const [infoClosed, setInfoClosed] = useState(false);
+  const [sourceId, setSourceId] = useState<string>();
+  const activeLink =
+    data.resultLinks.find((link) => link.revisionId === sourceId) ??
+    data.resultLinks[0];
   return (
     <>
       <header className="issue-hero">
         <div>
           <div className="issue-round-title">
+            <Button
+              size="small"
+              aria-expanded={!infoClosed}
+              title={infoClosed ? '展开缺陷信息' : '收起缺陷信息'}
+              aria-label={infoClosed ? '展开缺陷信息' : '收起缺陷信息'}
+              icon={infoClosed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setInfoClosed((v) => !v)}
+            />
             <b>{issue.number}</b>
             <IssueStateTag state={issue.state} />
             <IssueSeverityTag severity={issue.severity} />
           </div>
-          <h1>{issue.title}</h1>
-          <p className="caption">
-            {requirementTitle} · {versionLabel}
-            {issue.responsibilityModule &&
-              ' / ' + issue.responsibilityModule.title}{' '}
-            / {issueSourceLabels[issue.source]}
-          </p>
-          {issue.state === 'awaitingRetest' &&
-            !data.repairClosure.verificationId && (
-              <p className="caption">{data.repairClosure.reason}</p>
-            )}
-          {returnReport && <a href={returnReport}>返回来源测试报告</a>}
         </div>
         <div>
           <IssueActions {...props} />
@@ -558,13 +572,23 @@ export function IssueWorkbench(props: Props) {
           )}
         </div>
       </header>
-      <div className="issue-workbench-grid">
-        <aside className="issue-workbench-side">
+      <div
+        className={
+          'night-issue-grid' + (infoClosed ? ' night-left-closed' : '')
+        }
+      >
+        <aside hidden={infoClosed} className="issue-workbench-side">
           <section className="issue-pane">
             <div className="issue-pane-heading">
               <h2>缺陷信息</h2>
             </div>
             <dl className="issue-properties">
+              <dt>责任模块</dt>
+              <dd>{issue.responsibilityModule?.title ?? '未分配'}</dd>
+              <dt>严重程度</dt>
+              <dd>
+                <IssueSeverityTag severity={issue.severity} />
+              </dd>
               <dt>负责人</dt>
               <dd>
                 {issue.assigneeId ? describeActor(issue.assigneeId) : '待认领'}
@@ -603,7 +627,81 @@ export function IssueWorkbench(props: Props) {
           </section>
           <IssueHistory events={data.events} describeActor={describeActor} />
         </aside>
+        {!infoClosed && (
+          <NightPaneGrip side="left" label="缺陷信息宽度" min={190} />
+        )}
+        <section className="night-issue-files" aria-label="证据与附件">
+          <div className="issue-pane-heading">
+            <h2>证据与附件</h2>
+            {returnReport && <a href={returnReport}>返回来源测试报告</a>}
+          </div>
+          {activeLink ? (
+            <LinkedResultEvidence
+              key={activeLink.resultId + activeLink.revisionId}
+              projectId={project.id}
+              link={activeLink}
+              source={sources.get(activeLink.resultId)}
+              report={
+                data.reviewEvidence?.find(
+                  (x) =>
+                    x.reportReview?.resultId === activeLink.resultId &&
+                    x.reportReview.resultRevisionId === activeLink.revisionId,
+                )?.reportReview
+              }
+              items={data.evidence}
+              onOpen={onEvidence}
+            />
+          ) : !data.reviewEvidence?.length &&
+            !data.evidence.length &&
+            !data.descriptionFiles?.length ? (
+            <p className="night-issue-empty caption">
+              此缺陷没有关联的执行结果或附件。
+            </p>
+          ) : null}
+          {!activeLink && data.descriptionFiles?.length ? (
+            <div className="night-manual-files">
+              <h3>问题描述附件</h3>
+              {data.descriptionFiles.map((file) => (
+                <Button
+                  key={file.fileId}
+                  type="link"
+                  onClick={() => onEvidence(file.fileId)}
+                >
+                  {file.originalName}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <HumanReviewEvidence
+            projectId={project.id}
+            entries={data.reviewEvidence ?? []}
+            describeActor={describeActor}
+            onOpen={onEvidence}
+          />
+          {!!data.evidence.length && (
+            <IssueEvidenceFiles items={data.evidence} onEvidence={onEvidence} />
+          )}
+        </section>
+        <NightPaneGrip
+          side="right"
+          label="问题描述宽度"
+          min={310}
+          maxFraction={0.46}
+        />
         <div className="issue-workbench-reading">
+          <div className="night-issue-title">
+            <p className="caption">
+              {requirementTitle} · {versionLabel}
+              {issue.responsibilityModule &&
+                ' / ' + issue.responsibilityModule.title}{' '}
+              · {issueSourceLabels[issue.source]}
+            </p>
+            <h1>{issue.title}</h1>
+            {issue.state === 'awaitingRetest' &&
+              !data.repairClosure.verificationId && (
+                <p className="caption">{data.repairClosure.reason}</p>
+              )}
+          </div>
           <section className="issue-pane">
             <div className="issue-pane-heading">
               <h2>问题描述</h2>
@@ -640,13 +738,39 @@ export function IssueWorkbench(props: Props) {
                     </section>
                   ),
               )}
-              {data.resultLinks.map((link) => (
-                <IssueSourceSummary
-                  key={link.resultId}
-                  link={link}
-                  source={sources.get(link.resultId)}
-                />
-              ))}
+              {activeLink && (
+                <>
+                  <h3>测试来源 · {data.resultLinks.length} 条结果</h3>
+                  <div className="night-source-items">
+                    {data.resultLinks.map((link, i) => (
+                      <button
+                        type="button"
+                        key={link.resultId + link.revisionId}
+                        aria-pressed={link === activeLink}
+                        onClick={() => setSourceId(link.revisionId)}
+                      >
+                        <span>
+                          {i + 1}.{' '}
+                          {sources.get(link.resultId)?.detail?.scopeItem
+                            ?.title ?? '关联测试结果'}
+                        </span>
+                        {link === activeLink && (
+                          <IssueSourcePath
+                            projectId={project.id}
+                            link={link}
+                            sources={sources}
+                          />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  <IssueSourceSummary
+                    key={activeLink.resultId + activeLink.revisionId}
+                    link={activeLink}
+                    source={sources.get(activeLink.resultId)}
+                  />
+                </>
+              )}
               {!data.resultLinks.length && (
                 <>
                   <h3>需求原文</h3>
@@ -662,22 +786,6 @@ export function IssueWorkbench(props: Props) {
             onEvidence={onEvidence}
             onFileIndependent={onFileIndependent}
           />
-          <HumanReviewEvidence
-            projectId={project.id}
-            entries={data.reviewEvidence ?? []}
-            describeActor={describeActor}
-            onOpen={onEvidence}
-          />
-          {data.resultLinks.map((link) => (
-            <LinkedResultEvidence
-              key={link.resultId}
-              projectId={project.id}
-              link={link}
-              source={sources.get(link.resultId)}
-              items={data.evidence}
-              onOpen={onEvidence}
-            />
-          ))}
           <details className="issue-pane issue-related">
             <summary>关联记录与其他资料</summary>
             <div className="issue-pane-body">
@@ -748,12 +856,6 @@ export function IssueWorkbench(props: Props) {
                   )}
                 </div>
               ))}
-              {!!data.evidence.length && (
-                <IssueEvidenceFiles
-                  items={data.evidence}
-                  onEvidence={onEvidence}
-                />
-              )}
               <p className="caption">
                 对象标识 {issue.id} · 数据版本 {issue.rowVersion}
               </p>

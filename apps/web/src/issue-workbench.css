@@ -2,13 +2,6 @@
   background: var(--bg);
   min-height: 100dvh;
 }
-.issue-workbench {
-  max-width: 1680px;
-  margin: auto;
-  padding: 18px clamp(12px, 2vw, 32px) 38px;
-  color: var(--text);
-}
-.issue-hero,
 .issue-pane-heading,
 .issue-round-title {
   display: flex;
@@ -16,23 +9,8 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.issue-hero,
 .issue-pane-heading {
   justify-content: space-between;
-}
-.issue-hero {
-  gap: 10px 20px;
-  margin-bottom: 14px;
-}
-.issue-hero > div:first-child {
-  min-width: 0;
-  flex: 1 1 420px;
-}
-.issue-hero h1 {
-  margin: 5px 0;
-  font-size: clamp(22px, 2.1vw, 30px);
-  line-height: 1.32;
-  overflow-wrap: anywhere;
 }
 .issue-hero p,
 .issue-pane h2,
@@ -41,24 +19,9 @@
 .issue-properties dd {
   margin: 0;
 }
-.issue-workbench-grid {
-  display: grid;
-  align-items: start;
-  grid-template-columns: minmax(205px, 236px) minmax(0, 1fr);
-  gap: 12px;
-}
-.issue-workbench-side,
-.issue-workbench-reading {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-}
 .issue-pane,
 .issue-workbench .issue-human-review-evidence {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
   overflow-wrap: anywhere;
 }
 .issue-pane-heading,
@@ -93,11 +56,7 @@
   margin: 0 12px 12px;
 }
 .issue-properties {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 8px 11px;
   margin: 0;
-  padding: 13px 14px;
   font-size: 13px;
 }
 .issue-properties dt,
@@ -141,11 +100,6 @@
 .issue-timeline summary {
   font-size: 12px;
 }
-.issue-timeline summary,
-.issue-related summary,
-.issue-earlier-round summary {
-  cursor: pointer;
-}
 .issue-timeline pre,
 .issue-round-content pre {
   max-width: 100%;
@@ -180,18 +134,11 @@
 .issue-earlier-round summary > * {
   margin-inline: 3px;
 }
-.issue-related > summary {
-  padding: 12px 15px;
-  font-weight: 600;
-}
 .issue-related .issue-pane-body {
   display: grid;
   gap: 10px;
 }
 @media (max-width: 750px) {
-  .issue-workbench-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .issue-workbench-reading {
     grid-row: 1;
   }

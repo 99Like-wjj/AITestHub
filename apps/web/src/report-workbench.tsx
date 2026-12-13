@@ -1,8 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { NightPaneGrip } from './night-pane';
 import { groupDirectory } from './asset-directory';
 import type { ReactNode } from 'react';
 import {
   AimOutlined,
+  LeftOutlined,
+  RightOutlined,
+  DownOutlined,
+  FilterOutlined,
+  BarChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons';
@@ -12,6 +18,7 @@ import {
   Card,
   Collapse,
   Descriptions,
+  Drawer,
   Empty,
   Pagination,
   Select,
@@ -317,7 +324,14 @@ export function ReportWorkbench({
     () => storedExplorerSetting(preference + ':rail') === 'closed',
   );
   const [locateRequest, setLocateRequest] = useState(0);
-  const listRef = useRef<HTMLElement>(null);
+  const [directoryClosed, setDirectoryClosed] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [advance, setAdvance] = useState(false);
+  const [submitted, setSubmitted] = useState<Set<string>>(() => new Set());
+  const resultPane = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   const railToggleRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const railActivation = useRef<'keyboard' | 'pointer' | null>(null);
@@ -452,6 +466,7 @@ export function ReportWorkbench({
   const writableDetail = canReview && !previousRevision && !detached;
   function locateFocused() {
     if (!focused) return;
+    setDirectoryClosed(false);
     const index = matched.indexOf(focused);
     if (index < 0) {
       setFilter('all');
@@ -488,7 +503,64 @@ export function ReportWorkbench({
     update(query);
     window.location.hash = `reports?${query}`;
   }
-  function focus(item: Item) {
+  useLayoutEffect(() => {
+    resultPane.current?.scrollTo(0, 0);
+  }, [focused?.scopeItem.runItemId, focusedRevision]);
+  function move(step: number) {
+    if (!matched.length || locked) return;
+    const current = focused ? matched.indexOf(focused) : -1;
+    const destination =
+      current < 0
+        ? step < 0
+          ? matched.length - 1
+          : 0
+        : (current + step + matched.length) % matched.length;
+    const item = matched[destination];
+    if (!item) return;
+    setPage(1 + Math.floor(destination / pageSize));
+    setClosed((previous) => {
+      const next = new Set(previous);
+      next.delete(scenarioKey(item));
+      return next;
+    });
+    focus(item);
+    setLocateRequest((n) => n + 1);
+  }
+  useEffect(() => {
+    function handle(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        !['j', 'k'].includes(event.key) ||
+        locked ||
+        showMetrics
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          'input,textarea,select,[contenteditable=true],[role=combobox],[role=dialog],[role=menu],.ant-dropdown',
+        )
+      )
+        return;
+      if (
+        document.querySelector(
+          '.ant-modal-wrap:not([style*="display: none"]),.ant-drawer-open,.ant-dropdown:not(.ant-dropdown-hidden)',
+        )
+      )
+        return;
+      event.preventDefault();
+      move(event.key === 'j' ? 1 : -1);
+    }
+    document.addEventListener('keydown', handle);
+    return () => document.removeEventListener('keydown', handle);
+  });
+  function focus(item: Item, afterReceipt = false) {
+    if (locked && !afterReceipt) return;
     setUnreportedItemId(item.result ? null : item.scopeItem.runItemId);
     setHash((query) => {
       for (const key of [
@@ -534,6 +606,8 @@ export function ReportWorkbench({
         className={`report-item ${active ? 'report-item-selected' : ''}`}
       >
         <button
+          disabled={locked}
+          title={item.scopeItem.content.title}
           className="report-item-select"
           type="button"
           aria-current={active ? 'true' : undefined}
@@ -541,6 +615,9 @@ export function ReportWorkbench({
           onClick={() => focus(item)}
         >
           <strong>{item.scopeItem.content.title}</strong>
+          {'dataRow' in item.scopeItem && item.scopeItem.dataRow && (
+            <span>{item.scopeItem.dataRow.name}</span>
+          )}
           <span>
             {itemNumber(item)}
             {candidates.length > 0
@@ -574,6 +651,20 @@ export function ReportWorkbench({
     const scope = item.scopeItem;
     return (
       <>
+        <div className="night-result-path">
+          {[
+            frozenDirectory(item)?.title,
+            frozenDirectory(item)?.versionNo
+              ? 'v' + frozenDirectory(item)?.versionNo
+              : null,
+            frozenDirectory(item)?.module?.title,
+            scope.scenario?.title,
+            itemNumber(item),
+            previousRevision ? '历史采集修订' : '采集 r' + result.revisionNo,
+          ]
+            .filter(Boolean)
+            .join(' / ')}
+        </div>
         {facts.kind === 'API' && scope.caseId && scope.caseRevisionId && (
           <a
             href={`#api-regression?${new URLSearchParams({
@@ -594,6 +685,29 @@ export function ReportWorkbench({
           inline
           reportWorkbench
           reportBasisRevisionId={focusedRevision ?? result.revisionId}
+          reportSummary={
+            !previousRevision ? (
+              <div className="report-review-status night-result-summary">
+                {(
+                  [
+                    ['执行原判', result.initialOutcome],
+                    ['当前上报', result.reportedOutcome],
+                    ['人工最终结论', result.finalOutcome],
+                    ['当前有效', result.effectiveOutcome],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label}>
+                    <span>{label}</span>
+                    {value ? (
+                      <ResultOutcomeTag outcome={value} />
+                    ) : (
+                      <StatusTag>未登记</StatusTag>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : undefined
+          }
           {...(selection?.initialStep
             ? { initialStep: selection.initialStep }
             : {})}
@@ -638,7 +752,8 @@ export function ReportWorkbench({
     );
   }
   function review(item: Item | undefined) {
-    if (!item?.result) return null;
+    if (!item?.result)
+      return <p className="caption">未回传的执行项无法复核。</p>;
     const result = item.result;
     const candidates = byResult.get(result.id) ?? [];
     const scope = reportScope(report.id, viewedRevisionId, item)!;
@@ -702,26 +817,26 @@ export function ReportWorkbench({
           issues={issues}
           issueHref={issueLink}
           onDraftChanged={() => setDraftChanged((value) => value + 1)}
-          summary={
-            <div className="report-review-status">
-              <div>
-                <span>执行原判</span>
-                <ResultOutcomeTag outcome={result.initialOutcome} />
-              </div>
-              <div>
-                <span>当前上报</span>
-                <ResultOutcomeTag outcome={result.reportedOutcome} />
-              </div>
-              <div>
-                <span>人工最终结论</span>
-                {result.finalOutcome ? (
-                  <ResultOutcomeTag outcome={result.finalOutcome} />
-                ) : (
-                  <StatusTag>未登记</StatusTag>
-                )}
-              </div>
-            </div>
+          advance={advance}
+          setAdvance={setAdvance}
+          onRecorded={(recorded) =>
+            setSubmitted((previous) =>
+              previous.has(recorded)
+                ? previous
+                : new Set(previous).add(recorded),
+            )
           }
+          advanceLabel={
+            pendingFailures.length ? '下一条待复核' : '下一条失败项'
+          }
+          onBusy={setLocked}
+          onSubmitted={(advance) => {
+            setSubmitted((previous) =>
+              new Set(previous).add(result.revisionId),
+            );
+            if (advance) nextFailure(result.id);
+          }}
+          canAdvance={targets.some((row) => row.result?.id !== result.id)}
           readOnlyReason={reason}
           onOpenFile={onPreview}
           onIssueSaved={() => {
@@ -763,6 +878,48 @@ export function ReportWorkbench({
     group.rows.some(observed),
   ).length;
   const evidenceCoverage = reportEvidenceCoverage(facts);
+  const failures = facts.items.filter(
+    (item) => item.result?.reportedOutcome === 'failed',
+  );
+  const remaining = failures.filter((item) => {
+    const r = item.result;
+    if (!r || r.finalOutcome || submitted.has(r.revisionId)) return false;
+    const candidates = byResult.get(r.id) ?? [];
+    return (
+      !handling?.issues.some((issue) => issue.resultIds.includes(r.id)) &&
+      !candidates.some(
+        (p) =>
+          p.state !== 'pendingConfirmation' ||
+          (p.latestReviewRetest?.resultId === r.id &&
+            p.latestReviewRetest.resultRevisionId === r.revisionId),
+      )
+    );
+  });
+  const pendingFailures = remaining.filter(
+    (row) =>
+      row.result && matchesReview(byResult.get(row.result.id) ?? [], 'pending'),
+  );
+  const targets = pendingFailures.length ? pendingFailures : remaining;
+  function nextFailure(exclude?: string) {
+    const available = targets.filter((item) => item.result?.id !== exclude);
+    const target =
+      available.find(
+        (item) => item.scopeItem.ordinal > (focused?.scopeItem.ordinal ?? -1),
+      ) ?? available[0];
+    if (!target) return;
+    setFilter('failed');
+    setScenario(null);
+    setSearch('');
+    setReviewFilter('all');
+    setPage(Math.floor(failures.indexOf(target) / pageSize) + 1);
+    setClosed((prev) => {
+      const next = new Set(prev);
+      next.delete(scenarioKey(target));
+      return next;
+    });
+    focus(target, !!exclude);
+    setLocateRequest((n) => n + 1);
+  }
   const railLabel = railClosed ? '展开人工复核与缺陷' : '收起人工复核与缺陷';
   const railToggle = (
     <Button
@@ -785,8 +942,16 @@ export function ReportWorkbench({
   const content = (
     <div className="report-workbench-content">
       <div className="report-workbench-heading">
-        <div>
-          <Typography.Title level={2}>
+        <Button
+          size="small"
+          aria-expanded={!directoryClosed}
+          title={directoryClosed ? '展开结果目录' : '收起结果目录'}
+          aria-label={directoryClosed ? '展开结果目录' : '收起结果目录'}
+          icon={directoryClosed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          onClick={() => setDirectoryClosed((value) => !value)}
+        />
+        <div className="night-report-name">
+          <Typography.Title level={2} ellipsis={{ tooltip: true }}>
             {'title' in facts.scope
               ? facts.scope.title
               : facts.kind === 'UI'
@@ -804,8 +969,21 @@ export function ReportWorkbench({
             </Typography.Text>
           </Space>
         </div>
+        <div className="night-failed-count">
+          <span>失败项</span>
+          <b>{failures.length}</b>
+          {pendingFailures.length > 0 && (
+            <span>待复核 {pendingFailures.length}</span>
+          )}
+        </div>
         <div className="report-workbench-controls">
           {toolbar}
+          <Button
+            icon={<BarChartOutlined />}
+            onClick={() => setShowMetrics(true)}
+          >
+            执行快照
+          </Button>
           <ReportBatchActions
             projectId={project.id}
             reportId={report.id}
@@ -817,6 +995,35 @@ export function ReportWorkbench({
             onChanged={onChanged}
             issueHref={issueLink}
           />
+          {!archived && handling && (
+            <Button
+              type="primary"
+              disabled={locked || !targets.length}
+              onClick={() => nextFailure()}
+            >
+              {pendingFailures.length ? '下一条待复核' : '下一条失败项'}
+            </Button>
+          )}
+          <div className="night-review-nav">
+            <kbd>J / K</kbd>
+            <Button
+              title="上一条 (K)"
+              aria-label="上一条"
+              type="text"
+              icon={<LeftOutlined />}
+              disabled={locked || !matched.length}
+              onClick={() => move(-1)}
+            />
+            <Button
+              title="下一条 (J)"
+              aria-label="下一条"
+              type="text"
+              icon={<RightOutlined />}
+              disabled={locked || !matched.length}
+              onClick={() => move(1)}
+            />
+            {railClosed && railToggle}
+          </div>
         </div>
       </div>
       {detached && (
@@ -834,38 +1041,280 @@ export function ReportWorkbench({
           }
         />
       )}
-      <div className="report-metrics">
-        <button
-          type="button"
-          aria-pressed={filter === 'all'}
-          title={'已覆盖场景 ' + coverage + '/' + groups.size}
-          onClick={() => {
-            setFilter('all');
-            setPage(1);
-          }}
+      <div
+        className={[
+          'report-desk-grid',
+          railClosed ? 'report-desk-rail-closed' : '',
+          directoryClosed ? 'night-left-closed' : '',
+        ].join(' ')}
+      >
+        <section
+          hidden={directoryClosed}
+          className="report-case-list"
+          aria-label="场景与用例"
         >
-          <span>执行范围</span>
-          <strong>{facts.statistics.denominator}</strong>
-        </button>
-        {statusKeys.map((key) => (
+          <div className="report-pane-heading">
+            <h2>执行结果 · {matched.length}</h2>
+            <Button
+              aria-label="定位当前结果"
+              title="定位当前结果"
+              size="small"
+              icon={<AimOutlined />}
+              disabled={!focused}
+              onClick={locateFocused}
+            >
+              定位当前
+            </Button>
+          </div>
+          <div className="night-status-filter segmented" aria-label="上报状态">
+            {(['all', 'failed', 'passed'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={filter === key ? 'tab active' : 'tab'}
+                aria-pressed={filter === key}
+                onClick={() => {
+                  setPage(1);
+                  setFilter(key);
+                }}
+              >
+                {key === 'all'
+                  ? '全部'
+                  : reportOutcomeLabel(key, usesBlockagePolicy)}
+              </button>
+            ))}
+            <Button
+              type="text"
+              size="small"
+              aria-label="更多结果筛选"
+              aria-expanded={showFilters}
+              onClick={() => setShowFilters((open) => !open)}
+              icon={<FilterOutlined />}
+            />
+          </div>
+          <div
+            className={
+              showFilters ||
+              scenario ||
+              reviewFilter !== 'all' ||
+              !['all', 'failed', 'passed'].includes(filter)
+                ? 'night-filter-expanded'
+                : 'night-filter-condensed'
+            }
+          >
+            <ResultFilters
+              search={{
+                label: '搜索范围、用例或场景',
+                placeholder: '搜索用例或场景',
+                value: search,
+                onChange: (value) => {
+                  setSearch(value);
+                  setPage(1);
+                },
+              }}
+              onReset={() => {
+                setFilter('all');
+                setScenario(null);
+                setReviewFilter('all');
+                setSearch('');
+                setPage(1);
+              }}
+              summary={`${matched.length}/${facts.statistics.denominator} 项`}
+            >
+              <Select<Filter>
+                aria-label="按上报状态筛选"
+                value={filter}
+                options={[
+                  { value: 'all', label: '全部上报状态' },
+                  ...statusKeys.map((key) => ({
+                    value: key,
+                    label: reportOutcomeLabel(key, usesBlockagePolicy),
+                  })),
+                ]}
+                onChange={(value) => {
+                  setFilter(value);
+                  setPage(1);
+                }}
+              />
+              <Select
+                aria-label="按场景筛选"
+                allowClear
+                placeholder="全部场景"
+                value={scenario}
+                options={[...groups].map(([id, group]) => ({
+                  value: id,
+                  label: group.label,
+                }))}
+                onChange={(value?: string) => {
+                  setScenario(value ?? null);
+                  setPage(1);
+                }}
+              />
+              <Select
+                aria-label="人工处理状态"
+                value={reviewFilter}
+                options={reviewFilters}
+                onChange={(value) => {
+                  setReviewFilter(value);
+                  setPage(1);
+                }}
+              />
+            </ResultFilters>
+          </div>
+          <div
+            className="night-report-tree"
+            ref={listRef}
+            onScroll={(event) =>
+              storeExplorerSetting(
+                readingKey + ':scroll',
+                String(event.currentTarget.scrollTop),
+              )
+            }
+          >
+            {!scenePageGroups.length && (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="没有匹配结果"
+              />
+            )}
+            {groupDirectory(scenePageGroups, (group) => {
+              const entry = group.visible[0];
+              const directory = entry && frozenDirectory(entry);
+              return directory && entry
+                ? {
+                    key:
+                      entry.scopeItem.requirementVersionId ??
+                      directory.requirementId,
+                    title: directory.title + ' · v' + directory.versionNo,
+                  }
+                : undefined;
+            }).map((requirement) => (
+              <div key={requirement.key} className="report-requirement-group">
+                {requirement.title && (
+                  <h3 className="report-directory-requirement">
+                    {requirement.title}
+                  </h3>
+                )}
+                {groupDirectory(
+                  requirement.rows,
+                  (group) =>
+                    group.visible[0] &&
+                    frozenDirectory(group.visible[0])?.module,
+                ).map((module) => (
+                  <div
+                    key={module.key}
+                    className={module.title ? 'report-module-group' : undefined}
+                  >
+                    {module.title && (
+                      <h4 className="report-directory-module">
+                        {module.title}
+                      </h4>
+                    )}
+                    {module.rows.map((group) => (
+                      <section key={group.id}>
+                        <button
+                          type="button"
+                          className="report-scene-label"
+                          aria-expanded={!closed.has(group.id)}
+                          onClick={() => toggleScene(group.id)}
+                        >
+                          <DownOutlined
+                            rotate={closed.has(group.id) ? -90 : 0}
+                          />
+                          <span>{group.label}</span>
+                          <small>{displayCoverage(group.total)}</small>
+                        </button>
+                        {!closed.has(group.id) && group.visible.map(renderRow)}
+                      </section>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {matched.length > pageSize && (
+            <ResultPagination summary={`共 ${matched.length} 项结果`}>
+              <Pagination
+                size="small"
+                simple
+                current={currentPage}
+                pageSize={pageSize}
+                total={matched.length}
+                showSizeChanger={false}
+                onChange={(value) => {
+                  setPage(value);
+                  listRef.current?.scrollTo(0, 0);
+                }}
+              />
+            </ResultPagination>
+          )}
+        </section>
+        {!directoryClosed && (
+          <NightPaneGrip side="left" label="结果目录宽度" min={200} />
+        )}
+        <section
+          className="report-result-pane"
+          aria-label="执行结果"
+          ref={resultPane}
+        >
+          {detail(focused)}
+        </section>
+        {!railClosed && (
+          <NightPaneGrip side="right" label="复核区宽度" min={292} />
+        )}
+        <aside
+          className="report-review-rail"
+          aria-label="人工复核与缺陷"
+          hidden={railClosed}
+        >
+          <div className="report-pane-heading">
+            <h2>人工复核与缺陷</h2>
+            {!railClosed && railToggle}
+          </div>
+          <div id="report-review-content">{review(focused)}</div>
+        </aside>
+      </div>
+
+      <Drawer
+        title="执行快照"
+        width={740}
+        open={showMetrics}
+        onClose={() => setShowMetrics(false)}
+        className="night-execution-drawer"
+      >
+        <div className="report-metrics">
           <button
             type="button"
-            aria-pressed={filter === key}
-            key={key}
+            aria-pressed={filter === 'all'}
+            title={'已覆盖场景 ' + coverage + '/' + groups.size}
             onClick={() => {
-              setFilter(key);
+              setFilter('all');
+              setShowMetrics(false);
               setPage(1);
             }}
           >
-            <span>
-              {key === 'passed' || key === 'failed' ? '当前 ' : ''}
-              {reportOutcomeLabel(key, usesBlockagePolicy)}
-            </span>
-            <strong>{facts.statistics.reported[key]}</strong>
+            <span>执行范围</span>
+            <strong>{facts.statistics.denominator}</strong>
           </button>
-        ))}
-      </div>
-      <div className="report-coverage-toolbar">
+          {statusKeys.map((key) => (
+            <button
+              type="button"
+              aria-pressed={filter === key}
+              key={key}
+              onClick={() => {
+                setFilter(key);
+                setShowMetrics(false);
+                setPage(1);
+              }}
+            >
+              <span>
+                {key === 'passed' || key === 'failed' ? '当前 ' : ''}
+                {reportOutcomeLabel(key, usesBlockagePolicy)}
+              </span>
+              <strong>{facts.statistics.reported[key]}</strong>
+            </button>
+          ))}
+        </div>
         <div className="report-evidence-coverage" aria-label="观察与证据覆盖">
           <div>
             <span>关键观察</span>
@@ -897,252 +1346,96 @@ export function ReportWorkbench({
             </strong>
           </div>
         </div>
-        {railClosed && railToggle}
-      </div>
-      <div
-        className={
-          railClosed
-            ? 'report-desk-grid report-desk-rail-closed'
-            : 'report-desk-grid'
-        }
-      >
-        <section
-          className="report-case-list"
-          aria-label="场景与用例"
-          ref={listRef}
-          onScroll={(event) =>
-            storeExplorerSetting(
-              readingKey + ':scroll',
-              String(event.currentTarget.scrollTop),
-            )
-          }
-        >
-          <div className="report-pane-heading">
-            <h2>场景与用例</h2>
-            <Button
-              aria-label="定位当前结果"
-              title="定位当前结果"
-              size="small"
-              icon={<AimOutlined />}
-              disabled={!focused}
-              onClick={locateFocused}
-            />
-          </div>
-          <ResultFilters
-            search={{
-              label: '搜索范围、用例或场景',
-              placeholder: '搜索用例或场景',
-              value: search,
-              onChange: (value) => {
-                setSearch(value);
-                setPage(1);
-              },
-            }}
-            onReset={() => {
-              setFilter('all');
-              setScenario(null);
-              setReviewFilter('all');
-              setSearch('');
-              setPage(1);
-            }}
-            summary={`${matched.length}/${facts.statistics.denominator} 项`}
-          >
-            <Select
-              aria-label="按场景筛选"
-              allowClear
-              placeholder="全部场景"
-              value={scenario}
-              options={[...groups].map(([id, group]) => ({
-                value: id,
-                label: group.label,
-              }))}
-              onChange={(value?: string) => {
-                setScenario(value ?? null);
-                setPage(1);
-              }}
-            />
-            <Select
-              aria-label="人工处理状态"
-              value={reviewFilter}
-              options={reviewFilters}
-              onChange={(value) => {
-                setReviewFilter(value);
-                setPage(1);
-              }}
-            />
-          </ResultFilters>
-          {!scenePageGroups.length && (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="没有匹配结果"
-            />
-          )}
-          {groupDirectory(scenePageGroups, (group) => {
-            const entry = group.visible[0];
-            const directory = entry && frozenDirectory(entry);
-            return directory && entry
-              ? {
-                  key:
-                    entry.scopeItem.requirementVersionId ??
-                    directory.requirementId,
-                  title: directory.title + ' · v' + directory.versionNo,
-                }
-              : undefined;
-          }).map((requirement) => (
-            <div key={requirement.key} className="report-requirement-group">
-              {requirement.title && (
-                <h3 className="report-directory-requirement">
-                  {requirement.title}
-                </h3>
-              )}
-              {groupDirectory(
-                requirement.rows,
-                (group) =>
-                  group.visible[0] && frozenDirectory(group.visible[0])?.module,
-              ).map((module) => (
-                <div
-                  key={module.key}
-                  className={module.title ? 'report-module-group' : undefined}
-                >
-                  {module.title && (
-                    <h4 className="report-directory-module">{module.title}</h4>
-                  )}
-                  {module.rows.map((group) => (
-                    <section key={group.id}>
-                      <button
-                        type="button"
-                        className="report-scene-label"
-                        aria-expanded={!closed.has(group.id)}
-                        onClick={() => toggleScene(group.id)}
-                      >
-                        <span>{group.label}</span>
-                        <small>{displayCoverage(group.total)}</small>
-                      </button>
-                      {!closed.has(group.id) && group.visible.map(renderRow)}
-                    </section>
-                  ))}
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
-        <section className="report-result-pane" aria-label="执行结果">
-          {detail(focused)}
-        </section>
-        <aside
-          className="report-review-rail"
-          aria-label="人工复核与缺陷"
-          hidden={railClosed}
-        >
-          <div className="report-pane-heading">
-            <h2>人工复核与缺陷</h2>
-            {!railClosed && railToggle}
-          </div>
-          <div id="report-review-content">{review(focused)}</div>
-        </aside>
-      </div>
-      {matched.length > pageSize && (
-        <ResultPagination summary={`共 ${matched.length} 项结果`}>
-          <Pagination
-            current={currentPage}
-            pageSize={pageSize}
-            total={matched.length}
-            showSizeChanger={false}
-            onChange={(value) => {
-              setPage(value);
-            }}
-          />
-        </ResultPagination>
-      )}
-      <Collapse
-        items={[
-          {
-            key: 'source',
-            label: '执行来源、需求快照与交付',
-            children: (
-              <Descriptions
-                size="small"
-                column={{ xs: 1, sm: 2 }}
-                items={[
-                  { key: 'run', label: '执行编号', children: facts.runId },
-                  {
-                    key: 'source',
-                    label: '来源修订',
-                    children: facts.scope.sourceRevisionId,
-                  },
-                  {
-                    key: 'build',
-                    label: '验证构建',
-                    children: facts.scope.productBuild ?? '未记录',
-                  },
-                  {
-                    key: 'env',
-                    label: '冻结环境',
-                    children:
-                      facts.environmentName ?? facts.scope.environmentId,
-                  },
-                  {
-                    key: 'observations',
-                    label: '全轮冻结步骤',
-                    children: `${evidenceCoverage.steps} 步 · 已记录 ${evidenceCoverage.observedSteps} · 有可读证据 ${evidenceCoverage.evidencedSteps}`,
-                  },
-                  {
-                    key: 'state',
-                    label: '执行状态',
-                    children: facts.executionState,
-                  },
-                  {
-                    key: 'versions',
-                    label: '需求修订',
-                    children:
-                      [
-                        ...new Set(
-                          facts.scope.items.flatMap((item) =>
-                            item.requirementVersionId
-                              ? [item.requirementVersionId]
-                              : [],
-                          ),
-                        ),
-                      ].join('、') || '未记录',
-                  },
-                  {
-                    key: 'file',
-                    label: '附件核验',
-                    children: facts.missingFileIds.length
-                      ? `待补原件 ${facts.missingFileIds.length} 项`
-                      : '无登记缺失附件',
-                  },
-                ]}
-              />
-            ),
-          },
-        ]}
-      />
-      {facts.evidence.length > 0 && (
         <Collapse
           items={[
             {
-              key: 'evidence',
-              label: `报告证据清单 · ${facts.evidence.length} 件`,
+              key: 'source',
+              label: '执行来源、需求快照与交付',
               children: (
-                <EvidenceGallery
-                  items={facts.evidence.map((row) => ({
-                    fileId: row.fileId,
-                    manifest: row.manifest,
-                    originalName: row.originalName,
-                    fileStatus: row.lastKnownFileStatus,
-                    ...(row.fileAvailable !== undefined
-                      ? { fileAvailable: row.fileAvailable }
-                      : {}),
-                    source: row.manifest.source,
-                  }))}
-                  onOpen={onPreview}
+                <Descriptions
+                  size="small"
+                  column={{ xs: 1, sm: 2 }}
+                  items={[
+                    { key: 'run', label: '执行编号', children: facts.runId },
+                    {
+                      key: 'source',
+                      label: '来源修订',
+                      children: facts.scope.sourceRevisionId,
+                    },
+                    {
+                      key: 'build',
+                      label: '验证构建',
+                      children: facts.scope.productBuild ?? '未记录',
+                    },
+                    {
+                      key: 'env',
+                      label: '冻结环境',
+                      children:
+                        facts.environmentName ?? facts.scope.environmentId,
+                    },
+                    {
+                      key: 'observations',
+                      label: '全轮冻结步骤',
+                      children: `${evidenceCoverage.steps} 步 · 已记录 ${evidenceCoverage.observedSteps} · 有可读证据 ${evidenceCoverage.evidencedSteps}`,
+                    },
+                    {
+                      key: 'state',
+                      label: '执行状态',
+                      children: facts.executionState,
+                    },
+                    {
+                      key: 'versions',
+                      label: '需求修订',
+                      children:
+                        [
+                          ...new Set(
+                            facts.scope.items.flatMap((item) =>
+                              item.requirementVersionId
+                                ? [item.requirementVersionId]
+                                : [],
+                            ),
+                          ),
+                        ].join('、') || '未记录',
+                    },
+                    {
+                      key: 'file',
+                      label: '附件核验',
+                      children: facts.missingFileIds.length
+                        ? `待补原件 ${facts.missingFileIds.length} 项`
+                        : '无登记缺失附件',
+                    },
+                  ]}
                 />
               ),
             },
           ]}
         />
-      )}
+        {facts.evidence.length > 0 && (
+          <Collapse
+            items={[
+              {
+                key: 'evidence',
+                label: `报告证据清单 · ${facts.evidence.length} 件`,
+                children: (
+                  <EvidenceGallery
+                    items={facts.evidence.map((row) => ({
+                      fileId: row.fileId,
+                      manifest: row.manifest,
+                      originalName: row.originalName,
+                      fileStatus: row.lastKnownFileStatus,
+                      ...(row.fileAvailable !== undefined
+                        ? { fileAvailable: row.fileAvailable }
+                        : {}),
+                      source: row.manifest.source,
+                    }))}
+                    onOpen={onPreview}
+                  />
+                ),
+              },
+            ]}
+          />
+        )}
+      </Drawer>
     </div>
   );
   return (

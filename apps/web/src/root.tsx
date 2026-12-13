@@ -17,23 +17,18 @@ import {
   ConfigProvider,
   Dropdown,
   Layout,
-  Menu,
   Result,
   Select,
   Skeleton,
   Space,
-  Tooltip,
   Typography,
   theme,
 } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import {
-  ControlOutlined,
   LogoutOutlined,
-  ProjectOutlined,
   ReloadOutlined,
   SettingOutlined,
-  TeamOutlined,
 } from '@ant-design/icons';
 import { meSchema } from '../../../packages/contracts/src/identity';
 import { idSchema } from '../../../packages/contracts/src/base';
@@ -63,7 +58,7 @@ import { projectSwitchOptions } from './project-switch-options';
 import { AppIcon } from './app-icon';
 import { AppearanceToggle } from './appearance-toggle';
 import { saveWorkspacePreference } from './workspace-preferences';
-import { v3Theme } from './v3-theme';
+import { nightTheme } from './night-theme';
 import { hasNavigationBlocker, requestNavigation } from './navigation-guard';
 import {
   ProjectRequiredPage,
@@ -143,31 +138,17 @@ const PlatformUsagePanel = lazy(() =>
   import('./usage').then((module) => ({ default: module.PlatformUsagePanel })),
 );
 
-const pages = [
-  { key: 'workspace', label: 'AI 工作台', icon: <AppIcon name="spark" /> },
-  { key: 'overview', label: '项目概览', icon: <AppIcon name="grid" /> },
-  { key: 'requirements', label: '需求管理', icon: <AppIcon name="file" /> },
-  { key: 'cases', label: 'UI 用例管理', icon: <AppIcon name="check" /> },
-  {
-    key: 'api-catalog',
-    label: '接口管理',
-    icon: <AppIcon name="api" />,
-  },
-  {
-    key: 'api-regression',
-    label: '自动化测试',
-    icon: <AppIcon name="play" />,
-  },
-  { key: 'plans', label: '测试计划', icon: <AppIcon name="calendar" /> },
-  { key: 'reports', label: '执行与报告', icon: <AppIcon name="play" /> },
-  { key: 'issues', label: '缺陷管理', icon: <AppIcon name="bug" /> },
-  { key: 'knowledge', label: '项目知识', icon: <AppIcon name="book" /> },
-  {
-    key: 'settings',
-    label: '项目与设置',
-    icon: <ControlOutlined aria-hidden />,
-  },
-];
+import {
+  NightNavigation,
+  pages,
+  platformPages,
+  ReturnToWork,
+  SearchTrigger,
+  QuickSearch,
+  WorkbenchSwitch,
+  workbenchTools,
+  type RailMode,
+} from './night-navigation';
 const projectScopedPages = new Set([
   'overview',
   'requirements',
@@ -178,6 +159,7 @@ const projectScopedPages = new Set([
   'reports',
   'issues',
   'knowledge',
+  'settings',
 ]);
 const pageKeys = new Set([
   ...pages.map(({ key }) => key),
@@ -201,6 +183,8 @@ const personalSettingsTabs = new Set([
   'resources',
   'keys',
   'models',
+  'mcp',
+  'external-keys',
 ]);
 
 function readSettingsTab() {
@@ -240,7 +224,7 @@ function readPage() {
   )
     return 'api-regression';
   return !candidate
-    ? 'workspace'
+    ? 'overview'
     : pageKeys.has(candidate)
       ? candidate
       : 'unavailable';
@@ -253,7 +237,9 @@ function readLinkedProjectId() {
 }
 
 function readStandaloneRoute():
-  { kind: 'report' } | { kind: 'case' | 'issue'; projectId: string } | null {
+  | { kind: 'report' }
+  | { kind: 'case' | 'issue' | 'builder'; projectId: string }
+  | null {
   const page = readPage();
   const query = new URLSearchParams(window.location.hash.split('?')[1]);
   if (page === 'reports')
@@ -263,6 +249,15 @@ function readStandaloneRoute():
       ? { kind: 'report' }
       : null;
 
+  if (
+    page === 'api-regression' &&
+    (idSchema.safeParse(query.get('caseId')).success ||
+      ['single', 'scenario', 'debug'].includes(query.get('create') ?? ''))
+  ) {
+    const projectId = idSchema.safeParse(query.get('projectId'));
+    if (projectId.success)
+      return { kind: 'builder', projectId: projectId.data };
+  }
   const view = query.get('view');
   if (page === 'issues' && idSchema.safeParse(query.get('issueId')).success) {
     const projectId = idSchema.safeParse(query.get('projectId'));
@@ -331,10 +326,12 @@ function SignedIn({
   onLogout: () => Promise<void>;
   onPasswordChanged: () => void;
 }) {
-  const [page, setPage] = useState(readPage);
+  const [page, setPage] = useState(() =>
+    !window.location.hash && !me.projects.length ? 'workspace' : readPage(),
+  );
   const [standaloneRoute, setStandaloneRoute] = useState(readStandaloneRoute);
   const currentHash = useRef(window.location.hash);
-  const workspaceMounted = useRef(readPage() === 'workspace');
+  const workspaceMounted = useRef(page === 'workspace');
   const navigationGranted = useRef(false);
   const [projectId, setProjectId] = useState<string | null>(() => {
     const scope = readCaseScope();
@@ -359,8 +356,27 @@ function SignedIn({
   const [projectSelectorOpen, setProjectSelectorOpen] = useState(false);
   const projectSelector = useRef<ComponentRef<typeof Select>>(null);
   const [refreshingProjects, setRefreshingProjects] = useState(false);
-  const [businessCollapsed, setBusinessCollapsed] = useState(false);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [workMode, setWorkMode] = useState<RailMode>('icons');
+  const [platformMode, setPlatformMode] = useState<RailMode>('wide');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const workReturn = useRef('#overview');
+  useEffect(() => {
+    const shortcut = (ev: KeyboardEvent) => {
+      if (
+        (ev.ctrlKey || ev.metaKey) &&
+        ev.key.toLowerCase() === 'k' &&
+        !ev.isComposing &&
+        !document.querySelector(
+          '.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open',
+        )
+      ) {
+        ev.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
   const [settingsInitialTab, setSettingsInitialTab] = useState(readSettingsTab);
   const lastWorkspaceHash = useRef(
     readPage() === 'workspace'
@@ -385,23 +401,21 @@ function SignedIn({
   const isPersonalSettings = page === 'personal-settings';
   const isPersonalToolPage =
     page === 'business-confirmations' || page === 'external-mcp';
-  const collapsed =
-    isWorkspace || isPersonalSettings ? !workspaceExpanded : businessCollapsed;
   const selectedProject =
     me.projects.find((project) => project.id === projectId) ?? null;
   const standaloneWorkspace =
     (standaloneRoute?.kind === 'report' && selectedProject !== null) ||
-    ((standaloneRoute?.kind === 'case' || standaloneRoute?.kind === 'issue') &&
+    ((standaloneRoute?.kind === 'case' ||
+      standaloneRoute?.kind === 'issue' ||
+      standaloneRoute?.kind === 'builder') &&
       standaloneRoute.projectId === selectedProject?.id);
   const availability = projectAvailability(
     me.user.isPlatformAdmin,
     me.projects.length > 0,
   );
-  const isPlatformPage =
-    page === 'platform-projects' ||
-    page === 'platform-users' ||
-    page === 'platform-models' ||
-    page === 'usage';
+  const isPlatformPage = platformPages.some((item) => item.key === page);
+  const railMode = isPlatformPage ? platformMode : workMode;
+  const setRailMode = isPlatformPage ? setPlatformMode : setWorkMode;
   const currentLabel =
     pages.find(({ key }) => key === page)?.label ??
     {
@@ -435,12 +449,24 @@ function SignedIn({
         return;
       }
       navigationGranted.current = false;
-      currentHash.current = nextHash;
       const nextPage = readPage();
+      const from =
+        currentHash.current.replace(/^#\/?/, '').split('?')[0] || 'overview';
+      if (
+        platformPages.some((x) => x.key === nextPage) &&
+        pageKeys.has(from) &&
+        !platformPages.some((x) => x.key === from)
+      )
+        workReturn.current = currentHash.current || '#overview';
+      currentHash.current = nextHash;
+
       setPage(nextPage);
       setStandaloneRoute(readStandaloneRoute());
       if (nextPage === 'workspace') workspaceMounted.current = true;
-      else if (nextPage !== 'personal-settings')
+      else if (
+        nextPage !== 'personal-settings' &&
+        !platformPages.some((x) => x.key === nextPage)
+      )
         workspaceMounted.current = false;
       if (nextPage === 'workspace')
         lastWorkspaceHash.current = workspaceReturnHash(nextHash);
@@ -689,6 +715,21 @@ function SignedIn({
   const accountMenu = [
     { key: 'settings', label: '个人设置', icon: <SettingOutlined /> },
     {
+      key: 'external-mcp',
+      label: '外部工具调用',
+      icon: <AppIcon name="api" />,
+    },
+    ...(me.user.isPlatformAdmin
+      ? [
+          {
+            key: 'platform-projects',
+            label: '平台管理',
+            icon: <AppIcon name="panel" />,
+          },
+        ]
+      : []),
+
+    {
       key: 'logout',
       label: '退出登录',
       icon: <LogoutOutlined />,
@@ -830,18 +871,22 @@ function SignedIn({
         }}
       />
     );
-  else if (page === 'settings')
+  else if (page === 'settings' && selectedProject)
     content = (
       <ProjectConfigurationPage
-        key={selectedProject?.id ?? 'none'}
         project={selectedProject}
-        me={me}
-        onPersonalSettings={openSettings}
         onMembershipChanged={onRefresh}
       />
     );
   else if (page === 'platform-projects' && me.user.isPlatformAdmin)
-    content = <PlatformProjects onRefresh={onRefresh} />;
+    content = (
+      <PlatformProjects
+        onRefresh={onRefresh}
+        onEnter={(id) =>
+          navigate('overview?projectId=' + encodeURIComponent(id))
+        }
+      />
+    );
   else if (page === 'platform-users' && me.user.isPlatformAdmin)
     content = <PlatformUsers onRefresh={onRefresh} />;
   else if (page === 'platform-models' && me.user.isPlatformAdmin)
@@ -876,194 +921,202 @@ function SignedIn({
       />
     );
 
+  const goPage = (key: string) => navigate(key, null);
+  const backToWork = () =>
+    navigate(workReturn.current.replace(/^#\/?/, '') || 'overview', null);
+  const openSearch = () => setSearchOpen(true);
+  const appearance = (
+    <AppearanceToggle
+      dark={dark}
+      pending={appearancePending}
+      onToggle={() => void toggleAppearance()}
+    />
+  );
+  const account = (
+    <Dropdown
+      classNames={{ root: 'compact-action-menu' }}
+      menu={{
+        items: accountMenu,
+        onClick: ({ key }) => {
+          if (key === 'settings') openSettings();
+          else if (key === 'external-mcp' || key === 'platform-projects')
+            goPage(key);
+          else if (key === 'logout') {
+            setLoggingOut(true);
+            void onLogout()
+              .catch((err: unknown) => message.error(describeError(err)))
+              .finally(() => setLoggingOut(false));
+          }
+        },
+      }}
+      trigger={['click']}
+    >
+      <Button
+        type="text"
+        className="profile-button"
+        data-account-menu
+        aria-label="打开个人设置菜单"
+      >
+        <Avatar size={32}>{me.user.displayName.slice(0, 2)}</Avatar>
+        <span className="profile-caption">
+          <b>{me.user.displayName}</b>
+          <small>
+            {me.user.isPlatformAdmin
+              ? '平台管理员'
+              : [
+                  selectedProject?.isAdmin ? '项目管理员' : '',
+                  ...(selectedProject?.roles.map((role) => roleLabels[role]) ??
+                    []),
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '个人账号'}
+          </small>
+        </span>
+        <AppIcon name="down" />
+      </Button>
+    </Dropdown>
+  );
+  const restore =
+    railMode === 'hidden' && !standaloneWorkspace ? (
+      <Button
+        type="text"
+        className="night-restore"
+        icon={<AppIcon name="panel" />}
+        aria-label="展开导航"
+        onClick={() => setRailMode('wide')}
+      />
+    ) : null;
   return (
-    <Layout className="app-shell">
+    <Layout
+      hasSider
+      className="app-shell night-shell"
+      data-page={page}
+      data-rail={railMode}
+    >
       {!standaloneWorkspace && (
-        <Layout.Sider
-          width={179.2}
-          collapsedWidth={56}
-          collapsed={collapsed}
-          theme="light"
-          className={`main-sidebar mainnav ${collapsed ? 'rail' : ''}`}
-        >
-          <div className={`brand-slot brand ${collapsed ? 'collapsed' : ''}`}>
-            <img
-              className="brand-lockup"
-              src="/brand-f-horizontal.png"
-              alt="AITestHub"
-            />
-            <img
-              className="brand-icon"
-              src="/brand-f-color.png"
-              alt="AITestHub"
-            />
-          </div>
-          <div className="nav-label">工作空间</div>
-          <Menu
-            mode="inline"
-            selectedKeys={[page]}
-            items={[
-              ...pages.map((item) => ({ ...item, 'aria-label': item.label })),
-              ...(me.user.isPlatformAdmin
-                ? [
-                    { type: 'divider' as const },
-                    {
-                      key: 'platform-projects',
-                      label: '平台项目管理',
-                      'aria-label': '平台项目管理',
-                      icon: <ProjectOutlined />,
-                    },
-                    {
-                      key: 'platform-users',
-                      label: '平台账号管理',
-                      'aria-label': '平台账号管理',
-                      icon: <TeamOutlined />,
-                    },
-                    {
-                      key: 'usage',
-                      label: 'AI 使用监控',
-                      'aria-label': 'AI 使用监控',
-                      icon: <AppIcon name="settings" />,
-                    },
-                    {
-                      key: 'platform-models',
-                      label: '平台模型设置',
-                      'aria-label': '平台模型设置',
-                      icon: <AppIcon name="chart" />,
-                    },
-                  ]
-                : []),
-            ]}
-            onClick={({ key }) => navigate(key)}
-          />
-          <div className="sidebar-bottom navbottom">
-            <Tooltip title={collapsed ? '展开导航' : '收起导航'}>
-              <Button
-                type="text"
-                aria-label={collapsed ? '展开导航' : '收起导航'}
-                className="iconbtn"
-                icon={<AppIcon name="panel" />}
-                onClick={() =>
-                  isWorkspace || isPersonalSettings
-                    ? setWorkspaceExpanded((value) => !value)
-                    : setBusinessCollapsed((value) => !value)
-                }
-              />
-            </Tooltip>
-            <p>
-              AI 探索 · 人工判断
-              <br />
-              可追溯的测试协作
-            </p>
-          </div>
-        </Layout.Sider>
+        <NightNavigation
+          page={page}
+          mode={railMode}
+          setMode={setRailMode}
+          canManage={me.user.isPlatformAdmin}
+          platform={isPlatformPage}
+          go={goPage}
+          onBack={backToWork}
+        />
       )}
-      <Layout>
+      {(isWorkspace || isPersonalSettings) && restore && (
+        <div className="night-edge">{restore}</div>
+      )}
+      <Layout className="night-body">
         {!isWorkspace && !isPersonalSettings && !standaloneWorkspace && (
-          <Layout.Header className="topbar globalbar" aria-label={currentLabel}>
-            <div className="global-project-context">
-              {!isPlatformPage && !isPersonalToolPage && (
-                <div className="project-label">当前项目</div>
-              )}
-              {!isPlatformPage && !isPersonalToolPage && projectSelect}
-              {!isPlatformPage &&
-                !isPersonalToolPage &&
-                projectPreferenceError && (
-                  <small className="caption" role="status">
-                    {projectPreferenceError}
-                  </small>
-                )}
-              {(isPlatformPage || isPersonalToolPage) && (
+          <Layout.Header className="night-header" aria-label={currentLabel}>
+            <div className="night-location">
+              {restore}
+              {!isPlatformPage && !isPersonalToolPage ? (
+                <>
+                  <span className="night-project-icon">
+                    <AppIcon name="grid" />
+                  </span>
+                  {projectSelect}
+                  <span className="night-trail">/　{currentLabel}</span>
+                  {projectPreferenceError && (
+                    <small className="caption" role="status">
+                      {projectPreferenceError}
+                    </small>
+                  )}
+                </>
+              ) : isPlatformPage ? (
+                <>
+                  <Typography.Text strong>平台管理</Typography.Text>
+                  {railMode !== 'wide' && <ReturnToWork onBack={backToWork} />}
+                </>
+              ) : (
                 <Typography.Text strong>{currentLabel}</Typography.Text>
               )}
             </div>
-            <Space>
-              <AppearanceToggle
-                dark={dark}
-                pending={appearancePending}
-                onToggle={() => void toggleAppearance()}
-              />
+            <Space size={6}>
+              {page === 'overview' && selectedProject && (
+                <WorkbenchSwitch go={goPage} />
+              )}
+              <SearchTrigger onOpen={openSearch} />
+              {appearance}
               {notificationBell}
-              <Dropdown
-                classNames={{ root: 'compact-action-menu' }}
-                menu={{
-                  items: accountMenu,
-                  onClick: ({ key }) => {
-                    if (key === 'settings') openSettings();
-                    else if (key === 'logout') {
-                      setLoggingOut(true);
-                      void onLogout()
-                        .catch((err: unknown) =>
-                          message.error(describeError(err)),
-                        )
-                        .finally(() => setLoggingOut(false));
-                    }
-                  },
-                }}
-                trigger={['click']}
-              >
-                <Button
-                  type="text"
-                  className="profile-button"
-                  data-account-menu
-                  aria-label="打开个人设置菜单"
-                >
-                  <Avatar size={32}>{me.user.displayName.slice(0, 2)}</Avatar>
-                  <span className="profile-caption">
-                    <b>{me.user.displayName}</b>
-                    <small>
-                      {me.user.isPlatformAdmin
-                        ? '平台管理员'
-                        : [
-                            selectedProject?.isAdmin ? '项目管理员' : '',
-                            ...(selectedProject?.roles.map(
-                              (role) => roleLabels[role],
-                            ) ?? []),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || '个人账号'}
-                    </small>
-                  </span>
-                  <AppIcon name="down" />
-                </Button>
-              </Dropdown>
+              {account}
             </Space>
           </Layout.Header>
         )}
         <IdentityCommandRecovery userId={me.user.id} />
-        <Layout.Content
-          className={
-            isWorkspace
-              ? 'workspace-container'
-              : isPersonalSettings
-                ? 'personal-settings-container'
-                : standaloneWorkspace
-                  ? 'standalone-workspace-container'
-                  : 'page-content'
+        <workbenchTools.Provider
+          value={
+            <div className="night-desk-tools">
+              <WorkbenchSwitch go={goPage} />
+              <SearchTrigger onOpen={openSearch} />
+              {appearance}
+              {account}
+            </div>
           }
         >
-          {(isWorkspace ||
-            (isPersonalSettings && workspaceMounted.current)) && (
-            <div hidden={!isWorkspace} className="workspace-route">
-              <Suspense fallback={<Skeleton active />}>
-                <Workspace
-                  dark={dark}
-                  onAppearance={() => void toggleAppearance()}
-                  appearancePending={appearancePending}
-                  notificationBell={notificationBell}
-                  me={me}
-                  project={workspacePersonal ? null : selectedProject}
-                  onProjectChange={changeProject}
-                  projectPreferenceError={projectPreferenceError}
-                  onSettings={() => openSettings()}
-                />
-              </Suspense>
-            </div>
-          )}
-          {!isWorkspace && (
-            <Suspense fallback={<Skeleton active />}>{content}</Suspense>
-          )}
-        </Layout.Content>
+          <Layout.Content
+            className={
+              isWorkspace
+                ? 'workspace-container'
+                : isPersonalSettings
+                  ? 'personal-settings-container'
+                  : standaloneWorkspace
+                    ? 'standalone-workspace-container'
+                    : 'page-content'
+            }
+          >
+            {(isWorkspace ||
+              ((isPersonalSettings || isPlatformPage) &&
+                workspaceMounted.current)) && (
+              <div hidden={!isWorkspace} className="workspace-route">
+                <Suspense fallback={<Skeleton active />}>
+                  <Workspace
+                    dark={dark}
+                    onAppearance={() => void toggleAppearance()}
+                    appearancePending={appearancePending}
+                    notificationBell={notificationBell}
+                    me={me}
+                    project={workspacePersonal ? null : selectedProject}
+                    onProjectChange={changeProject}
+                    projectPreferenceError={projectPreferenceError}
+                    onSettings={() => openSettings()}
+                  />
+                </Suspense>
+              </div>
+            )}
+            {isPlatformPage &&
+              me.user.isPlatformAdmin &&
+              page !== 'platform-models' && (
+                <header className="night-platform-title">
+                  <h1>{currentLabel}</h1>
+                  <p>
+                    {page === 'platform-projects'
+                      ? '管理平台内的项目、项目管理员和成员。'
+                      : page === 'platform-users'
+                        ? '查看已注册的 ATH 账号，管理平台权限和账号状态。'
+                        : '按模型、账号及调用用途查看全平台用量。'}
+                  </p>
+                </header>
+              )}
+            {!isWorkspace && (
+              <Suspense fallback={<Skeleton active />}>{content}</Suspense>
+            )}
+          </Layout.Content>
+        </workbenchTools.Provider>
+        <QuickSearch
+          projectId={
+            isPlatformPage || (isWorkspace && workspacePersonal)
+              ? null
+              : (selectedProject?.id ?? null)
+          }
+          open={searchOpen}
+          change={setSearchOpen}
+          canManage={me.user.isPlatformAdmin}
+          go={goPage}
+          onSettings={() => openSettings()}
+        />
       </Layout>
       {createProjectOpen !== undefined && me.user.isPlatformAdmin && (
         <Suspense fallback={null}>
@@ -1101,24 +1154,6 @@ function SignedIn({
             openSettings('resources');
         }}
       />
-      {isWorkspace && (
-        <div className="workspace-session-actions">
-          <Tooltip title="退出登录">
-            <Button
-              type="text"
-              icon={<LogoutOutlined />}
-              aria-label="退出登录"
-              loading={loggingOut}
-              onClick={() => {
-                setLoggingOut(true);
-                void onLogout()
-                  .catch((err: unknown) => message.error(describeError(err)))
-                  .finally(() => setLoggingOut(false));
-              }}
-            />
-          </Tooltip>
-        </div>
-      )}
     </Layout>
   );
 }
@@ -1336,7 +1371,7 @@ export function Root() {
       modal={{ closeIcon: <AppIcon name="x" /> }}
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        ...v3Theme(dark, reducedMotion),
+        ...nightTheme(dark, reducedMotion),
       }}
     >
       <AntApp>

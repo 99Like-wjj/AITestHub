@@ -93,6 +93,7 @@ import {
   noMatchingResultsHint,
 } from './result-list';
 import './issues-readability.css';
+import './night-delivery.css';
 
 type Scope = 'participated' | 'mine' | 'all';
 type Tab = 'formal' | 'unassigned' | 'problems' | 'retest' | 'triage';
@@ -329,9 +330,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
       'pendingConfirmation',
   );
   const [extraFilters, setExtraFilters] = useState(false);
+  const [directoryClosed, setDirectoryClosed] = useState(false);
   const [pageSize, setPageSize] = useState<number>(() => {
     const n = Number(issueUrlQuery().get('pageSize'));
-    return queryPageSizeSchema.safeParse(n).data ?? 20;
+    return queryPageSizeSchema.safeParse(n).data ?? 10;
   });
   const signature = JSON.stringify([
     project.id,
@@ -703,7 +705,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     if (!includeMerged) query.set('merged', '0');
     if (includeArchivedRequirements) query.set('archived', '1');
     if (page !== 1) query.set('page', String(page));
-    if (pageSize !== 20) query.set('pageSize', String(pageSize));
+    if (pageSize !== 10) query.set('pageSize', String(pageSize));
     if (selected)
       query.set(
         selected.kind === 'issue' ? 'issueId' : 'problemId',
@@ -820,28 +822,47 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
             primaryLayout
             title="缺陷管理"
             actions={
-              canCreate && (
+              <>
                 <Button
-                  type="primary"
-                  icon={<AppIcon name="plus" />}
-                  onClick={() =>
-                    setEditor({
-                      session: crypto.randomUUID(),
-                      kind: 'new',
-                      ...(requirementId
-                        ? {
-                            requirementId,
-                            requirementVersionId:
-                              idSchema.safeParse(requirementVersion).data ??
-                              null,
-                          }
-                        : {}),
-                    })
-                  }
+                  className="delivery-directory-toggle"
+                  size="small"
+                  aria-label={directoryClosed ? '展开缺陷目录' : '收起缺陷目录'}
+                  aria-expanded={!directoryClosed}
+                  onClick={() => setDirectoryClosed((value) => !value)}
                 >
-                  新建缺陷
+                  {directoryClosed ? '展开目录' : '收起目录'}
                 </Button>
-              )
+                {tester && (
+                  <Button onClick={() => setExtraFinding(crypto.randomUUID())}>
+                    登记待确认发现
+                  </Button>
+                )}
+                <Button onClick={() => setHistoryOpen(true)}>
+                  复测范围与回执
+                </Button>
+                {canCreate && (
+                  <Button
+                    type="primary"
+                    icon={<AppIcon name="plus" />}
+                    onClick={() =>
+                      setEditor({
+                        session: crypto.randomUUID(),
+                        kind: 'new',
+                        ...(requirementId
+                          ? {
+                              requirementId,
+                              requirementVersionId:
+                                idSchema.safeParse(requirementVersion).data ??
+                                null,
+                            }
+                          : {}),
+                      })
+                    }
+                  >
+                    新建缺陷
+                  </Button>
+                )}
+              </>
             }
           />
           {context.error && (
@@ -851,7 +872,12 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               showIcon
             />
           )}
-          <div className="requirement-directory-layout">
+          <div
+            className={
+              'requirement-directory-layout night-issue-list' +
+              (directoryClosed ? ' delivery-directory-closed' : '')
+            }
+          >
             <IssueDirectory
               key={JSON.stringify([
                 project.id,
@@ -865,6 +891,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               ])}
               projectId={project.id}
               userId={me.user.id}
+              issues={issues}
               family={problemTab(tab) ? 'problems' : 'issues'}
               triage={tab === 'triage'}
               baseQuery={directoryBase.toString()}
@@ -1004,20 +1031,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               <Tabs
                 className="issue-query-tabs"
                 activeKey={tab}
-                tabBarExtraContent={
-                  tab === 'problems' && tester ? (
-                    <Button
-                      size="small"
-                      onClick={() => setExtraFinding(crypto.randomUUID())}
-                    >
-                      登记待确认发现
-                    </Button>
-                  ) : tab === 'retest' ? (
-                    <Button size="small" onClick={() => setHistoryOpen(true)}>
-                      复测范围与回执
-                    </Button>
-                  ) : undefined
-                }
                 onChange={(value) => {
                   if (
                     value === 'formal' ||
@@ -1035,10 +1048,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                   }
                 }}
                 items={[
+                  { key: 'formal', label: '全部缺陷' },
                   { key: 'problems', label: '待确认问题' },
                   { key: 'unassigned', label: '待认领' },
                   { key: 'retest', label: '待复测' },
-                  { key: 'formal', label: '全部缺陷' },
                   { key: 'triage', label: '分诊记录' },
                 ]}
               />
@@ -1303,6 +1316,11 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                                 ' · ' +
                                   (requirementOf(r.requirementId)?.title ??
                                     r.requirementId)}
+                              {r.requirementVersionId &&
+                                ' · ' + versionLabel(r)}
+                              {!selectedModule &&
+                                r.responsibilityModule &&
+                                ' · ' + r.responsibilityModule.title}
                               {r.mergedIntoId && (
                                 <span className="badge">已合并</span>
                               )}
@@ -1365,6 +1383,20 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                       {
                         title: '更新时间',
                         render: (r) => <BeijingTime value={r.updatedAt} />,
+                      },
+                      {
+                        title: '操作',
+                        render: (r) => (
+                          <Button
+                            size="small"
+                            type="link"
+                            onClick={() =>
+                              openSelection({ kind: 'issue', id: r.id })
+                            }
+                          >
+                            详情
+                          </Button>
+                        ),
                       },
                     ]}
                   />

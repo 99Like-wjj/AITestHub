@@ -1,3 +1,4 @@
+import { NightPaneGrip } from './night-pane';
 import {
   Alert,
   Button,
@@ -1819,7 +1820,7 @@ export function ApiCaseFields({
           aria-label="执行编排"
         >
           <div className="api-proto-pane-heading">
-            <h2>执行编排</h2>
+            <h2>执行流程</h2>
             <Dropdown
               trigger={['click']}
               disabled={disabled || value.requests.length >= maxRequests}
@@ -1895,7 +1896,9 @@ export function ApiCaseFields({
                   setActivePane('request');
                 }}
               >
-                <span className="api-sequence-number">{index + 1}</span>
+                <span className="api-sequence-number">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
                 <span className="api-sequence-text">
                   <strong>{request.name}</strong>
                   <span className="api-sequence-url">
@@ -1927,6 +1930,12 @@ export function ApiCaseFields({
             <div className="api-proto-pane-foot">{workspaceSummary}</div>
           )}
         </aside>
+        <NightPaneGrip
+          side="left"
+          label="请求步骤栏宽度"
+          min={155}
+          maxFraction={0.4}
+        />
         <section
           className="api-proto-pane api-request-pane"
           aria-label={

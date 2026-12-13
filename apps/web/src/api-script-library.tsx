@@ -114,7 +114,8 @@ function ScriptEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [form] = Form.useForm<{ title: string; body: string }>();
+  type ScriptFields = { title: string; body: string };
+  const [form] = Form.useForm<ScriptFields>();
   const command = useBusinessCommand(
     open ? `shared-script:${script?.scriptId ?? 'new'}` : null,
   );
@@ -156,8 +157,9 @@ function ScriptEditor({
     return () => abort.abort();
   }, [form, open, projectId, script]);
 
-  async function save() {
-    const values = await form.validateFields();
+  async function save(values: ScriptFields) {
+    if (!open || loading || error || command.pending || command.uncertain)
+      return;
     const result = await command.run(async (commandId) => {
       if (!script)
         return api(
@@ -195,14 +197,19 @@ function ScriptEditor({
       command={command}
       dirty={dirty}
       onClose={onClose}
-      onSave={() => void save()}
+      onSave={() => form.submit()}
       saveLabel={script ? '保存新修订' : '创建脚本'}
       allowSave={!loading && !error}
       busy={loading}
       width={760}
     >
       {error && <Alert type="error" showIcon title={error} />}
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
+      <Form
+        form={form}
+        layout="vertical"
+        onValuesChange={() => setDirty(true)}
+        onFinish={(values) => void save(values)}
+      >
         <Form.Item
           name="title"
           label="脚本名称"
@@ -220,7 +227,14 @@ function ScriptEditor({
         <Form.Item
           name="body"
           label="同步受限脚本"
-          rules={[{ required: true, whitespace: true, max: 64000 }]}
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              max: 64000,
+              message: '请输入同步受限脚本，最多 64000 个字符',
+            },
+          ]}
         >
           <Input.TextArea
             className="code-input"

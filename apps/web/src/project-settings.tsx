@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { ManagementIdentityTag } from './management-identity-tag';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -424,7 +425,7 @@ export function ProjectSettings({
           rowKey="userId"
           dataSource={members}
           loading={loading}
-          pagination={{ pageSize: 20 }}
+          pagination={nightTablePagination(members.length)}
           scroll={{ x: 720 }}
           columns={[
             { title: '姓名', dataIndex: 'displayName' },
@@ -863,7 +864,9 @@ function DeleteProjectDialog({
 
 export function PlatformProjects({
   onRefresh,
+  onEnter,
 }: {
+  onEnter?: (projectId: string) => void;
   onRefresh: () => Promise<void>;
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -979,7 +982,7 @@ export function PlatformProjects({
                 />
               ),
           }}
-          pagination={{ pageSize: 15 }}
+          pagination={nightTablePagination(matchingProjects.length)}
           columns={[
             {
               title: '项目名称',
@@ -1007,11 +1010,16 @@ export function PlatformProjects({
             },
             {
               title: '管理',
-              width: '30%',
+              width: '40%',
               render: (_, project) => (
                 <Space wrap>
+                  {onEnter && (
+                    <Button type="primary" onClick={() => onEnter(project.id)}>
+                      进入项目
+                    </Button>
+                  )}
                   <Button
-                    type="primary"
+                    type="text"
                     icon={<EditOutlined />}
                     onClick={() => setRenaming(project)}
                   >

@@ -1,0 +1,352 @@
+/* API library and definition directory */
+.night-api-library.requirement-directory-layout {
+  grid-template-columns: var(--night-rail, 250px) minmax(0, 1fr);
+  gap: 16px;
+}
+.night-api-library .explorer-tree {
+  --explorer-indent: 11px;
+}
+.night-api-library .explorer-row.has-action {
+  grid-template-columns: 15px 15px minmax(0, 1fr) auto auto;
+  column-gap: 3px;
+  min-height: 33px;
+}
+.night-api-library .explorer-folder {
+  color: var(--muted);
+}
+.night-api-library .explorer-meta {
+  font-variant-numeric: tabular-nums;
+}
+.night-api-library .explorer-node-action {
+  display: flex;
+  align-items: center;
+}
+.api-tree-commands {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+.api-tree-commands .ant-btn.ant-btn-text {
+  color: var(--muted);
+  border: 0;
+  border-radius: 5px;
+  font-size: 14px;
+}
+.api-tree-commands .ant-btn.ant-btn-text:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.night-api-library .api-library-results .ant-table-cell {
+  font-size: 13px;
+}
+.night-api-library .api-library-results .ant-btn-link {
+  padding: 3px 4px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+}
+.night-api-library .api-library-results .ant-btn-link:hover {
+  color: var(--accent);
+}
+.night-api-library .api-library-group-head small {
+  white-space: nowrap;
+}
+.night-api-library .api-library-revision {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.night-api-library .api-library-results .ant-table-tbody code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    12px/1.55 Consolas,
+    monospace;
+}
+.night-api-catalog-tabs > .ant-tabs-nav::before {
+  border: 0;
+}
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-nav-list,
+.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+}
+.night-shell
+  .night-api-catalog-tabs.ant-tabs
+  > .ant-tabs-nav
+  .ant-tabs-nav-list
+  .ant-tabs-tab,
+.night-api-desk
+  .api-proto-fields
+  .request-section-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab {
+  padding: 4px 10px;
+  margin: 0;
+  font-size: 13px;
+  border-radius: 6px;
+  transition: background 0.15s ease;
+}
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-tab-active,
+.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-tab-active {
+  background: var(--accent-soft);
+}
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-ink-bar,
+.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
+  display: none;
+}
+.night-api-filter {
+  margin-bottom: 14px;
+}
+.night-shell
+  .night-api-catalog-tabs.ant-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab-btn {
+  line-height: 22px;
+}
+.night-shell
+  .night-api-catalog-tabs.ant-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab-active
+  .ant-tabs-tab-btn {
+  color: var(--accent);
+}
+.night-shell .night-api-filter .ant-segmented {
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: var(--sidebar);
+}
+.night-shell .night-api-filter .ant-segmented-item-selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.night-shell .night-api-filter .ant-segmented-item-label {
+  min-height: 28px;
+  line-height: 28px;
+  font-size: 13px;
+}
+.night-shell .page-actions .api-asset-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+/* Keep the existing editors mounted when resizing or hiding a pane. */
+.standalone-workspace-container:has(.night-api-desk) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: auto;
+}
+.night-api-desk,
+.night-api-desk > .explorer-workspace-main,
+.night-api-desk .api-automation-editor.api-immersive-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  min-width: 0;
+}
+.night-api-desk {
+  min-height: 420px;
+}
+.night-api-desk .api-automation-editor.api-immersive-content {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+}
+.night-api-desk .api-automation-editor > .api-catalog-section-head,
+.night-api-desk .api-automation-editor > .api-automation-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 18px;
+  background: var(--sidebar);
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.night-api-desk .api-automation-editor > .api-automation-toolbar {
+  background: var(--surface);
+  max-height: 28vh;
+  overflow: auto;
+}
+.night-api-desk .api-catalog-section-head > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.night-api-desk .api-catalog-section-head .row {
+  align-items: center;
+  gap: 8px;
+}
+.night-api-desk .api-catalog-section-head h2,
+.night-api-desk .api-catalog-section-head .caption {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.night-api-desk .api-catalog-section-head h2 {
+  font-size: 15px;
+  line-height: 1.5;
+  max-width: min(33vw, 460px);
+}
+.night-api-desk .api-catalog-section-head .caption {
+  font-size: 12px;
+  padding-left: 32px;
+}
+.night-api-desk .api-catalog-section-head > .ant-space {
+  max-width: 48%;
+  justify-content: flex-end;
+}
+.night-api-desk .api-automation-toolbar .ant-alert {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.night-api-desk .api-automation-editor .api-automation-split {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 6px var(
+      --pane-right,
+      clamp(305px, 30vw, 600px)
+    );
+  min-height: 0;
+  gap: 0;
+}
+.night-api-desk
+  .api-automation-editor
+  .api-automation-split[data-evidence-collapsed] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.night-api-desk .api-automation-editor .api-automation-split .api-proto-fields {
+  grid-template-columns: var(--pane-left, var(--night-rail, 250px)) 6px minmax(
+      0,
+      1fr
+    );
+  gap: 0;
+  flex: 1;
+}
+.night-api-desk
+  .api-automation-editor[data-sequence-hidden]
+  .api-automation-split
+  .api-proto-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+.night-api-desk
+  [data-sequence-hidden]
+  :is(.api-sequence-pane, .night-pane-grip-left) {
+  display: none;
+}
+.night-api-desk .api-proto-pane {
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+.night-api-desk .api-sequence-pane {
+  background: var(--sidebar);
+}
+.night-api-desk .api-proto-pane .api-proto-pane-heading {
+  padding: 7px 15px;
+  min-height: 46px;
+}
+.night-api-desk .api-sequence-number {
+  font-variant-numeric: tabular-nums;
+}
+.night-api-desk .api-sequence-step.selected {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  background: var(--accent-soft);
+}
+.night-api-desk .api-sequence-url {
+  margin-top: 6px;
+}
+.night-api-desk .api-sequence-text strong {
+  font-weight: 600;
+}
+.night-api-desk .api-active-step-heading {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.night-api-desk .request-section-tabs > .ant-tabs-nav::before {
+  border: 0;
+}
+.night-api-desk .api-proto-fields .request-section-tabs > .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+.night-api-desk .api-proto-pane-foot {
+  max-height: 40%;
+  overflow: auto;
+}
+.night-api-desk .api-proof-scroll .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: 14px;
+}
+.night-api-desk .api-proto-attempts {
+  max-height: 19%;
+  overflow: auto;
+}
+.night-api-desk .api-proto-trace-meta {
+  max-height: 22%;
+  overflow: auto;
+}
+.night-api-desk .api-request-scroll,
+.night-api-desk .api-proof-scroll {
+  overscroll-behavior: contain;
+}
+@media (max-width: 1090px) {
+  .night-api-desk
+    .api-automation-editor
+    .api-automation-split
+    .api-proto-fields {
+    grid-template-columns: var(--pane-left, 178px) 6px minmax(0, 1fr);
+  }
+  .night-api-desk .api-automation-editor .api-automation-split {
+    grid-template-columns: minmax(0, 1fr) 6px var(--pane-right, 285px);
+  }
+}
+@media (max-width: 900px) {
+  .night-api-library.requirement-directory-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .standalone-workspace-container:has(.night-api-desk) {
+    height: auto;
+  }
+  .night-api-desk .night-pane-grip {
+    display: none;
+  }
+  .night-api-desk .api-automation-editor .api-automation-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .night-api-desk
+    .api-automation-editor
+    .api-automation-split
+    .api-proto-fields {
+    grid-template-columns: 185px minmax(0, 1fr);
+    height: auto;
+    gap: 10px;
+  }
+  .night-api-desk .api-request-scroll {
+    min-height: 420px;
+  }
+  .night-api-desk .api-workbench-evidence {
+    min-height: 340px;
+  }
+}
+@media (max-width: 650px) {
+  .night-api-desk
+    .api-automation-editor
+    .api-automation-split
+    .api-proto-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .night-api-desk .api-catalog-section-head > .ant-space {
+    max-width: none;
+  }
+}

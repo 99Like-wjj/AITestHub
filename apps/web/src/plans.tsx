@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -5,6 +6,7 @@ import {
   App,
   Button,
   Checkbox,
+  Dropdown,
   Descriptions,
   Form,
   Input,
@@ -16,7 +18,7 @@ import {
   Typography,
 } from 'antd';
 import type { Key } from 'react';
-import { EditOutlined, EyeOutlined, PlusOutlined } from '@ant-design/icons';
+import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { z } from 'zod';
 import { idSchema } from '../../../packages/contracts/src/base';
 import { apiRegressionQualificationListSchema } from '../../../packages/contracts/src/api-execution';
@@ -57,7 +59,7 @@ import {
   ResultFilters,
   ResultListState,
   noMatchingResultsHint,
-  ResultPagination,
+  QueryPagination,
 } from './result-list';
 import { PageHeading } from './page-heading';
 import { FilterToggle } from './filter-toggle';
@@ -70,6 +72,7 @@ import {
   usePlanningPending,
   PlanningActorContext,
 } from './planning-command';
+import './night-delivery.css';
 
 type Plan = z.infer<typeof planReceiptSchema>['plan'];
 type PlanDetail = z.infer<typeof planDetailSchema>;
@@ -1115,6 +1118,8 @@ export function PlansPage({
   const [handoff, setHandoff] = useState(() => readPlanHandoff(project.id));
   const [kind, setKind] = useState<'UI' | 'API'>(() => handoff?.kind ?? 'UI');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [plans, setPlans] = useState<z.infer<typeof planListEntrySchema>[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -1148,9 +1153,14 @@ export function PlansPage({
   const [composing, setComposing] = useState(false);
   useEffect(() => {
     if (composing) return;
-    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    const timer = window.setTimeout(() => {
+      if (search.trim() !== query) {
+        setPage(1);
+        setQuery(search.trim());
+      }
+    }, 250);
     return () => window.clearTimeout(timer);
-  }, [search, composing]);
+  }, [search, composing, query]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -1190,24 +1200,23 @@ export function PlansPage({
     const onHashChange = () => {
       const linked = readPlanHandoff(project.id);
       setHandoff(linked);
-      if (linked) setKind(linked.kind);
+      if (linked) {
+        setPage(1);
+        setKind(linked.kind);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [project.id]);
-  async function load(
-    signal?: AbortSignal,
-    append = false,
-    afterWrite = false,
-  ) {
+  async function load(signal?: AbortSignal, afterWrite = false) {
     const generation = ++listGeneration.current;
     setLoading(true);
     setError(undefined);
     const params = new URLSearchParams({
       kind,
       search: query,
-      offset: String(append ? plans.length : 0),
-      limit: '15',
+      offset: String((page - 1) * pageSize),
+      limit: String(pageSize),
       includeArchived: String(includeArchived),
     });
     try {
@@ -1233,24 +1242,19 @@ export function PlansPage({
         ]);
       if (!signal?.aborted && generation === listGeneration.current) {
         if (result.status === 'fulfilled') {
-          setPlans((current) =>
-            append
-              ? [
-                  ...new Map(
-                    [...current, ...result.value.plans].map((plan) => [
-                      plan.id,
-                      plan,
-                    ]),
-                  ).values(),
-                ]
-              : result.value.plans,
-          );
+          if (
+            page > 1 &&
+            !result.value.plans.length &&
+            result.value.total <= (page - 1) * pageSize
+          ) {
+            setPage(Math.max(1, Math.ceil(result.value.total / pageSize)));
+            return false;
+          }
+          setPlans(result.value.plans);
           setTotal(result.value.total);
         } else if (!afterWrite) {
-          if (!append) {
-            setPlans([]);
-            setTotal(0);
-          }
+          setPlans([]);
+          setTotal(0);
           setError(describeError(result.reason));
         }
         if (scheduleResult.status === 'fulfilled') {
@@ -1271,10 +1275,8 @@ export function PlansPage({
         !signal?.aborted &&
         generation === listGeneration.current
       ) {
-        if (!append) {
-          setPlans([]);
-          setTotal(0);
-        }
+        setPlans([]);
+        setTotal(0);
         setError(describeError(err));
       }
     } finally {
@@ -1308,7 +1310,7 @@ export function PlansPage({
     setTotal(0);
     void load(controller.signal);
     return () => controller.abort();
-  }, [project.id, kind, query, includeArchived]);
+  }, [project.id, kind, query, includeArchived, page, pageSize]);
   useEffect(() => {
     if (!tester || !handoff || handoff.kind !== kind) return;
     setEditing(null);
@@ -1503,29 +1505,34 @@ export function PlansPage({
           )
         }
       />
-      <div className="segmented mb" role="tablist" aria-label="计划类型">
-        {(['UI', 'API'] as const).map((value) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={kind === value}
-            className={`tab ${kind === value ? 'active' : ''}`}
-            key={value}
-            onClick={() => {
-              setHandoff(null);
-              setKind(value);
-            }}
-          >
-            {value === 'UI' ? 'UI 自主测试' : '接口回归'}
-          </button>
-        ))}
-      </div>
-      <FilterToggle
-        label="显示已归档计划"
-        checked={includeArchived}
-        onChange={setIncludeArchived}
-      />
-      <div className="mb">
+      <div className="night-delivery-toolbar">
+        {' '}
+        <div className="segmented mb" role="tablist" aria-label="计划类型">
+          {(['UI', 'API'] as const).map((value) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kind === value}
+              className={`tab ${kind === value ? 'active' : ''}`}
+              key={value}
+              onClick={() => {
+                setHandoff(null);
+                setPage(1);
+                setKind(value);
+              }}
+            >
+              {value === 'UI' ? 'UI 自主测试' : '接口回归'}
+            </button>
+          ))}
+        </div>
+        <FilterToggle
+          label="显示已归档计划"
+          checked={includeArchived}
+          onChange={(value) => {
+            setPage(1);
+            setIncludeArchived(value);
+          }}
+        />
         <ResultFilters
           fullWidth
           search={{
@@ -1537,6 +1544,7 @@ export function PlansPage({
           }}
           onReset={() => {
             setSearch('');
+            setPage(1);
             setQuery('');
           }}
           summary={loading ? '正在读取' : `共 ${total} 条计划`}
@@ -1567,7 +1575,7 @@ export function PlansPage({
             <Button
               type="link"
               onClick={() =>
-                void load(undefined, false, true).then((refreshed) => {
+                void load(undefined, true).then((refreshed) => {
                   if (refreshed)
                     setPlanFeedback({ ...currentPlanFeedback, refreshed });
                 })
@@ -1620,140 +1628,170 @@ export function PlansPage({
             )}
           </section>
         )}
-      {plans.map((plan) => {
-        const locked = unresolved.some((item) => item.targetId === plan.id);
-        const archived = Boolean(plan.archivedAt);
-        const environment = environments.find(
-          (item) => item.id === plan.environmentId,
-        )?.content.name;
-        return (
-          <section className="card pad mb record-list-card" key={plan.id}>
-            <div className="between">
-              <div className="grow">
-                <h2>{plan.name}</h2>
-                <p className="caption">
-                  创建人 {creatorNames[plan.createdBy] ?? '名称暂不可读取'} ·{' '}
-                  创建时间 <BeijingListTime value={plan.createdAt} /> ·{' '}
-                  {plan.items.length} 条用例
-                </p>
-              </div>
-              <div className="row wrap">
-                <Button
-                  icon={<EyeOutlined />}
-                  onClick={(event) => {
-                    detailTrigger.current = event.currentTarget;
-                    void inspect(plan);
-                  }}
-                >
-                  详情
-                </Button>
-                <Button
-                  icon={<EditOutlined />}
-                  disabled={!tester || locked || archived}
-                  onClick={() => {
-                    setEditing(plan);
-                    setEditorOpen(true);
-                  }}
-                >
-                  编辑范围
-                </Button>
-                <Button
-                  disabled={!tester || locked || archived}
-                  onClick={() => setRenaming(plan)}
-                >
-                  改名
-                </Button>
-                {plan.kind === 'UI' ? (
-                  <Button
-                    type="primary"
-                    disabled={!tester || pending || locked || archived}
-                    onClick={(event) => {
-                      detailTrigger.current = event.currentTarget;
-                      void inspect(plan).then((opened) => {
-                        if (opened) void fixedScope(plan);
-                      });
-                    }}
-                  >
-                    在本地 AI 发起
-                  </Button>
-                ) : (
-                  <Button
-                    type="primary"
-                    disabled={!tester || pending || locked || archived}
-                    onClick={() => void prepare(plan)}
-                  >
-                    运行
-                  </Button>
-                )}
-                <Button
-                  disabled={!tester || locked}
-                  onClick={() =>
-                    setLifecycle({
-                      plan,
-                      action: archived ? 'restore' : 'archive',
-                    })
-                  }
-                >
-                  {archived ? '恢复' : '归档'}
-                </Button>
-                <Button
-                  danger
-                  disabled={!tester || locked}
-                  onClick={() => setLifecycle({ plan, action: 'delete' })}
-                >
-                  删除
-                </Button>
-              </div>
-            </div>
-            <div className="row wrap mt">
-              {archived && <StatusTag tone="warning">已归档</StatusTag>}
-              <StatusTag tone="info">
-                {plan.kind === 'UI' ? '固定已审版本' : '开始时取最新可回归'}
-              </StatusTag>
-              <span className="caption">
-                {plan.kind === 'UI'
-                  ? '固定需求范围'
-                  : `同项目跨需求 · 引用 ${plan.items.length} 条逻辑用例，运行前核对资格`}
-              </span>
-              {environment && (
-                <span className="caption">环境 {environment}</span>
-              )}
-              {plan.productBuild && (
-                <span className="caption">被测版本 {plan.productBuild}</span>
-              )}
-            </div>
-            {plan.kind === 'API' && !scheduleError && (
-              <PlanScheduleSection
-                projectId={project.id}
-                plan={plan}
-                schedule={
-                  schedules.find((item) => item.planId === plan.id) ?? null
-                }
-                tester={tester}
-                locked={locked}
-                onSaved={async () => {
-                  await load();
-                }}
-              />
-            )}
-          </section>
-        );
-      })}
       {plans.length > 0 && (
-        <div className="card mb">
-          <ResultPagination
-            summary={`已展示 ${plans.length} / ${total} 条计划`}
-          >
-            {plans.length < total && (
-              <Button
-                loading={loading}
-                onClick={() => void load(undefined, true)}
-              >
-                显示更多计划
-              </Button>
-            )}
-          </ResultPagination>
-        </div>
+        <section className="card night-plans">
+          <div className="night-plan-row night-list-head" aria-hidden="true">
+            <span>计划名称</span>
+            <span>执行环境</span>
+            <span>用例范围</span>
+            <span>{kind === 'API' ? '回归资格' : '修订策略'}</span>
+            <span>操作</span>
+          </div>
+          {plans.map((plan) => {
+            const locked = unresolved.some((item) => item.targetId === plan.id);
+            const archived = Boolean(plan.archivedAt);
+            const environment = environments.find(
+              (item) => item.id === plan.environmentId,
+            )?.content.name;
+            return (
+              <article className="night-plan-entry" key={plan.id}>
+                <div className="night-plan-row">
+                  <div>
+                    <h2>{plan.name}</h2>
+                    <small>
+                      {creatorNames[plan.createdBy] ?? '名称暂不可读取'} ·{' '}
+                      <BeijingListTime value={plan.createdAt} />
+                    </small>
+                  </div>
+                  <div>
+                    {environment || '名称暂不可读取'}
+                    {plan.productBuild && (
+                      <small>构建 {plan.productBuild}</small>
+                    )}
+                  </div>
+                  <div>
+                    <strong>{plan.items.length} 条</strong>
+                    <small>
+                      {plan.kind === 'UI' ? '固定需求范围' : '同项目跨需求'}
+                    </small>
+                  </div>
+                  <div>
+                    {archived && <StatusTag tone="warning">已归档</StatusTag>}
+                    <StatusTag tone="info">
+                      {plan.kind === 'UI'
+                        ? '固定已审版本'
+                        : '开始时取最新可回归'}
+                    </StatusTag>
+                  </div>
+                  <div className="night-plan-actions">
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={(event) => {
+                        detailTrigger.current = event.currentTarget;
+                        void inspect(plan);
+                      }}
+                    >
+                      详情
+                    </Button>
+                    {plan.kind === 'UI' ? (
+                      <Button
+                        type="primary"
+                        disabled={!tester || pending || locked || archived}
+                        onClick={(event) => {
+                          detailTrigger.current = event.currentTarget;
+                          void inspect(plan).then((opened) => {
+                            if (opened) void fixedScope(plan);
+                          });
+                        }}
+                      >
+                        在本地 AI 发起
+                      </Button>
+                    ) : (
+                      <Button
+                        type="primary"
+                        disabled={!tester || pending || locked || archived}
+                        onClick={() => void prepare(plan)}
+                      >
+                        运行
+                      </Button>
+                    )}
+                    <Dropdown
+                      trigger={['click']}
+                      classNames={{ root: 'compact-action-menu' }}
+                      menu={{
+                        items: [
+                          {
+                            key: 'edit',
+                            label: '编辑范围',
+                            disabled: !tester || locked || archived,
+                          },
+                          {
+                            key: 'rename',
+                            label: '改名',
+                            disabled: !tester || locked || archived,
+                          },
+                          {
+                            key: 'archive',
+                            label: archived ? '恢复' : '归档',
+                            disabled: !tester || locked,
+                          },
+                          {
+                            key: 'delete',
+                            label: '删除',
+                            danger: true,
+                            disabled: !tester || locked,
+                          },
+                        ],
+                        onClick: ({ key }) => {
+                          if (!tester || locked) return;
+                          if (key === 'edit' && !archived) {
+                            setEditing(plan);
+                            setEditorOpen(true);
+                          }
+                          if (key === 'rename' && !archived) setRenaming(plan);
+                          if (key === 'archive')
+                            setLifecycle({
+                              plan,
+                              action: archived ? 'restore' : 'archive',
+                            });
+                          if (key === 'delete')
+                            setLifecycle({ plan, action: 'delete' });
+                        },
+                      }}
+                    >
+                      <Button
+                        aria-label={plan.name + ' · 更多操作'}
+                        title="更多操作"
+                        type="text"
+                        size="small"
+                        icon={<MoreOutlined />}
+                      />
+                    </Dropdown>
+                  </div>
+                </div>
+                {plan.kind === 'API' && !scheduleError && (
+                  <div className="night-plan-schedule">
+                    {' '}
+                    <PlanScheduleSection
+                      projectId={project.id}
+                      plan={plan}
+                      schedule={
+                        schedules.find((item) => item.planId === plan.id) ??
+                        null
+                      }
+                      tester={tester}
+                      locked={locked}
+                      onSaved={async () => {
+                        await load();
+                      }}
+                    />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          <QueryPagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            unit="条计划"
+            onChange={(next, size) => {
+              setPage(next);
+              setPageSize(size);
+            }}
+          />
+        </section>
       )}
       <PlanEditor
         projectId={project.id}
@@ -1766,7 +1804,7 @@ export function PlansPage({
           setHandoff(null);
         }}
         onSaved={async (plan) => {
-          const refreshed = await load(undefined, false, true);
+          const refreshed = await load(undefined, true);
           setPlanFeedback({ plan, created: !editing, refreshed });
         }}
       />
@@ -1901,7 +1939,7 @@ export function PlansPage({
             <Table
               size="small"
               rowKey="id"
-              pagination={false}
+              pagination={nightTablePagination(detail.revisions.length)}
               dataSource={detail.revisions}
               columns={[
                 {
@@ -1967,7 +2005,7 @@ export function PlansPage({
                   rowKey="caseId"
                   size="small"
                   dataSource={uiScope.scope.items}
-                  pagination={false}
+                  pagination={nightTablePagination(uiScope.scope.items.length)}
                   columns={[
                     {
                       title: '场景',
@@ -2102,7 +2140,7 @@ export function PlansPage({
               rowKey="caseId"
               size="small"
               dataSource={preview.items}
-              pagination={{ pageSize: 15 }}
+              pagination={nightTablePagination(preview.items.length)}
               rowSelection={{
                 selectedRowKeys: selectedCaseIds,
                 onChange: (keys: Key[]) => setSelectedCaseIds(keys.map(String)),

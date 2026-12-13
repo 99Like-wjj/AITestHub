@@ -1,18 +1,9 @@
-.api-immersive-content {
-  min-width: 0;
-}
-
 .api-workbench-environment {
   width: 134px;
 }
 
 .api-workbench-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(305px, 30%);
-  gap: 13px;
-  min-height: 530px;
-  height: calc(100dvh - 188px);
-  padding: 14px 18px 18px;
 }
 
 .api-workbench-editor,
@@ -28,8 +19,6 @@
 
 .api-immersive-content .api-proto-fields {
   display: grid;
-  grid-template-columns: 225px minmax(0, 1fr);
-  gap: 13px;
   height: 100%;
 }
 
@@ -75,7 +64,7 @@
 }
 
 .api-sequence-scroll {
-  padding: 9px 9px 10px;
+  padding: 9px 11px;
 }
 
 .api-proto-small-label {
@@ -92,8 +81,7 @@
   gap: 9px;
   width: 100%;
   min-width: 0;
-  margin: 2px 0;
-  padding: 8px 9px;
+
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -103,7 +91,10 @@
 }
 
 .api-sequence-step {
-  min-height: 55px;
+  min-height: 68px;
+  padding: 9px 10px;
+  margin: 3px 0;
+  align-items: flex-start;
 }
 
 .api-sequence-step:hover,
@@ -164,8 +155,9 @@
 
 .api-sequence-link {
   min-height: 36px;
-  padding-block: 6px;
-  font-size: 12px;
+  padding: 10px 8px;
+  margin-block: 2px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -206,7 +198,7 @@
   color: var(--muted);
 }
 
-.api-proto-summary strong {
+.api-proto-summary b {
   color: var(--text);
 }
 
@@ -228,7 +220,7 @@
   .api-request-pane
   .workbench-request-card
   > .ant-card-body {
-  padding: 14px 16px;
+  padding: 14px 18px;
 }
 
 .api-active-step-heading {
@@ -256,27 +248,6 @@
 
 .api-proto-fields .api-active-method-url > .ant-input {
   font-family: Consolas, monospace;
-}
-
-.api-proto-fields .request-section-tabs > .ant-tabs-nav {
-  margin-bottom: 20px;
-}
-
-.api-proto-fields .request-section-tabs > .ant-tabs-nav .ant-tabs-tab {
-  font-size: 12px;
-  padding-block: 9px;
-}
-
-.api-proto-fields .request-section-tabs > .ant-tabs-nav .ant-tabs-nav-list {
-  gap: 19px;
-}
-
-.api-proto-fields
-  .request-section-tabs
-  > .ant-tabs-nav
-  .ant-tabs-tab
-  + .ant-tabs-tab {
-  margin-left: 0;
 }
 
 .api-request-inline-actions {
@@ -320,42 +291,7 @@
   gap: 10px;
 }
 
-@media (max-width: 1140px) {
-  .api-workbench-split {
-    grid-template-columns: minmax(0, 1fr) minmax(264px, 30%);
-    gap: 8px;
-    padding-inline: 11px;
-  }
-
-  .api-immersive-content .api-proto-fields {
-    grid-template-columns: 183px minmax(0, 1fr);
-    gap: 8px;
-  }
-}
-
-@media (max-width: 880px) {
-  .api-workbench-split {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-    height: auto;
-  }
-
-  .api-immersive-content .api-proto-fields {
-    height: auto;
-  }
-
-  .api-request-pane,
-  .api-workbench-evidence {
-    min-height: 410px;
-  }
-}
-
 @media (max-width: 620px) {
-  .api-workbench-split {
-    padding-inline: 8px;
-  }
-
-  .api-immersive-content .api-proto-fields,
   .api-new-case-inputs {
     grid-template-columns: minmax(0, 1fr);
   }

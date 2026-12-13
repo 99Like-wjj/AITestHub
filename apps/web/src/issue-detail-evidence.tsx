@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -299,7 +300,13 @@ export function IssueSourceSummary({
             {scope?.expected || '此修订未记录整体预期。'}
           </p>
         </div>
-        <div>
+        <div
+          className={
+            originalContent.originalOutcome === 'failed'
+              ? 'result-review-actual-failed'
+              : undefined
+          }
+        >
           <span className="result-review-muted">
             实际观察 · {scope?.kind === 'API' ? '接口执行' : '来源执行'}
           </span>
@@ -308,10 +315,12 @@ export function IssueSourceSummary({
           </p>
         </div>
       </div>
-      <h3>需求原文</h3>
-      <RequirementQuotes
-        refs={quotes.length ? quotes : (originalContent.basis ?? [])}
-      />
+      <details>
+        <summary>需求原文</summary>
+        <RequirementQuotes
+          refs={quotes.length ? quotes : (originalContent.basis ?? [])}
+        />
+      </details>
     </div>
   );
 }
@@ -320,12 +329,14 @@ export function LinkedResultEvidence({
   link,
   items,
   source,
+  report,
   onOpen,
 }: {
   projectId: string;
   link: IssueResultLink | undefined;
   items: IssueEvidence;
   source?: SourceState | undefined;
+  report?: ReportProblemReviewScope | undefined;
   onOpen: (fileId: string, evidenceType?: EvidenceType) => void;
 }) {
   const id = link?.resultId;
@@ -356,7 +367,11 @@ export function LinkedResultEvidence({
                 : '原始测试记录'
       }
       extra={
-        link && <a href={resultLocation(projectId, link)}>打开关联结果 ↗</a>
+        link && (
+          <a href={resultLocation(projectId, link, undefined, report)}>
+            打开关联结果 ↗
+          </a>
+        )
       }
     >
       {id && !detail && !loadError && (
@@ -386,30 +401,38 @@ export function LinkedResultEvidence({
               }
             </span>
           </div>
-          {scope?.kind === 'UI' ? (
-            <ResultUiSteps
-              content={originalContent}
-              scope={scope}
-              evidence={evidence}
-              onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
-            />
-          ) : (
-            <>
-              <p className="preserve-lines">
-                {originalContent.actualObservations}
-              </p>
-              <EvidenceGapList gaps={originalContent.evidenceGaps ?? []} />
-            </>
-          )}
-          {evidence.length > 0 && (
-            <details className="issue-source-files">
-              <summary>本次执行证据 · {evidence.length} 项</summary>
+          {evidence.length > 0 ? (
+            <div className="result-step-evidence night-linked-files">
               <EvidenceGallery
                 items={evidence}
                 onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
               />
-            </details>
+            </div>
+          ) : (
+            <p className="caption">
+              {originalContent.evidenceRefs.length
+                ? '关联证据当前不可读取。'
+                : '这条采集记录未关联执行文件。'}
+            </p>
           )}
+          <EvidenceGapList gaps={originalContent.evidenceGaps ?? []} />
+          <details className="night-source-detail">
+            <summary>实际动作、断言与步骤</summary>
+            {scope?.kind === 'UI' ? (
+              <ResultUiSteps
+                content={originalContent}
+                scope={scope}
+                evidence={evidence}
+                onOpen={(item) => onOpen(item.fileId, item.manifest.type)}
+              />
+            ) : (
+              <>
+                <p className="preserve-lines">
+                  {originalContent.actualObservations}
+                </p>
+              </>
+            )}
+          </details>
         </>
       )}
     </Card>
@@ -433,7 +456,7 @@ export function IssueEvidenceFiles({
             <Table
               rowKey="evidenceId"
               dataSource={items}
-              pagination={{ pageSize: 10 }}
+              pagination={nightTablePagination(items.length)}
               scroll={{ x: 800 }}
               columns={[
                 {

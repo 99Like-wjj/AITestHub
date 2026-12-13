@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { workbenchTools, NightBrand } from './night-navigation';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Button, Typography } from 'antd';
 import './standalone-workbench-header.css';
@@ -13,6 +15,7 @@ export function StandaloneWorkbenchHeader(
     backLabel: string;
   },
 ) {
+  const tools = useContext(workbenchTools);
   const returnAction =
     props.backHref !== undefined
       ? { href: props.backHref }
@@ -21,9 +24,9 @@ export function StandaloneWorkbenchHeader(
   return (
     <header className="standalone-workbench-header">
       <div className="standalone-workbench-header-left">
-        <img src="/brand-f-horizontal.png" alt="AITestHub" />
+        <NightBrand />
         <Button
-          type="primary"
+          type="text"
           icon={<ArrowLeftOutlined />}
           aria-label={props.backLabel}
           {...returnAction}
@@ -39,6 +42,7 @@ export function StandaloneWorkbenchHeader(
       >
         {props.projectName}
       </Typography.Text>
+      {tools}
     </header>
   );
 }

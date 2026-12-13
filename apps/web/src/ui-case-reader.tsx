@@ -23,6 +23,11 @@ export function UiCaseText({ content }: { content: AssetContent }) {
   if (!value) return null;
   return (
     <dl className="ui-case-body-fields">
+      <div className="ui-case-expected-block">
+        <dt>用例整体预期</dt>
+        <dd>{value.expected}</dd>
+      </div>
+
       <div>
         <dt>测试点</dt>
         <dd>{value.testPoint}</dd>
@@ -85,10 +90,6 @@ export function UiCaseText({ content }: { content: AssetContent }) {
             </span>
           )}
         </dd>
-      </div>
-      <div className="ui-case-expected-block">
-        <dt>用例整体预期</dt>
-        <dd>{value.expected}</dd>
       </div>
       <div>
         <dt>需求原文</dt>
@@ -337,7 +338,7 @@ export function UiCaseReader({
         items={[
           {
             key: 'body',
-            label: '用例正文',
+            label: '用例内容',
             children: <UiCaseText content={selected.content} />,
           },
           {
@@ -350,6 +351,23 @@ export function UiCaseReader({
                 defaultFrom={baseline.id}
                 defaultTo={current.id}
               />
+            ),
+          },
+          {
+            key: 'basis',
+            label: '需求依据',
+            children: (
+              <div className="night-basis">
+                <RequirementQuotes
+                  refs={uiCase(selected.content)?.basisRefs ?? []}
+                />
+                {(uiCase(selected.content)?.basisRefs ?? []).map((item, i) => (
+                  <p key={i}>
+                    {item.description}
+                    {item.locator ? ' · ' + item.locator : ''}
+                  </p>
+                ))}
+              </div>
             ),
           },
           {

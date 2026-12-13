@@ -60,7 +60,7 @@ export function useLibraryRead<T>(
 
 export function useLibraryPaging(input: unknown, enabled: boolean) {
   const key = JSON.stringify(input);
-  const [view, setView] = useState({ key, page: 1, size: 20 });
+  const [view, setView] = useState({ key, page: 1, size: 10 });
   const anchor = useRef<{
     key: string;
     id: string;
@@ -81,7 +81,9 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
     anchor.current = {
       key: view.key,
       id,
-      y: window.scrollY,
+      y:
+        resultRef.current?.closest<HTMLElement>('.page-content')?.scrollTop ??
+        0,
       ...(row ? { top: row.getBoundingClientRect().top } : {}),
     };
   }
@@ -95,10 +97,11 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
         const row = node.querySelector<HTMLElement>(
           `tr[data-row-key="${CSS.escape(saved.id)}"]`,
         );
-        window.scrollTo({
+        const viewport = node.closest<HTMLElement>('.page-content');
+        viewport?.scrollTo({
           top:
             row && saved.top !== undefined
-              ? window.scrollY + row.getBoundingClientRect().top - saved.top
+              ? viewport.scrollTop + row.getBoundingClientRect().top - saved.top
               : saved.y,
           behavior: 'instant',
         });
@@ -108,7 +111,9 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
         return;
       }
     }
-    if (focusResults.current && node.getBoundingClientRect().top < 0)
+    const viewportTop =
+      node.closest('.page-content')?.getBoundingClientRect().top ?? 0;
+    if (focusResults.current && node.getBoundingClientRect().top < viewportTop)
       node.scrollIntoView({ block: 'start', behavior: 'instant' });
     focusResults.current = false;
   }

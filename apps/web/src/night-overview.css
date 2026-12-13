@@ -1,0 +1,463 @@
+.night-overview {
+  --night-pass: #7563ed;
+  --arc-hi: #947bff;
+  --arc-lo: #5144d5;
+  --night-skipped: #ccd5e3;
+  min-width: 0;
+  max-width: none;
+  display: block;
+}
+:root[data-theme='dark'] .night-overview {
+  --night-pass: #9d91ff;
+  --arc-hi: #beb3ff;
+  --arc-lo: #796efa;
+  --night-skipped: #727e8e;
+}
+.night-overview .night-count {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  place-items: center;
+  background: #12102920;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.night-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.64fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.night-shell .night-overview-grid > .card {
+  padding: 16px 20px 10px;
+  min-width: 0;
+}
+.night-overview :is(h2, h3) {
+  margin: 0;
+  letter-spacing: -0.3px;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--text);
+  font-weight: 650;
+}
+.night-block-head h2 small {
+  font-size: 12px;
+  margin-left: 7px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.night-block-head,
+.night-controls,
+.night-rate,
+.night-keys {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.night-block-head {
+  justify-content: space-between;
+  min-height: 34px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.night-block-head .ant-btn {
+  padding-inline: 4px;
+}
+.night-overview button:not(.ant-btn),
+.night-entry {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+}
+.night-overview .night-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 13px 0;
+  margin-bottom: 16px;
+}
+.night-overview .night-metrics > button {
+  display: grid;
+  gap: 3px;
+  padding: 0 20px;
+  position: relative;
+}
+.night-metrics button + button:before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 0;
+  border-left: 1px solid var(--line);
+}
+.night-metrics span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.night-metrics b {
+  font-weight: 650;
+  font-size: 24px;
+  line-height: 1.24;
+  letter-spacing: -0.6px;
+}
+.night-metrics button:nth-child(2) b,
+.night-metrics button:hover span {
+  color: var(--accent);
+}
+.night-metrics button:nth-child(3) b {
+  color: var(--warning);
+}
+.night-overview .night-entry,
+.night-entry {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  gap: 12px;
+  padding: 10px 2px;
+  width: 100%;
+  color: var(--text);
+  border-radius: 0;
+}
+.night-overview .night-entry + .night-entry,
+.night-entry + .night-entry {
+  border-top: 1px solid var(--line);
+}
+.night-overview .night-entry:hover,
+.night-entry:hover {
+  background: var(--hover);
+}
+.night-entry .night-entry-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 530;
+  text-align: left;
+}
+.night-entry .night-entry-text strong,
+.night-entry .night-entry-text small,
+.night-band span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.night-entry .night-entry-text small {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.night-entry .night-entry-text strong {
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 1.55;
+}
+.night-entry > .anticon {
+  font-size: 12px;
+  color: var(--muted);
+}
+.night-entry > b {
+  font-size: 17px;
+  font-weight: 580;
+}
+.night-tasks .night-entry {
+  min-height: 51px;
+  padding: 8px 2px;
+}
+.night-task-icon {
+  width: 33px;
+  height: 33px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #608dee;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.night-task-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.night-entry:nth-of-type(2) .night-task-icon {
+  color: var(--accent);
+}
+.night-entry:nth-of-type(3) .night-task-icon {
+  color: var(--warning);
+}
+.night-entry:nth-of-type(4) .night-task-icon {
+  color: var(--good);
+}
+.night-kind {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 7px;
+  width: 39px;
+  height: 25px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.night-kind.API {
+  background: color-mix(in srgb, var(--good) 13%, transparent);
+  color: var(--good);
+}
+.night-spark {
+  display: flex;
+  gap: 2px;
+  width: 92px;
+  height: 7px;
+}
+.night-spark i {
+  border-radius: 9px;
+  min-width: 3px;
+}
+.night-rate {
+  min-width: 148px;
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 13px;
+}
+.night-chart {
+  container-type: inline-size;
+  --plotH: 214px;
+}
+.night-chart-toggle {
+  display: flex;
+  gap: 1px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 3px;
+}
+.night-overview .night-chart-toggle button {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.night-overview .night-chart-toggle button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.night-overview .night-chart-toggle button:hover {
+  color: var(--accent);
+}
+.night-chart .ant-segmented {
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.night-chart .ant-segmented .ant-segmented-item-label {
+  min-height: 26px;
+  line-height: 26px;
+  font-size: 12px;
+  padding-inline: 12px;
+}
+.night-radial {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(16px, 5cqw, 44px);
+  align-items: center;
+  padding: 0 4% 5px;
+}
+.night-radial,
+.night-chart-bars {
+  min-height: var(--plotH);
+}
+.night-overview button.night-donut {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, calc(var(--plotH) - 10px));
+  aspect-ratio: 1;
+  justify-self: center;
+  border-radius: 50%;
+  text-align: center;
+}
+.night-donut svg {
+  display: block;
+  width: 100%;
+  transition: transform 0.25s ease;
+}
+.night-donut:hover svg {
+  transform: scale(1.03);
+}
+.night-donut span {
+  position: absolute;
+  display: grid;
+  gap: 3px;
+  place-items: center;
+  pointer-events: none;
+}
+.night-donut strong {
+  font-size: clamp(25px, min(6.8cqw, calc(var(--plotH) * 0.19)), 40px);
+  letter-spacing: -0.045em;
+  line-height: 1.18;
+  font-weight: 650;
+}
+.night-donut strong i {
+  font-style: normal;
+  font-size: 0.54em;
+}
+.night-donut small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.night-legend {
+  display: grid;
+  gap: 2px;
+}
+.night-overview .night-legend button {
+  display: grid;
+  grid-template-columns: 10px minmax(4.2em, 1fr) auto 4.5em 12px;
+  gap: 10px;
+  align-items: center;
+  min-height: 31px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.night-legend button b,
+.night-legend button small {
+  text-align: right;
+  font-size: 13px;
+}
+.night-legend button small,
+.night-legend .anticon {
+  color: var(--muted);
+}
+.night-legend button b {
+  font-size: 15px;
+}
+.night-legend .anticon {
+  opacity: 0;
+  font-size: 11px;
+}
+.night-legend button:enabled:is(:hover, :focus-visible) .anticon {
+  opacity: 1;
+}
+.night-overview .night-legend button:enabled:hover,
+.night-overview .night-band:hover {
+  background: var(--hover);
+}
+.night-legend i,
+.night-keys i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.night-chart-bars {
+  display: flex;
+  flex-direction: column;
+}
+.night-overview .night-band {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.12fr) minmax(80px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 5px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.night-band .night-spark {
+  width: 100%;
+  height: 9px;
+}
+.night-band b {
+  grid-column: 4;
+  text-align: right;
+  font-weight: 600;
+  min-width: 62px;
+}
+.night-keys {
+  margin-top: auto;
+  padding: 9px 0;
+  flex-wrap: wrap;
+}
+.night-keys small {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-height: 830px) {
+  .night-chart {
+    --plotH: 198px;
+  }
+  .night-overview .night-legend button {
+    min-height: 29px;
+  }
+  .night-overview .night-band {
+    padding-block: 4px;
+  }
+}
+@media (max-height: 670px) {
+  .night-chart {
+    --plotH: 186px;
+  }
+  .night-overview .night-legend button {
+    min-height: 27px;
+  }
+}
+@container (max-width:540px) {
+  .night-block-head h2 small {
+    display: none;
+  }
+  .night-radial {
+    gap: 10px;
+    padding-inline: 0;
+  }
+  .night-overview .night-legend button {
+    gap: 6px;
+    grid-template-columns: 9px auto auto 44px;
+    padding: 3px;
+  }
+  .night-legend .anticon {
+    display: none;
+  }
+}
+@media (max-width: 1160px) {
+  .night-overview-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  .night-entry .night-spark {
+    display: none;
+  }
+  .night-rate {
+    min-width: 48px;
+  }
+}
+@media (max-width: 920px) {
+  .night-overview-grid {
+    grid-template-columns: 100%;
+  }
+  .night-overview .night-metrics {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 12px;
+  }
+  .night-overview .night-metrics > button {
+    padding-inline: 12px;
+  }
+}
+@container (max-width:360px) {
+  .night-radial {
+    grid-template-columns: 1fr;
+  }
+  .night-controls {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .night-donut svg {
+    transition: none;
+  }
+}

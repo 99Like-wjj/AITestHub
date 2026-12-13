@@ -1,7 +1,6 @@
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Alert, Button, Skeleton } from 'antd';
+import { Alert, Button, Skeleton, Modal } from 'antd';
 import { z } from 'zod';
 import { projectOverviewSchema } from '../../../packages/contracts/src/overview';
 import { api, describeError } from './api';
@@ -9,95 +8,20 @@ import { PageHeading } from './page-heading';
 import { AppIcon } from './app-icon';
 import type { Project } from './types';
 
-export function OverviewLayout({
-  stats,
-  work,
-  requirements,
-  recent,
-  onReview,
-  onRequirements,
-  onExecutions,
-}: {
-  stats: ReactNode;
-  work: ReactNode;
-  requirements: ReactNode;
-  recent: ReactNode;
-  onReview: () => void;
-  onRequirements: () => void;
-  onExecutions: () => void;
-}) {
-  return (
-    <div className="overview-page">
-      <PageHeading
-        title="项目概览"
-        primaryLayout
-        actions={
-          <Button icon={<AppIcon name="check" />} onClick={onReview}>
-            查看待评审
-          </Button>
-        }
-      />
-      <div className="stats mb">{stats}</div>
-      <div className="two">
-        <section className="card pad">
-          <div className="between">
-            <h2>我的工作台</h2>
-            <span className="badge">当前账号</span>
-          </div>
-          {work}
-        </section>
-        <section className="card pad">
-          <div className="between">
-            <h2>我参与的需求</h2>
-            <Button size="small" onClick={onRequirements}>
-              全部需求
-            </Button>
-          </div>
-          {requirements}
-        </section>
-      </div>
-      <section className="card pad mt">
-        <div className="between">
-          <h2>最近执行</h2>
-          <Button size="small" onClick={onExecutions}>
-            查看执行与报告
-          </Button>
-        </div>
-        {recent}
-      </section>
-    </div>
-  );
-}
-
-export function OverviewLoadingStats() {
-  return (
-    <>
-      {[
-        ['进行中需求', '包含长期未活跃需求'],
-        ['待评审用例', '按独立 UI / 接口资产统计'],
-        ['尚需处理缺陷', '不含 AI 待确认问题'],
-        ['执行记录', 'UI 与接口分别保留历史'],
-      ].map(([label, caption]) => (
-        <section className="card stat" aria-busy="true" key={label}>
-          <label>{label}</label>
-          <Skeleton.Input
-            active
-            size="small"
-            style={{ width: 72, minWidth: 72, marginBlock: 9 }}
-          />
-          <p>{caption}</p>
-        </section>
-      ))}
-    </>
-  );
-}
-
+import {
+  OverviewDistribution,
+  RunRate,
+  type RunRecord,
+} from './overview-distribution';
+import { ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import './night-overview.css';
 export function OverviewPage({ project }: { project: Project }) {
   const [data, setData] = useState<z.infer<
     typeof projectOverviewSchema
   > | null>(null);
   const [loading, setLoading] = useState(false),
     [error, setError] = useState<string>();
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const epoch = useRef(0);
   useEffect(() => {
@@ -149,11 +73,109 @@ export function OverviewPage({ project }: { project: Project }) {
     interrupted: '已中断',
     recoveryRequired: '需核对恢复',
   };
-  const empty = loading ? (
-    <Skeleton active paragraph={{ rows: 3 }} title={false} />
-  ) : null;
+
+  const review = (kind: 'UI' | 'API') => {
+    setReviewOpen(false);
+    go('cases', { review: 'unapproved', kind });
+  };
+  const choose = () => {
+    if (data?.stats.pendingApiCases && data.stats.pendingUiCases) {
+      setReviewOpen(true);
+      return;
+    }
+    review(data?.stats.pendingApiCases ? 'API' : 'UI');
+  };
+  const open = (run: RunRecord) =>
+    go(
+      'reports',
+      run.reportId
+        ? { reportId: run.reportId, kind: run.kind }
+        : { runId: run.runId, kind: run.kind },
+    );
+  const stats = data?.stats;
+  const work = data?.myWork;
+  const metrics = [
+    {
+      label: '进行中需求',
+      value: stats?.ongoingRequirements,
+      hint:
+        '含长期未活跃需求 ' +
+        (stats?.inactiveOngoingRequirements ?? '—') +
+        ' 个',
+      click: () => go('requirements'),
+    },
+    {
+      label: '待评审用例',
+      value: stats?.pendingCases,
+      hint:
+        'UI ' +
+        (stats?.pendingUiCases ?? '—') +
+        ' · 接口 ' +
+        (stats?.pendingApiCases ?? '—'),
+      click: () => setReviewOpen(true),
+    },
+    {
+      label: '未关闭缺陷',
+      value: stats?.openIssues,
+      hint: '不含 AI 待确认问题',
+      click: () => go('issues'),
+    },
+    {
+      label: '执行记录',
+      value: stats?.executionRecords,
+      hint: 'UI 与接口分别保留历史',
+      click: () => go('reports'),
+    },
+  ];
+  const tasks = [
+    {
+      name: '待评审用例',
+      icon: <AppIcon name="check" />,
+      value: work?.pendingCases,
+      click: () => setReviewOpen(true),
+    },
+    {
+      name: 'AI 待确认问题',
+      icon: <AppIcon name="spark" />,
+      value: work?.pendingProblems,
+      click: () => go('issues', { tab: 'problems', scope: 'all' }),
+    },
+    {
+      name: '我负责的缺陷',
+      icon: <AppIcon name="bug" />,
+      value: work?.ownedOpenIssues,
+      click: () => go('issues', { scope: 'mine', tab: 'formal' }),
+    },
+    {
+      name: '结果待补传',
+      icon: <AppIcon name="file" />,
+      value: work?.incompleteDeliveries,
+      click: () => go('reports'),
+    },
+  ];
   return (
-    <>
+    <div className="overview-page night-overview">
+      <PageHeading
+        primaryLayout
+        title="项目概览"
+        actions={
+          <>
+            <Button
+              icon={<AppIcon name="calendar" />}
+              onClick={() => go('plans')}
+            >
+              测试计划
+            </Button>
+            <Button type="primary" onClick={choose}>
+              查看待评审
+              {stats && (
+                <span className="night-count">{count(stats.pendingCases)}</span>
+              )}
+              <AppIcon name="arrow" />
+            </Button>
+          </>
+        }
+      />
       {error && (
         <Alert
           className="section-alert"
@@ -161,239 +183,197 @@ export function OverviewPage({ project }: { project: Project }) {
           title={error}
           showIcon
           action={
-            <Button onClick={() => setRefresh((value) => value + 1)}>
+            <Button onClick={() => setRefresh((v) => v + 1)}>
               重新读取概览
             </Button>
           }
         />
       )}
-      <OverviewLayout
-        onReview={() =>
-          go('cases', {
-            review: 'unapproved',
-            kind:
-              data &&
-              data.stats.pendingUiCases === 0 &&
-              data.stats.pendingApiCases > 0
-                ? 'API'
-                : 'UI',
-          })
-        }
-        onRequirements={() => go('requirements')}
-        onExecutions={() => go('reports')}
-        stats={
-          data ? (
-            [
-              [
-                '进行中需求',
-                data.stats.ongoingRequirements,
-                `含长期未活跃需求 ${count(data.stats.inactiveOngoingRequirements)}`,
-              ],
-              [
-                '待评审用例',
-                data.stats.pendingCases,
-                `UI ${count(data.stats.pendingUiCases)} / 接口 ${count(data.stats.pendingApiCases)} · 独立资产`,
-              ],
-              ['尚需处理缺陷', data.stats.openIssues, '不含 AI 待确认问题'],
-              [
-                '执行记录',
-                data.stats.executionRecords,
-                'UI 与接口分别保留历史',
-              ],
-            ].map(([label, value, caption]) => (
-              <section className="card stat" key={label}>
-                <label>{label}</label>
-                <strong>
-                  {typeof value === 'number' ? count(value) : value}
-                </strong>
-                <p>{caption}</p>
-                {label === '待评审用例' && (
-                  <div className="row wrap">
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        go('cases', { review: 'unapproved', kind: 'UI' })
-                      }
-                    >
-                      UI {count(data.stats.pendingUiCases)}
-                    </Button>
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        go('cases', { review: 'unapproved', kind: 'API' })
-                      }
-                    >
-                      接口 {count(data.stats.pendingApiCases)}
-                    </Button>
-                  </div>
-                )}
-              </section>
-            ))
-          ) : loading ? (
-            <OverviewLoadingStats />
-          ) : (
-            ['进行中需求', '待评审用例', '尚需处理缺陷', '执行记录'].map(
-              (label) => (
-                <section className="card stat" key={label}>
-                  <label>{label}</label>
-                  <strong aria-label="尚未取得">—</strong>
-                </section>
-              ),
-            )
-          )
-        }
-        work={
-          data
-            ? [
-                {
-                  label: '待评审用例',
-                  value: data.myWork.pendingCases,
-                  page: 'cases',
-                  params: { review: 'unapproved' },
-                },
-                {
-                  label: 'AI 待确认问题',
-                  value: data.myWork.pendingProblems,
-                  page: 'issues',
-                  params: { tab: 'problems', scope: 'all' },
-                },
-                {
-                  label: '我负责的缺陷',
-                  value: data.myWork.ownedOpenIssues,
-                  page: 'issues',
-                  params: { scope: 'mine', tab: 'formal' },
-                },
-                {
-                  label: '结果待补传',
-                  value: data.myWork.incompleteDeliveries,
-                  page: 'reports',
-                  params: {},
-                },
-              ].map((item) => (
-                <div className="listrow" key={item.label}>
-                  <span className="grow">{item.label}</span>
-                  <b>{count(item.value)}</b>
-                  <Button
-                    className="iconbtn"
-                    type="text"
-                    aria-label={`查看${item.label}`}
-                    icon={<AppIcon name="arrow" />}
-                    onClick={() => go(item.page, item.params)}
-                  />
-                </div>
-              ))
-            : empty
-        }
-        requirements={
-          data ? (
-            <>
-              {data.participatingRequirements.map((requirement) => (
-                <div className="listrow" key={requirement.id}>
-                  <div className="grow">
-                    <b>{requirement.title}</b>
-                    <p>
-                      {requirement.businessNumber ?? requirement.id} · v
-                      {requirement.latestVersionNo}
-                      {requirement.archivedAt ? ' · 已归档' : ''}
-                    </p>
-                  </div>
-                  <span
-                    className={`badge ${requirement.lifecycle === 'archived' ? '' : requirement.inactive ? 'amber' : 'green'}`}
-                  >
-                    {requirement.lifecycle === 'inProgress' &&
-                    requirement.inactive
-                      ? '长期未活跃'
-                      : labels[requirement.lifecycle]}
-                  </span>
-                  <Button
-                    className="iconbtn"
-                    type="text"
-                    aria-label={`查看需求${requirement.title}`}
-                    icon={<AppIcon name="arrow" />}
-                    onClick={() =>
-                      go('requirements', { requirementId: requirement.id })
-                    }
-                  />
-                </div>
-              ))}
-              {data.participatingRequirementsTotal === 0 && (
-                <ResultListState
-                  state="empty"
-                  size="compact"
-                  title="暂无参与的需求"
-                  description="可在需求管理中维护参与名单。"
-                />
-              )}
-              {data.participatingRequirementsTotal >
-                data.participatingRequirements.length && (
-                <p className="caption mt">
-                  显示 {data.participatingRequirements.length} /{' '}
-                  {count(data.participatingRequirementsTotal)}{' '}
-                  项；完整名单见需求管理。
-                </p>
-              )}
-            </>
-          ) : (
-            empty
-          )
-        }
-        recent={
-          data ? (
-            <>
-              {data.recentExecutions.map((run) => (
-                <div className="listrow" key={run.runId}>
-                  <span className="method">{run.kind}</span>
-                  <div className="grow">
-                    <b>{run.name}</b>
-                    <p>
-                      {run.runId} · {run.startedAt ? '开始于' : '创建于'}{' '}
-                      {new Date(run.startedAt ?? run.createdAt).toLocaleString(
-                        'zh-CN',
-                      )}{' '}
-                      · {run.environment.name}
-                      {run.executionProvenance === 'protocol-synthetic'
-                        ? ' · 合成协议结果，非真实 UI 执行'
-                        : ''}
-                    </p>
-                  </div>
-                  <span
-                    className={`badge ${run.state === 'completed' ? 'green' : run.state === 'running' || run.state === 'stopping' ? 'blue' : ''}`}
-                  >
-                    {runLabels[run.state]}
-                  </span>
-                  <Button
-                    size="small"
-                    onClick={() =>
-                      go(
-                        'reports',
-                        run.reportId
-                          ? { reportId: run.reportId, kind: run.kind }
-                          : { runId: run.runId, kind: run.kind },
-                      )
-                    }
-                  >
-                    {run.reportId ? '查看报告' : '查看进度'}
-                  </Button>
-                </div>
-              ))}
-              {data.recentExecutions.length === 0 && (
-                <ResultListState
-                  state="empty"
-                  size="compact"
-                  title="暂无执行记录"
-                />
-              )}
-            </>
-          ) : (
-            empty
-          )
-        }
-      />
+      <div className="card night-metrics">
+        {metrics.map((item) => (
+          <button
+            type="button"
+            key={item.label}
+            onClick={item.click}
+            title={item.hint}
+            disabled={!data}
+          >
+            <span>{item.label}</span>
+            <b>{item.value == null ? '—' : count(item.value)}</b>
+          </button>
+        ))}
+      </div>
+      {loading && <Skeleton active />}
+      {data && (
+        <div className="night-overview-grid">
+          <OverviewDistribution runs={data.recentExecutions} open={open} />
+          <section className="card night-tasks">
+            <div className="night-block-head">
+              <h2>我的待办</h2>
+              <Button
+                type="text"
+                aria-label="刷新概览"
+                title="刷新概览"
+                onClick={() => setRefresh((v) => v + 1)}
+                icon={<ReloadOutlined />}
+              />
+            </div>
+            {tasks.map((item) => (
+              <button
+                type="button"
+                key={item.name}
+                className="night-entry"
+                onClick={item.click}
+              >
+                <span className="night-task-icon">{item.icon}</span>
+                <span className="night-entry-text">{item.name}</span>
+                <b>{item.value}</b>
+                <RightOutlined />
+              </button>
+            ))}
+          </section>
+          <section className="card">
+            <div className="night-block-head">
+              <h2>最近执行</h2>
+              <Button type="link" size="small" onClick={() => go('reports')}>
+                全部记录
+                <RightOutlined />
+              </Button>
+            </div>
+            {data.recentExecutions.map((run) => (
+              <button
+                key={run.runId}
+                className="night-entry"
+                title={run.runId}
+                onClick={() => open(run)}
+                aria-label={
+                  (run.reportId ? '查看报告' : '查看进度') + ' · ' + run.name
+                }
+              >
+                <span className={'night-kind ' + run.kind}>{run.kind}</span>
+                <span className="night-entry-text">
+                  <strong>{run.name}</strong>
+                  <small>
+                    {new Date(run.startedAt ?? run.createdAt).toLocaleString(
+                      'zh-CN',
+                    )}{' '}
+                    · {run.environment.name}
+                    {run.deliveryStatus === 'incomplete' ? ' · 待补传' : ''}
+                    {run.executionProvenance === 'protocol-synthetic'
+                      ? ' · 合成协议结果，非真实 UI 执行'
+                      : ''}
+                  </small>
+                </span>
+                <RunRate run={run} />
+                <span
+                  className={
+                    'badge ' +
+                    (run.state === 'completed'
+                      ? 'green'
+                      : run.state === 'running' || run.state === 'stopping'
+                        ? 'blue'
+                        : '')
+                  }
+                >
+                  {runLabels[run.state]}
+                </span>
+                <RightOutlined />
+              </button>
+            ))}
+            {!data.recentExecutions.length && (
+              <ResultListState
+                state="empty"
+                size="compact"
+                title="暂无执行记录"
+              />
+            )}
+          </section>
+          <section className="card">
+            <div className="night-block-head">
+              <h2>我参与的需求</h2>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => go('requirements')}
+              >
+                全部需求
+                <RightOutlined />
+              </Button>
+            </div>
+            {data.participatingRequirements.map((r) => (
+              <button
+                className="night-entry"
+                key={r.id}
+                title={r.title}
+                onClick={() => go('requirements', { requirementId: r.id })}
+              >
+                <span className="night-entry-text">
+                  <strong>{r.title}</strong>
+                  <small>
+                    {r.businessNumber ?? r.id} · v{r.latestVersionNo}
+                  </small>
+                </span>
+                <span
+                  className={
+                    'badge ' +
+                    (r.lifecycle === 'archived'
+                      ? ''
+                      : r.inactive
+                        ? 'amber'
+                        : 'green')
+                  }
+                >
+                  {r.lifecycle === 'inProgress' && r.inactive
+                    ? '长期未活跃'
+                    : labels[r.lifecycle]}
+                </span>
+                <RightOutlined />
+              </button>
+            ))}
+            {!data.participatingRequirementsTotal && (
+              <ResultListState
+                state="empty"
+                size="compact"
+                title="暂无参与的需求"
+                description="可在需求管理中维护参与名单。"
+              />
+            )}
+            {data.participatingRequirementsTotal >
+              data.participatingRequirements.length && (
+              <p className="caption">
+                已显示 {data.participatingRequirements.length} /{' '}
+                {data.participatingRequirementsTotal} 项
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+      <Modal
+        open={reviewOpen}
+        title="待评审用例"
+        footer={null}
+        onCancel={() => setReviewOpen(false)}
+      >
+        {stats && (
+          <>
+            <button className="night-entry" onClick={() => review('UI')}>
+              <span className="night-entry-text">UI 用例</span>
+              <b>{stats.pendingUiCases} 条</b>
+              <RightOutlined />
+            </button>
+            <button className="night-entry" onClick={() => review('API')}>
+              <span className="night-entry-text">接口自动化用例</span>
+              <b>{stats.pendingApiCases} 条</b>
+              <RightOutlined />
+            </button>
+          </>
+        )}
+      </Modal>
       {data && (
         <p className="caption mt">
           概览读取于 {new Date(data.capturedAt).toLocaleString('zh-CN')}
         </p>
       )}
-    </>
+    </div>
   );
 }

@@ -34,13 +34,9 @@ import type {
 } from '../../../packages/contracts/src/test-configuration';
 import { api, ApiError, describeError } from './api';
 import { ProjectSettings } from './project-settings';
-import { PlatformProjects } from './project-settings';
-import { PlatformUsers } from './platform-users';
-import { PlatformModelSettings } from './model-settings';
-import type { Me, Project } from './types';
+import type { Project } from './types';
 import { uiLayers } from './ui-layers';
 import { PageHeading } from './page-heading';
-import { AppIcon } from './app-icon';
 import './test-configuration.css';
 import { skillGuidanceCatalogSchema } from '../../../packages/contracts/src/skill-guidance';
 import type { SkillGuidanceCatalog } from '../../../packages/contracts/src/skill-guidance';
@@ -1394,7 +1390,7 @@ export function TestConfigurationPage({
   );
 }
 
-function SkillGuidanceSettings({ ownerId }: { ownerId: string }) {
+export function SkillGuidanceSettings({ ownerId }: { ownerId: string }) {
   const [catalog, setCatalog] = useState<SkillGuidanceCatalog | null>(null);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -1476,115 +1472,63 @@ function SkillGuidanceSettings({ ownerId }: { ownerId: string }) {
 
 export function ProjectConfigurationPage({
   project,
-  me,
   onMembershipChanged,
-  onPersonalSettings,
 }: {
-  project: Project | null;
-  me: Me;
+  project: Project;
   onMembershipChanged: () => Promise<void>;
-  onPersonalSettings: (tab?: string) => void;
 }) {
+  const [category, select] = useState('environment');
   return (
-    <div className="project-settings-page">
-      <PageHeading
-        primaryLayout
-        title="项目与设置"
-        actions={
-          <Button
-            icon={<AppIcon name="user" />}
-            onClick={() => onPersonalSettings()}
-          >
-            个人设置
-          </Button>
-        }
-      />
+    <div className="project-settings-page night-settings">
+      <PageHeading primaryLayout title="项目设置" />
+      <div className="night-project-id">
+        {project.name}　·　{project.id}
+      </div>
       <Tabs
         className="project-setting-tabs"
+        tabPlacement="start"
         destroyOnHidden
-        defaultActiveKey={
-          project ? 'environment' : me.user.isPlatformAdmin ? 'projects' : 'mcp'
-        }
+        activeKey={category}
+        onChange={select}
+        tabBarExtraContent={{
+          left: (
+            <div className="night-project-mark">
+              <strong>{project.name}</strong>
+              <small>{project.isAdmin ? '项目管理员' : '项目成员'}</small>
+            </div>
+          ),
+        }}
         items={[
-          ...(project
-            ? [
-                {
-                  key: 'environment',
-                  label: '环境与账号',
-                  children: (
-                    <TestConfigurationPage
-                      key={`${project.id}:environment`}
-                      project={project}
-                    />
-                  ),
-                },
-                {
-                  key: 'databases',
-                  label: '数据库连接',
-                  children: (
-                    <TestConfigurationPage
-                      key={`${project.id}:databases`}
-                      project={project}
-                      databaseOnly
-                    />
-                  ),
-                },
-                {
-                  key: 'members',
-                  label: '项目成员',
-                  children: (
-                    <ProjectSettings
-                      project={project}
-                      canManage={project.isAdmin}
-                      onMembershipChanged={onMembershipChanged}
-                    />
-                  ),
-                },
-              ]
-            : []),
-          ...(me.user.isPlatformAdmin
-            ? [
-                {
-                  key: 'projects',
-                  label: '项目管理',
-                  children: (
-                    <PlatformProjects onRefresh={onMembershipChanged} />
-                  ),
-                },
-                {
-                  key: 'accounts',
-                  label: '平台账号',
-                  children: <PlatformUsers onRefresh={onMembershipChanged} />,
-                },
-                {
-                  key: 'models',
-                  label: '模型与外部 MCP',
-                  children: <PlatformModelSettings />,
-                },
-              ]
-            : []),
           {
-            key: 'mcp',
-            label: '官方 MCP 与 Skill',
+            key: 'environment',
+            label: '环境与测试账号',
             children: (
-              <section className="card pad">
-                <h2>官方测试业务 MCP 与共享 Skill</h2>
-                <div className="setting-row">
-                  <div>
-                    <h3>官方 MCP</h3>
-                    <p>Streamable HTTP · 使用个人 Key 进行 Bearer 鉴权。</p>
-                  </div>
-                  <code>{window.location.origin}/mcp</code>
-                </div>
-                <SkillGuidanceSettings ownerId={me.user.id} />
-                <Button
-                  className="mt"
-                  type="primary"
-                  onClick={() => onPersonalSettings('keys')}
-                >
-                  管理个人 Key
-                </Button>
-              </section>
+              <TestConfigurationPage
+                key={project.id + ':environment'}
+                project={project}
+              />
+            ),
+          },
+          {
+            key: 'databases',
+            label: '数据库连接',
+            children: (
+              <TestConfigurationPage
+                key={project.id + ':databases'}
+                project={project}
+                databaseOnly
+              />
+            ),
+          },
+          {
+            key: 'members',
+            label: '项目成员',
+            children: (
+              <ProjectSettings
+                project={project}
+                canManage={project.isAdmin}
+                onMembershipChanged={onMembershipChanged}
+              />
             ),
           },
         ]}

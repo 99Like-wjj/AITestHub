@@ -1,3 +1,4 @@
+import { SkillGuidanceSettings } from './test-configuration';
 import { compactSelectAlign } from './compact-select';
 import { useEffect, useState } from 'react';
 import {
@@ -329,8 +330,10 @@ export function PersonalSettings({
     'usage',
     'archive',
     'resources',
-    'keys',
     'models',
+    'keys',
+    'mcp',
+    'external-keys',
   ];
   const [compactMenu, setCompactMenu] = useState(
     () => window.matchMedia('(max-width: 700px)').matches,
@@ -651,7 +654,38 @@ export function PersonalSettings({
             children: (
               <>
                 <KeySettings user={user} />
-                <div className="divider" />
+              </>
+            ),
+          },
+          {
+            key: 'mcp',
+            label: '官方 MCP 与 Skill',
+            children: (
+              <>
+                <div className="between wrap">
+                  <h2>官方 MCP</h2>
+                  <Button
+                    onClick={() => {
+                      setActiveTab('keys');
+                      onTabChange('keys');
+                    }}
+                  >
+                    管理个人 Key
+                  </Button>
+                </div>
+                <p className="caption">
+                  Streamable HTTP · 使用个人 Key 进行 Bearer 鉴权。
+                </p>
+                <code>{window.location.origin}/mcp</code>
+                <SkillGuidanceSettings ownerId={user.id} />
+              </>
+            ),
+          },
+          {
+            key: 'external-keys',
+            label: '外部 MCP Key',
+            children: (
+              <>
                 <ExternalMcpPersonalKeys />
                 <Button
                   className="mt"

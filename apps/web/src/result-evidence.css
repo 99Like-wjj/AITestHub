@@ -298,27 +298,6 @@
   background: var(--subtle);
   overflow-wrap: anywhere;
 }
-.report-review-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 8px;
-}
-.report-review-kpis > div {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  min-width: 0;
-  padding: 11px 13px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-}
-.report-review-kpis strong {
-  font-size: 18px;
-}
-.report-review-kpis small {
-  color: var(--muted);
-}
 @media (max-width: 650px) {
   .result-review-layout,
   .result-review-comparison {

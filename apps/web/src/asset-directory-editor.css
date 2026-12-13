@@ -1,0 +1,60 @@
+.asset-module-editor .ant-modal-title,
+.asset-module-editor .asset-module-row span {
+  overflow-wrap: anywhere;
+}
+.asset-module-editor .ant-modal-body {
+  display: grid;
+  gap: 12px;
+  max-height: 65dvh;
+  overflow: auto;
+  padding: 6px 2px;
+}
+.asset-module-editor .ant-modal-body > * {
+  min-width: 0;
+}
+.asset-module-editor p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0;
+}
+.asset-module-caption,
+.asset-module-names > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+.asset-module-caption {
+  flex-wrap: wrap;
+}
+.asset-module-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 8px;
+}
+.asset-module-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 23%) minmax(105px, 32%);
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+  align-items: center;
+  font-size: 13px;
+}
+.asset-module-row:first-child {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--muted);
+}
+.asset-module-row > * {
+  min-width: 0;
+}
+.asset-module-row > span:nth-child(2) {
+  color: var(--muted);
+}
+.asset-module-row > span:last-child {
+  color: var(--accent);
+}

@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -273,6 +274,7 @@ export function ResultDetailPanel({
   archivedAssessment,
   reportReview,
   reportWorkbench = false,
+  reportSummary,
   readOnly = false,
   onRevisionSelect,
   onStepSelect,
@@ -291,6 +293,7 @@ export function ResultDetailPanel({
   archivedAssessment?: { outcome: string | null; reason: string | null };
   reportReview?: ReportProblemReviewScope;
   reportWorkbench?: boolean;
+  reportSummary?: React.ReactNode;
   readOnly?: boolean;
   onRevisionSelect?: (id: string) => void;
   onStepSelect?: (ordinal: number) => void;
@@ -632,6 +635,7 @@ export function ResultDetailPanel({
                 </Button>
               </div>
             )}
+          {reportSummary}
           {inline && content && resolvedKind === 'UI' && (
             <div className="result-reading-summary">
               <div className="result-review-comparison">
@@ -641,7 +645,13 @@ export function ResultDetailPanel({
                     {result.scopeItem?.expected ?? '此修订未记录整体预期。'}
                   </p>
                 </div>
-                <div>
+                <div
+                  className={
+                    content.originalOutcome === 'failed'
+                      ? 'result-review-actual-failed'
+                      : undefined
+                  }
+                >
                   <span className="result-review-muted">实际观察</span>
                   <p className="preserve-lines">
                     {content.actualObservations ||
@@ -689,8 +699,10 @@ export function ResultDetailPanel({
                     ' 恢复条件 · ' + blockage.recoveryCondition}
                 </p>
               ))}
-              <h3>需求原文</h3>
-              <RequirementQuotes refs={result.scopeItem?.basisRefs ?? []} />
+              <details className="night-quotes">
+                <summary>需求原文</summary>
+                <RequirementQuotes refs={result.scopeItem?.basisRefs ?? []} />
+              </details>
             </div>
           )}
           {kindError && (
@@ -706,6 +718,15 @@ export function ResultDetailPanel({
           ) : (
             <Tabs
               key={`${result.id}:${resolvedKind ?? ''}`}
+              defaultActiveKey={
+                reportWorkbench &&
+                resolvedKind === 'UI' &&
+                !initialAction &&
+                !initialStep &&
+                linkedEvidence.length
+                  ? 'evidence'
+                  : 'steps'
+              }
               items={[
                 {
                   key: 'steps',
@@ -751,7 +772,7 @@ export function ResultDetailPanel({
                   key: 'evidence',
                   label: '证据清单',
                   children: (
-                    <div className="result-review-content">
+                    <div className="result-review-content result-step-evidence">
                       <h3>所选修订关联的证据</h3>
                       <EvidenceGallery
                         key={revisionId}
@@ -924,7 +945,9 @@ export function ResultDetailPanel({
                           </Space>
                           <Table
                             rowKey="id"
-                            pagination={false}
+                            pagination={nightTablePagination(
+                              result.assessments.length,
+                            )}
                             dataSource={result.assessments}
                             scroll={{ x: 700 }}
                             columns={[

@@ -133,12 +133,14 @@ export function QueryPagination({
   pageSize,
   total,
   unit,
+  maxPageSize = 200,
   onChange,
 }: {
   page: number;
   pageSize: number;
   total: number;
   unit: string;
+  maxPageSize?: number;
   onChange: (page: number, size: number) => void;
 }) {
   if (total <= queryPageSizes[0]) return null;
@@ -152,7 +154,7 @@ export function QueryPagination({
         pageSize={pageSize}
         showQuickJumper
         showSizeChanger
-        pageSizeOptions={[...queryPageSizes]}
+        pageSizeOptions={queryPageSizes.filter((n) => n <= maxPageSize)}
         onChange={(next, size) => onChange(size !== pageSize ? 1 : next, size)}
       />
     </ResultPagination>
