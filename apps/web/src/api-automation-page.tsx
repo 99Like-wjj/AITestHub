@@ -2,6 +2,7 @@ import {
   useLibraryRead,
   useLibraryPaging,
   ApiLibraryResults,
+  ApiRevisionDetails,
 } from './api-library-results';
 import {
   automationDirectorySchema,
@@ -21,7 +22,11 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  PlusOutlined,
+  ThunderboltOutlined,
+  EditOutlined,
+} from '@ant-design/icons';
 import { z } from 'zod';
 import {
   apiAutomationArchiveInputSchema,
@@ -62,7 +67,6 @@ import {
 import { canEditProjectAssets } from './project-access';
 import { requestNavigation } from './navigation-guard';
 import { ApiAutomationEditor } from './api-automation-editor';
-import { BeijingListTime } from './beijing-time';
 import { ApiBatchDiagnostics } from './api-batch-diagnostics';
 import { KnownDiagnostic } from './api-draft-debugger';
 import { AssetDirectoryEditor } from './asset-directory-editor';
@@ -1246,68 +1250,84 @@ export function ApiAutomationPage({
                     {
                       title: '用例',
                       render: (_value, row) => (
-                        <>
-                          <Button type="link" onClick={() => openCase(row.id)}>
-                            {row.title}
-                          </Button>
-                          <RequirementBasisTag basis={row.requirementBasis} />
-                          {!grouped &&
-                            !route.sceneId &&
-                            folder !== 'single' && (
-                              <small className="api-library-origin">
-                                {origin(row)}
-                              </small>
-                            )}
-                        </>
-                      ),
-                    },
-                    {
-                      title: '类型',
-                      width: 110,
-                      render: (_value, row) => (
-                        <Tag>{row.parentId ? '场景用例' : '单接口用例'}</Tag>
+                        <div className="night-api-record">
+                          <span
+                            className="night-api-kind"
+                            title={row.parentId ? '场景用例' : '单接口用例'}
+                          >
+                            <ThunderboltOutlined />
+                          </span>
+                          <div className="night-api-name">
+                            <Button
+                              type="link"
+                              size="small"
+                              title={row.title}
+                              onClick={() => openCase(row.id)}
+                            >
+                              {row.title}
+                            </Button>
+                            <RequirementBasisTag basis={row.requirementBasis} />
+                            {row.removedAt && <Tag>已归档</Tag>}
+                            <small title={origin(row)}>
+                              {row.parentId ? '场景用例' : '单接口用例'}
+                              {row.parentId && !route.sceneId
+                                ? ' · ' + origin(row)
+                                : ''}
+                            </small>
+                          </div>
+                        </div>
                       ),
                     },
                     {
                       title: '标签',
-                      render: (_value, row) =>
-                        (row.content.tags ?? []).map((label) => (
-                          <Tag key={label}>{label}</Tag>
-                        )),
+                      width: '23%',
+                      render: (_value, row) => {
+                        const tags = row.content.tags ?? [];
+                        return tags.length ? (
+                          <span
+                            className="night-api-tags"
+                            title={tags.join('、')}
+                          >
+                            {tags.slice(0, 2).map((label) => (
+                              <Tag key={label}>{label}</Tag>
+                            ))}
+                            {tags.length > 2 && (
+                              <small>+{tags.length - 2}</small>
+                            )}
+                          </span>
+                        ) : null;
+                      },
                     },
                     {
-                      title: '编辑修订',
-                      width: 84,
+                      title: '修订',
+                      width: 70,
                       className: 'api-library-revision',
-                      render: (_value, row) => 'r' + row.revisionNo,
+                      render: (_value, row) => (
+                        <ApiRevisionDetails
+                          title={row.title}
+                          revision={row.revisionNo}
+                          origin={origin(row)}
+                          updated={row.recentRevisionAt}
+                          tags={row.content.tags}
+                          archived={!!row.removedAt}
+                        />
+                      ),
                     },
-                    ...(!route.moduleId
-                      ? [
-                          {
-                            title: '最近修订',
-                            width: 152,
-                            render: (_value: unknown, row: CaseRow) =>
-                              row.recentRevisionAt ? (
-                                <BeijingListTime value={row.recentRevisionAt} />
-                              ) : null,
-                          },
-                        ]
-                      : []),
                     ...(writable
                       ? [
                           {
                             title: '操作',
-                            width: 94,
+                            width: 51,
                             render: (_value: unknown, row: ApiProjectCase) =>
                               row.removedAt ? null : (
                                 <Button
                                   size="small"
-                                  type="link"
+                                  type="text"
+                                  title="编辑用例"
+                                  icon={<EditOutlined />}
                                   aria-label={`编辑用例：${row.title}`}
                                   onClick={() => openCase(row.id)}
-                                >
-                                  编辑用例
-                                </Button>
+                                />
                               ),
                           },
                         ]

@@ -377,10 +377,12 @@ export function ApiAutomationEditor({
                   ? '单接口用例'
                   : '场景用例'}
             </StatusTag>
-            <h2 title={draft.base.title}>
-              {draft.base.title ||
-                (diagnosticOnly ? '请求调试' : '新建接口用例')}
-            </h2>
+            {(!asset || draft.base.title !== asset.title) && (
+              <h2 title={draft.base.title || scope}>
+                {draft.base.title ||
+                  (diagnosticOnly ? '请求调试' : '新建接口用例')}
+              </h2>
+            )}
             {asset && (
               <StatusTag tone="neutral">
                 r{asset.revisionNo}
@@ -388,7 +390,7 @@ export function ApiAutomationEditor({
               </StatusTag>
             )}
             {dirty ? (
-              <small>草稿有未保存的修改</small>
+              <small>草稿未保存</small>
             ) : asset && writable ? (
               <small>已保存</small>
             ) : null}
@@ -399,8 +401,8 @@ export function ApiAutomationEditor({
               </StatusTag>
             )}
           </div>
-          <p className="caption">
-            {scope} · {draft.requests.length} 个请求步骤
+          <p className="caption" title={scope}>
+            {scope}
           </p>
         </div>
         {writable && (

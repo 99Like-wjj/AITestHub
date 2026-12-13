@@ -1015,7 +1015,7 @@ function SignedIn({
               {!isPlatformPage && !isPersonalToolPage ? (
                 <>
                   <span className="night-project-icon">
-                    <AppIcon name="grid" />
+                    <AppIcon name="stack" />
                   </span>
                   {projectSelect}
                   <span className="night-trail">/　{currentLabel}</span>
@@ -1378,7 +1378,7 @@ export function Root() {
         <RenderBoundary>
           {loading ? (
             <main className="loading-screen">
-              <img src="/brand-f-color.png" alt="AITestHub" />
+              <img src="/ath-night.svg" alt="AITestHub" />
               <Skeleton active paragraph={{ rows: 3 }} title />
             </main>
           ) : error && !me ? (

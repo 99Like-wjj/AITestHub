@@ -59,7 +59,7 @@ export function DetailDrawer({
       }}
       title={
         <div className="detail-drawer-heading">
-          <h2>{title}</h2>
+          <h2 title={typeof title === 'string' ? title : undefined}>{title}</h2>
           {meta && <div className="detail-drawer-meta">{meta}</div>}
         </div>
       }

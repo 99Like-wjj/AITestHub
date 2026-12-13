@@ -21,7 +21,7 @@
   padding-right: 16px;
   border-right: 1px solid var(--line);
 }
-.standalone-workbench-header .night-brand svg {
+.standalone-workbench-header .night-brand img {
   display: block;
   width: 26px;
   height: 26px;

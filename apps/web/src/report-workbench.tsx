@@ -22,7 +22,6 @@ import {
   Empty,
   Pagination,
   Select,
-  Space,
   Typography,
 } from 'antd';
 import { z } from 'zod';
@@ -607,22 +606,28 @@ export function ReportWorkbench({
       >
         <button
           disabled={locked}
-          title={item.scopeItem.content.title}
+          title={[
+            item.scopeItem.content.title,
+            'dataRow' in item.scopeItem && item.scopeItem.dataRow?.name,
+            ...candidates.map(reportProblemLabel),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
           className="report-item-select"
           type="button"
           aria-current={active ? 'true' : undefined}
           ref={active ? activeRowRef : undefined}
           onClick={() => focus(item)}
         >
-          <strong>{item.scopeItem.content.title}</strong>
-          {'dataRow' in item.scopeItem && item.scopeItem.dataRow && (
-            <span>{item.scopeItem.dataRow.name}</span>
-          )}
-          <span>
-            {itemNumber(item)}
-            {candidates.length > 0
-              ? ` · ${candidates.map(reportProblemLabel).join('、')}`
-              : ''}
+          <span className="night-report-no">{item.scopeItem.ordinal + 1}</span>
+          <span className="night-item-text">
+            <strong>{item.scopeItem.content.title}</strong>
+            {'dataRow' in item.scopeItem && item.scopeItem.dataRow && (
+              <span>{item.scopeItem.dataRow.name}</span>
+            )}
+            {!!candidates.length && (
+              <span>{candidates.map(reportProblemLabel).join('、')}</span>
+            )}
           </span>
         </button>
         <ResultOutcomeTag outcome={resultStatus(item)} />
@@ -958,16 +963,18 @@ export function ReportWorkbench({
                 ? 'UI 测试报告'
                 : '接口测试报告'}
           </Typography.Title>
-          <Space className="report-workbench-meta" wrap size={[8, 3]}>
-            <Typography.Text type="secondary">
-              {facts.environmentName ?? sourceLabels[facts.scope.sourceType]} ·{' '}
-              {provenanceLabels[facts.executionProvenance]}
-            </Typography.Text>
+          <span className="report-workbench-meta">
+            <span
+              className="night-short-label"
+              title={
+                facts.environmentName ?? sourceLabels[facts.scope.sourceType]
+              }
+            >
+              {facts.environmentName ?? sourceLabels[facts.scope.sourceType]}
+            </span>
+            <span>{provenanceLabels[facts.executionProvenance]}</span>
             <DeliveryStatusTag status={facts.deliveryStatus} />
-            <Typography.Text type="secondary">
-              <BeijingTime value={facts.capturedAt} detail />
-            </Typography.Text>
-          </Space>
+          </span>
         </div>
         <div className="night-failed-count">
           <span>失败项</span>
@@ -1191,7 +1198,10 @@ export function ReportWorkbench({
             }).map((requirement) => (
               <div key={requirement.key} className="report-requirement-group">
                 {requirement.title && (
-                  <h3 className="report-directory-requirement">
+                  <h3
+                    className="report-directory-requirement"
+                    title={requirement.title}
+                  >
                     {requirement.title}
                   </h3>
                 )}
@@ -1206,7 +1216,10 @@ export function ReportWorkbench({
                     className={module.title ? 'report-module-group' : undefined}
                   >
                     {module.title && (
-                      <h4 className="report-directory-module">
+                      <h4
+                        className="report-directory-module"
+                        title={module.title}
+                      >
                         {module.title}
                       </h4>
                     )}
@@ -1215,6 +1228,7 @@ export function ReportWorkbench({
                         <button
                           type="button"
                           className="report-scene-label"
+                          title={group.label}
                           aria-expanded={!closed.has(group.id)}
                           onClick={() => toggleScene(group.id)}
                         >
@@ -1282,6 +1296,9 @@ export function ReportWorkbench({
         onClose={() => setShowMetrics(false)}
         className="night-execution-drawer"
       >
+        <p className="caption">
+          统计时间 <BeijingTime value={facts.capturedAt} detail />
+        </p>
         <div className="report-metrics">
           <button
             type="button"

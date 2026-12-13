@@ -1,3 +1,4 @@
+import { formatBeijingTime } from './beijing-time';
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Skeleton, Modal } from 'antd';
@@ -252,11 +253,19 @@ export function OverviewPage({ project }: { project: Project }) {
               >
                 <span className={'night-kind ' + run.kind}>{run.kind}</span>
                 <span className="night-entry-text">
-                  <strong>{run.name}</strong>
+                  <strong title={run.name}>{run.name}</strong>
                   <small>
-                    {new Date(run.startedAt ?? run.createdAt).toLocaleString(
-                      'zh-CN',
-                    )}{' '}
+                    <time
+                      dateTime={run.startedAt ?? run.createdAt}
+                      title={formatBeijingTime(
+                        run.startedAt ?? run.createdAt,
+                        true,
+                      )}
+                    >
+                      {formatBeijingTime(
+                        run.startedAt ?? run.createdAt,
+                      ).replace('-', '/')}
+                    </time>{' '}
                     · {run.environment.name}
                     {run.deliveryStatus === 'incomplete' ? ' · 待补传' : ''}
                     {run.executionProvenance === 'protocol-synthetic'
@@ -309,8 +318,9 @@ export function OverviewPage({ project }: { project: Project }) {
               >
                 <span className="night-entry-text">
                   <strong>{r.title}</strong>
-                  <small>
-                    {r.businessNumber ?? r.id} · v{r.latestVersionNo}
+                  <small title={r.businessNumber ?? r.id}>
+                    {r.businessNumber ?? r.id.slice(0, 8)} · v
+                    {r.latestVersionNo}
                   </small>
                 </span>
                 <span
@@ -371,7 +381,12 @@ export function OverviewPage({ project }: { project: Project }) {
       </Modal>
       {data && (
         <p className="caption mt">
-          概览读取于 {new Date(data.capturedAt).toLocaleString('zh-CN')}
+          <time
+            dateTime={data.capturedAt}
+            title={formatBeijingTime(data.capturedAt, true)}
+          >
+            更新于 {formatBeijingTime(data.capturedAt).replace('-', '/')}
+          </time>
         </p>
       )}
     </div>

@@ -269,13 +269,7 @@ export function ExecutionRecords({
             onCompositionChange: setComposing,
           }}
           onReset={clearResultFilters}
-          summary={
-            loading
-              ? '正在读取'
-              : data
-                ? `共 ${counts(data.total)} 条执行记录`
-                : undefined
-          }
+          summary={loading ? '正在读取' : undefined}
         >
           <Select
             aria-label="执行状态筛选"
@@ -497,6 +491,7 @@ export function ExecutionRecords({
                       <button
                         type="button"
                         className="night-name"
+                        title={row.name}
                         onClick={() =>
                           row.reportId
                             ? onReport(row.reportId)
@@ -513,8 +508,29 @@ export function ExecutionRecords({
                   <div>
                     <b className={'night-kind ' + row.kind}>{row.kind}</b>{' '}
                     {source[row.source]}
+                    {row.executionProvenance === 'protocol-synthetic' && (
+                      <small
+                        className="night-provenance"
+                        title="合成协议结果，未代表真实 UI 目标执行。"
+                      >
+                        合成协议结果
+                      </small>
+                    )}
+                    {row.executionProvenance === 'unknown' && (
+                      <small
+                        className="night-provenance"
+                        title="执行来源未核实，需结合实际证据判断。"
+                      >
+                        来源未核实
+                      </small>
+                    )}
                   </div>
-                  <span>{row.environment.name}</span>
+                  <span
+                    className="night-short-label"
+                    title={row.environment.name}
+                  >
+                    {row.environment.name}
+                  </span>
                   <div>
                     <ExecutionStateTag state={row.state} />
                     <small>
@@ -704,18 +720,18 @@ export function ExecutionRecords({
                         </span>
                       )}
                     </div>
+                    {row.executionProvenance === 'protocol-synthetic' && (
+                      <p className="caption mt">
+                        合成协议结果，未代表真实 UI 目标执行。
+                      </p>
+                    )}
+                    {row.executionProvenance === 'unknown' && (
+                      <p className="caption mt">
+                        执行来源未核实，需结合实际证据判断。
+                      </p>
+                    )}
                   </div>
                 </details>
-                {row.executionProvenance === 'protocol-synthetic' && (
-                  <p className="caption mt">
-                    合成协议结果，未代表真实 UI 目标执行。
-                  </p>
-                )}
-                {row.executionProvenance === 'unknown' && (
-                  <p className="caption mt">
-                    执行来源未核实，需结合实际证据判断。
-                  </p>
-                )}
                 {row.currentCase && (
                   <p className="caption mt">
                     当前用例：{row.currentCase.title}

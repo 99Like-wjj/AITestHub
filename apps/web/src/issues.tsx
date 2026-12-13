@@ -15,6 +15,7 @@ import {
   Select,
   Dropdown,
   Tabs,
+  Popover,
   Tag,
 } from 'antd';
 import { idSchema } from '../../../packages/contracts/src/base';
@@ -823,15 +824,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
             title="缺陷管理"
             actions={
               <>
-                <Button
-                  className="delivery-directory-toggle"
-                  size="small"
-                  aria-label={directoryClosed ? '展开缺陷目录' : '收起缺陷目录'}
-                  aria-expanded={!directoryClosed}
-                  onClick={() => setDirectoryClosed((value) => !value)}
-                >
-                  {directoryClosed ? '展开目录' : '收起目录'}
-                </Button>
                 {tester && (
                   <Button onClick={() => setExtraFinding(crypto.randomUUID())}>
                     登记待确认发现
@@ -872,6 +864,63 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
               showIcon
             />
           )}
+          <div className="night-issue-toolbar">
+            <Tabs
+              className="issue-query-tabs"
+              activeKey={tab}
+              onChange={(value) => {
+                if (
+                  value === 'formal' ||
+                  value === 'unassigned' ||
+                  value === 'retest' ||
+                  value === 'triage' ||
+                  value === 'problems'
+                ) {
+                  setTab(value);
+                  if (problemTab(value) && scope === 'mine') setScope('all');
+                  setState(null);
+                  setProblemState(
+                    value === 'triage' ? null : 'pendingConfirmation',
+                  );
+                }
+              }}
+              items={[
+                { key: 'formal', label: '全部缺陷' },
+                { key: 'problems', label: '待确认问题' },
+                { key: 'unassigned', label: '待认领' },
+                { key: 'retest', label: '待复测' },
+                { key: 'triage', label: '分诊记录' },
+              ]}
+            />
+            <div className="issue-query-toolbar">
+              <FilterSearch
+                label="搜索问题或缺陷"
+                placeholder="输入编号、标题或描述"
+                value={search}
+                onChange={setSearch}
+                onCompositionChange={setComposing}
+              />
+              <Select
+                aria-label="负责人筛选"
+                value={assignee}
+                allowClear
+                disabled={problemTab(tab)}
+                showSearch
+                optionFilterProp="label"
+                placeholder="全部负责人"
+                options={actorOptions}
+                onChange={(value: string | undefined) =>
+                  setAssignee(value ?? null)
+                }
+              />
+              <Button
+                aria-expanded={extraFilters}
+                onClick={() => setExtraFilters(!extraFilters)}
+              >
+                更多筛选
+              </Button>
+            </div>
+          </div>
           <div
             className={
               'requirement-directory-layout night-issue-list' +
@@ -934,32 +983,50 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
             <section className="issue-query-pane card">
               <div className="issue-list-summary">
                 <div className="issue-directory-results-header">
-                  <div>
-                    <h2>
-                      {requirementId
-                        ? (context.requirements.find(
-                            (requirement) => requirement.id === requirementId,
-                          )?.title ?? requirementId)
-                        : '全部需求'}
-                    </h2>
-                    <p className="caption">
-                      {scope === 'participated'
-                        ? '本人参与的需求'
-                        : scope === 'mine'
-                          ? '当前负责人为本人'
-                          : '当前项目全部需求'}{' '}
-                      {selectedModule && <> · {selectedModule.title}</>}
-                      {requirementVersion && requirementId && (
-                        <>
-                          {' '}
-                          · 历史资料{' '}
-                          {versionLabel({
-                            requirementId,
-                            requirementVersionId: requirementVersion,
-                          })}
-                        </>
-                      )}
-                    </p>
+                  <div className="night-issue-heading">
+                    <Button
+                      className="delivery-directory-toggle"
+                      size="small"
+                      aria-label={
+                        directoryClosed ? '展开缺陷目录' : '收起缺陷目录'
+                      }
+                      aria-expanded={!directoryClosed}
+                      onClick={() => setDirectoryClosed((value) => !value)}
+                    >
+                      {directoryClosed ? '展开目录' : '收起目录'}
+                    </Button>
+                    {requirementId && (
+                      <span
+                        title={
+                          requirementOf(requirementId)?.title ?? requirementId
+                        }
+                        className="night-short-label"
+                      >
+                        {requirementOf(requirementId)?.title ?? requirementId}
+                        {selectedModule && ' · ' + selectedModule.title}
+                        {requirementVersion &&
+                          ' · 历史资料 ' +
+                            versionLabel({
+                              requirementId,
+                              requirementVersionId: requirementVersion,
+                            })}
+                      </span>
+                    )}
+                    <div className="stats three">
+                      {[
+                        ['正式缺陷', displayCount(selectedCounts?.formal)],
+                        ['待认领', displayCount(selectedCounts?.unassigned)],
+                        [
+                          scope === 'mine' ? '项目待测试确认' : '待测试确认',
+                          displayCount(selectedCounts?.pendingTestConfirmation),
+                        ],
+                      ].map(([label, count]) => (
+                        <div className="mini-stat" key={label}>
+                          <strong>{count}</strong>
+                          <span>{label}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   <div className="row wrap issue-directory-results-controls">
                     <div className="segmented" aria-label="责任范围">
@@ -995,21 +1062,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                     )}
                   </div>
                 </div>
-                <div className="stats three">
-                  {[
-                    ['正式缺陷', displayCount(selectedCounts?.formal)],
-                    ['待认领', displayCount(selectedCounts?.unassigned)],
-                    [
-                      scope === 'mine' ? '项目待测试确认' : '待测试确认',
-                      displayCount(selectedCounts?.pendingTestConfirmation),
-                    ],
-                  ].map(([label, count]) => (
-                    <div className="mini-stat" key={label}>
-                      <strong>{count}</strong>
-                      <span>{label}</span>
-                    </div>
-                  ))}
-                </div>
                 {scope === 'mine' && (
                   <p className="caption">
                     待确认问题按需求统计，不计入本人负责的正式缺陷。
@@ -1028,62 +1080,8 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                   />
                 )}
               </div>
-              <Tabs
-                className="issue-query-tabs"
-                activeKey={tab}
-                onChange={(value) => {
-                  if (
-                    value === 'formal' ||
-                    value === 'unassigned' ||
-                    value === 'retest' ||
-                    value === 'triage' ||
-                    value === 'problems'
-                  ) {
-                    setTab(value);
-                    if (problemTab(value) && scope === 'mine') setScope('all');
-                    setState(null);
-                    setProblemState(
-                      value === 'triage' ? null : 'pendingConfirmation',
-                    );
-                  }
-                }}
-                items={[
-                  { key: 'formal', label: '全部缺陷' },
-                  { key: 'problems', label: '待确认问题' },
-                  { key: 'unassigned', label: '待认领' },
-                  { key: 'retest', label: '待复测' },
-                  { key: 'triage', label: '分诊记录' },
-                ]}
-              />
-
-              <div className="issue-query-toolbar">
-                <FilterSearch
-                  label="搜索问题或缺陷"
-                  placeholder="输入编号、标题或描述"
-                  value={search}
-                  onChange={setSearch}
-                  onCompositionChange={setComposing}
-                />
-                <Select
-                  aria-label="负责人筛选"
-                  value={assignee}
-                  allowClear
-                  disabled={problemTab(tab)}
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder="全部负责人"
-                  options={actorOptions}
-                  onChange={(value: string | undefined) =>
-                    setAssignee(value ?? null)
-                  }
-                />
-                <Button
-                  aria-expanded={extraFilters}
-                  onClick={() => setExtraFilters(!extraFilters)}
-                >
-                  更多筛选
-                </Button>
-                {batchCount > 0 && (
+              {batchCount > 0 && (
+                <div className="issue-query-toolbar">
                   <div className="issue-selected-actions">
                     <span role="status">已选 {batchCount} 条</span>
                     {problemTab(tab) ? (
@@ -1142,8 +1140,8 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                       </>
                     )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
               {extraFilters && (
                 <div className="issue-extra-filters">
                   <Select
@@ -1244,6 +1242,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                           <>
                             <Button
                               className="text-link-button"
+                              title={r.title}
                               type="link"
                               onClick={() =>
                                 openSelection({ kind: 'problem', id: r.id })
@@ -1251,7 +1250,15 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                             >
                               {r.title}
                             </Button>
-                            <div className="caption">
+                            <div
+                              className="caption"
+                              title={[
+                                requirementOf(r.requirementId)?.title,
+                                r.responsibilityModule?.title,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            >
                               {requirementOf(r.requirementId)?.title}{' '}
                               {r.responsibilityModule?.title}
                             </div>
@@ -1304,13 +1311,24 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                             <Button
                               type="link"
                               className="text-link-button"
+                              title={r.title}
                               onClick={() =>
                                 openSelection({ kind: 'issue', id: r.id })
                               }
                             >
                               {r.title}
                             </Button>
-                            <div className="caption">
+                            <div
+                              className="caption"
+                              title={[
+                                r.number,
+                                requirementOf(r.requirementId)?.title,
+                                versionLabel(r),
+                                r.responsibilityModule?.title,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            >
                               {r.number}
                               {!requirementId &&
                                 ' · ' +
@@ -1363,39 +1381,55 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                                   认领
                                 </Button>
                               )}
-                            <details className="issue-handling-summary">
-                              <summary>来源与最近处理</summary>
-                              <div>{issueSourceLabels[r.source]}</div>
-                              {r.latestHandling ? (
-                                <>
-                                  {name(r.latestHandling.actorId)} ·{' '}
-                                  <BeijingTime
-                                    value={r.latestHandling.createdAt}
-                                  />
-                                </>
-                              ) : (
-                                '尚无责任变更'
-                              )}
-                            </details>
                           </>
                         ),
                       },
                       {
-                        title: '更新时间',
-                        render: (r) => <BeijingTime value={r.updatedAt} />,
-                      },
-                      {
                         title: '操作',
                         render: (r) => (
-                          <Button
-                            size="small"
-                            type="link"
-                            onClick={() =>
-                              openSelection({ kind: 'issue', id: r.id })
-                            }
-                          >
-                            详情
-                          </Button>
+                          <div className="night-issue-actions">
+                            <Button
+                              size="small"
+                              type="link"
+                              onClick={() =>
+                                openSelection({ kind: 'issue', id: r.id })
+                              }
+                            >
+                              详情
+                            </Button>
+                            <Popover
+                              placement="bottomRight"
+                              trigger={['click']}
+                              title="来源与最近处理"
+                              content={
+                                <div className="night-issue-history">
+                                  <div>{issueSourceLabels[r.source]}</div>
+                                  {r.latestHandling ? (
+                                    <>
+                                      {name(r.latestHandling.actorId)} ·{' '}
+                                      <BeijingTime
+                                        value={r.latestHandling.createdAt}
+                                      />
+                                    </>
+                                  ) : (
+                                    '尚无责任变更'
+                                  )}
+                                  <div>
+                                    更新时间 <BeijingTime value={r.updatedAt} />
+                                  </div>
+                                </div>
+                              }
+                            >
+                              <Button
+                                size="small"
+                                type="text"
+                                aria-label={'来源与最近处理 · ' + r.number}
+                                title="来源与最近处理"
+                              >
+                                …
+                              </Button>
+                            </Popover>
+                          </div>
                         ),
                       },
                     ]}

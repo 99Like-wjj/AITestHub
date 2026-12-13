@@ -1,5 +1,5 @@
 <h1 align="center" id="aitesthub">
-  <a href="apps/web/public/brand-f-horizontal.png#gh-light-mode-only"><img src="apps/web/public/brand-f-horizontal.png" width="400" alt="AITestHub"></a>
+  <a href="docs/readme/brand-horizontal-light.png#gh-light-mode-only"><img src="docs/readme/brand-horizontal-light.png" width="400" alt="AITestHub"></a>
   <a href="docs/readme/brand-horizontal-dark.png#gh-dark-mode-only"><img src="docs/readme/brand-horizontal-dark.png" width="400" alt="AITestHub"></a>
 </h1>
 

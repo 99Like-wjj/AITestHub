@@ -16,7 +16,11 @@
   margin-block: 0 16px;
   gap: 10px 16px;
 }
-.night-delivery-toolbar .result-filters {
+.night-delivery-toolbar .result-filters.full-width-results {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   padding: 0;
   border: 0;
   background: transparent;
@@ -63,7 +67,7 @@
   display: grid;
   align-items: center;
   gap: clamp(7px, 1vw, 18px);
-  padding: 13px 12px;
+  padding: 10px 12px;
   line-height: 1.55;
   font-size: 13px;
   color: var(--text);
@@ -148,7 +152,7 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .night-record-controls .ant-btn,
-.night-plan-actions .ant-btn-primary:not(:disabled) {
+.night-plan-actions .night-start-plan:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: transparent;
@@ -158,14 +162,14 @@
   padding-inline: 10px;
 }
 .night-record-controls .ant-btn:hover,
-.night-plan-actions .ant-btn-primary:hover:not(:disabled) {
+.night-plan-actions .night-start-plan:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .night-run-details > summary {
   list-style: none;
   line-height: 27px;
   position: absolute;
-  top: 17px;
+  top: 14px;
   right: 7px;
   height: 31px;
   width: 31px;
@@ -246,7 +250,7 @@
 }
 /* Ownership is independent of the frozen test sources for each issue. */
 .issues-page .night-issue-list {
-  grid-template-columns: var(--night-rail, 250px) minmax(0, 1fr);
+  grid-template-columns: var(--night-rail) minmax(0, 1fr);
 }
 .night-issue-list .requirement-directory-heading:has(.night-source-tabs) h2 {
   display: none;
@@ -294,10 +298,6 @@
 .night-source-path > span + span:before {
   content: ' / ';
   opacity: 0.7;
-}
-.issues-page .issue-directory-results-header h2 {
-  font-size: 16px;
-  margin: 0;
 }
 .issues-page .issue-list-summary .stats.three {
   display: flex;
@@ -967,14 +967,14 @@
   .issue-standalone .night-issue-grid {
     flex: 1;
     grid-template-columns:
-      var(--pane-left, var(--night-rail, 250px))
+      var(--pane-left, var(--night-rail))
       6px minmax(0, 1fr) 6px var(--pane-right, var(--night-inspector));
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
   .report-workbench .report-desk-grid.report-desk-rail-closed {
     grid-template-columns:
-      var(--pane-left, var(--night-rail, 250px))
+      var(--pane-left, var(--night-rail))
       6px minmax(0, 1fr);
   }
   .report-workbench .report-desk-grid.night-left-closed,
@@ -1145,5 +1145,319 @@
   }
   .report-workbench .night-report-tree {
     max-height: 220px;
+  }
+}
+
+/* Long identifiers and full timestamps stay accessible by title and detail. */
+.night-delivery-toolbar .result-filter-clear {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.night-delivery-toolbar .result-filter-clear .caption {
+  white-space: nowrap;
+}
+.night-plan-actions .night-start-plan:not(:disabled):hover {
+  color: var(--accent);
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.night-plan-byline,
+.night-record-name > div,
+.night-plan-actions,
+.night-report-name {
+  min-width: 0;
+}
+.night-short-label,
+.night-record-row .night-name,
+.night-plan-row h2,
+.night-plan-byline span,
+.night-report-tree :is(h3, h4),
+.report-workbench .report-item .night-item-text > :is(strong, span),
+.issue-standalone .issue-properties dd[title] {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.night-plan-row .night-plan-byline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.night-plan-byline time,
+.night-record-row .semantic-status,
+.night-plan-row .semantic-status,
+.report-workbench .report-item .semantic-status {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.night-record-row .night-provenance {
+  color: var(--warning);
+  font-size: 11px;
+}
+.night-record-row .progress {
+  margin-top: 3px;
+}
+.night-issue-toolbar,
+.night-issue-heading,
+.night-issue-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.night-issue-toolbar {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.night-issue-toolbar .issue-query-tabs,
+.night-issue-toolbar .issue-query-toolbar {
+  padding: 0;
+  margin: 0;
+}
+.night-issue-toolbar .issue-query-tabs .ant-tabs-nav {
+  margin: 0;
+  background: var(--sidebar);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.night-issue-toolbar .issue-query-tabs .ant-tabs-nav:before,
+.night-issue-toolbar .issue-query-tabs .ant-tabs-ink-bar {
+  display: none;
+}
+.night-issue-toolbar .issue-query-tabs .ant-tabs-tab {
+  font-size: 13px;
+  padding: 6px 13px;
+  margin: 0;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.night-issue-toolbar .issue-query-tabs .ant-tabs-tab-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.night-issue-toolbar .ant-tabs-tab + .ant-tabs-tab {
+  margin-inline-start: 2px;
+}
+.night-issue-toolbar .issue-query-toolbar .result-filter-search {
+  flex-basis: 230px;
+  min-width: 140px;
+}
+.night-issue-heading {
+  flex: 1;
+  min-width: 0;
+}
+.night-issue-heading > .night-short-label {
+  max-width: 240px;
+}
+.issues-page .night-issue-list .issue-directory-results-header {
+  align-items: center;
+}
+.issues-page .night-issue-heading .stats.three {
+  margin: 0;
+}
+.issues-page .night-issue-list .issue-query-utilities {
+  padding: 4px 14px 8px;
+  margin: 6px 0 0;
+}
+.issues-page .night-issue-list .issue-query-results {
+  padding-top: 9px;
+}
+.issues-page
+  .night-issue-list
+  .issue-query-table
+  tr:has(.night-issue-actions)
+  td:not(:nth-child(2)) {
+  white-space: nowrap;
+}
+.night-issue-actions {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.night-issue-history {
+  max-width: 320px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.issues-page .issue-query-table .text-link-button,
+.issues-page .issue-query-table .text-link-button + .caption {
+  min-width: 0;
+  max-width: clamp(155px, 24vw, 490px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.issues-page .issue-query-table .text-link-button > span {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.issues-page .issue-query-table td:has(.night-issue-actions) {
+  width: 84px;
+}
+.issues-page .issue-query-table td:has(.semantic-status) {
+  white-space: nowrap;
+  min-width: 75px;
+}
+.issues-page .issue-query-table td:has(.night-issue-actions) .ant-btn {
+  padding-inline: 6px;
+}
+.issues-page .issue-query-table :is(th, td) {
+  vertical-align: middle;
+}
+.report-workbench .report-workbench-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.5;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  min-width: 0;
+}
+.report-workbench .report-workbench-meta .semantic-status,
+.report-workbench .report-workbench-meta > span:not(.night-short-label) {
+  flex: none;
+}
+.report-workbench .report-workbench-meta > .night-short-label {
+  min-width: 0;
+}
+.report-workbench .night-report-tree .report-item-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-workbench .night-report-no {
+  min-width: 18px;
+  text-align: center;
+  flex: none;
+}
+.report-workbench .night-item-text {
+  min-width: 0;
+  text-align: left;
+  flex: 1;
+}
+.report-workbench .night-item-text strong {
+  color: var(--text);
+}
+.report-workbench .report-item-selected .night-item-text strong {
+  color: var(--accent);
+}
+.report-workbench .report-result-pane .result-review-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.report-workbench .report-result-pane .result-review-header > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-workbench .report-result-pane .result-review {
+  gap: 7px;
+}
+.report-workbench .report-result-pane .result-reading-summary {
+  margin: 4px 0 0;
+}
+.report-workbench .result-reading-summary > .result-review-comparison > div,
+.issue-standalone
+  .night-issue-grid
+  .result-reading-summary
+  > .result-review-comparison
+  > div {
+  display: block;
+  align-self: stretch;
+  padding: 10px 12px;
+}
+.report-workbench .report-result-pane .night-quotes summary {
+  padding: 5px 0;
+}
+.report-workbench .report-result-pane .result-step-evidence h3:first-child {
+  font-size: 13px;
+  margin-block: 0;
+}
+.issue-standalone .issue-properties {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0;
+  padding-block: 6px;
+}
+.issue-standalone .issue-properties :is(dt, dd) {
+  display: block;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.issue-standalone .issue-properties dt {
+  padding-right: 12px;
+}
+.issue-standalone .issue-properties dd {
+  text-align: right;
+  min-width: 0;
+}
+.issue-standalone .issue-properties dd time {
+  white-space: nowrap;
+}
+.issue-standalone
+  .issue-workbench-reading
+  .night-source-items
+  .night-source-path {
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.65;
+}
+.issue-standalone
+  .issue-workbench-reading
+  .night-source-items
+  .night-source-path
+  > span {
+  overflow-wrap: anywhere;
+}
+.night-issue-grid .night-linked-files .result-evidence-trigger:not(:has(img)) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.night-issue-grid
+  .night-linked-files
+  .result-evidence-trigger:not(:has(img))
+  .result-evidence-thumbnail {
+  height: auto;
+  min-width: 52px;
+  background: transparent;
+  border: 0;
+  flex: none;
+}
+.night-issue-grid
+  .night-linked-files
+  .result-evidence-trigger:not(:has(img))
+  .result-evidence-title {
+  padding: 0;
+  min-width: 0;
+}
+.night-issue-files .night-linked-files .result-evidence-title {
+  font-size: 13px;
+}
+@media (max-width: 1250px) {
+  .night-issue-toolbar .issue-query-tabs .ant-tabs-tab {
+    padding-inline: 10px;
+  }
+  .night-issue-toolbar .issue-query-toolbar .result-filter-search {
+    flex-basis: 185px;
+  }
+  .night-issue-list .issue-query-table td:has(.semantic-status) {
+    padding-inline: 5px;
+  }
+  .report-workbench .night-report-name .report-workbench-meta {
+    gap: 4px;
   }
 }

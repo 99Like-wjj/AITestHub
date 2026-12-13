@@ -4,6 +4,7 @@ import {
   useLibraryRead,
   useLibraryPaging,
   ApiLibraryResults,
+  ApiRevisionDetails,
 } from './api-library-results';
 import {
   catalogDirectorySchema,
@@ -28,6 +29,7 @@ import {
 } from 'antd';
 import {
   DownloadOutlined,
+  EditOutlined,
   PlusOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
@@ -85,7 +87,7 @@ import {
 import { PageHeading } from './page-heading';
 import { ResultFilters, noMatchingResultsHint } from './result-list';
 import { RequirementDirectory } from './requirement-directory';
-import { BeijingListTime, BeijingTime } from './beijing-time';
+import { BeijingTime } from './beijing-time';
 import type { Project } from './types';
 import { canEditProjectAssets } from './project-access';
 import './api-assets-workbench.css';
@@ -1115,8 +1117,9 @@ function ApiCatalogView({
             <section className="card api-catalog-detail">
               <header className="api-catalog-section-head">
                 <div>
-                  <h2>{selected?.title ?? '全部接口'}</h2>
-                  <p className="caption">产品模块 → 功能目录 → 接口</p>
+                  <h2 title={selected?.title}>
+                    {selected?.title ?? '全部接口'}
+                  </h2>
                 </div>
                 <Space wrap>
                   {selected && (
@@ -1235,62 +1238,77 @@ function ApiCatalogView({
                     {
                       title: '接口',
                       render: (_value, row) => (
-                        <Button
-                          size="small"
-                          type="link"
-                          onClick={() => select(row.id)}
-                        >
-                          {row.title}
-                        </Button>
+                        <div className="night-api-record">
+                          <span
+                            className="night-api-method"
+                            data-method={row.method}
+                          >
+                            {row.method}
+                          </span>
+                          <div className="night-api-name">
+                            <Button
+                              type="link"
+                              size="small"
+                              title={row.title}
+                              onClick={() => select(row.id)}
+                            >
+                              {row.title}
+                            </Button>
+                            {row.archivedAt && <Tag>已归档</Tag>}
+                            <small title={selectedPath(row)}>
+                              {selectedPath(row)}
+                            </small>
+                          </div>
+                        </div>
                       ),
                     },
                     {
-                      title: '方法与路径',
+                      title: '路径',
+                      width: '35%',
                       render: (_value, row) => (
-                        <code>
-                          {row.method} {row.path}
+                        <code
+                          className="night-api-trim"
+                          title={row.path ?? undefined}
+                        >
+                          {row.path}
                         </code>
                       ),
                     },
-                    ...(!selected
-                      ? [
-                          {
-                            title: '所在目录',
-                            render: (_value: unknown, row: ApiCatalogNode) =>
-                              selectedPath(row),
-                          },
-                        ]
-                      : []),
                     {
                       title: '修订',
-                      width: 66,
+                      width: 70,
                       className: 'api-library-revision',
-                      render: (_value, row) => 'r' + row.revisionNumber,
-                    },
-                    {
-                      title: '最近更新',
-                      width: 152,
                       render: (_value, row) => (
-                        <BeijingListTime value={row.updatedAt} />
+                        <ApiRevisionDetails
+                          title={row.title}
+                          revision={row.revisionNumber}
+                          origin={selectedPath(row)}
+                          request={[row.method, row.path]
+                            .filter(Boolean)
+                            .join(' ')}
+                          updated={row.updatedAt}
+                          tags={row.tags}
+                          archived={!!row.archivedAt}
+                        />
                       ),
                     },
                     ...(allowed
                       ? [
                           {
                             title: '操作',
-                            width: 68,
+                            width: 51,
                             render: (_value: unknown, row: ApiCatalogNode) =>
                               row.archivedAt ? null : (
                                 <Button
                                   size="small"
-                                  type="link"
+                                  type="text"
+                                  title="编辑接口"
+                                  icon={<EditOutlined />}
                                   aria-label={`编辑接口：${row.title}`}
                                   onClick={() =>
                                     select(row.id, undefined, 'edit')
                                   }
-                                >
-                                  编辑
-                                </Button>
+                                />
                               ),
                           },
                         ]

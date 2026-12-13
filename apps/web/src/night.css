@@ -17,7 +17,7 @@
   --input: #ffffff;
   --info: #567da8;
   --on-accent: #fff;
-  --night-rail: 250px;
+  --night-rail: 299px;
   --night-gap: 16px;
   --shadow: 0 12px 38px #12142817;
   --overlay: #10111455;
@@ -31,6 +31,8 @@
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
   font-variant-numeric: tabular-nums;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 :root[data-theme='dark'] {
@@ -62,7 +64,7 @@
 @media (max-width: 1250px) {
   :root,
   :root[data-theme='light'] {
-    --night-rail: 214px;
+    --night-rail: 256px;
   }
 }
 body,
@@ -70,6 +72,7 @@ body,
 .night-shell {
   background: var(--bg);
   color: var(--text);
+  line-height: 1.55;
 }
 .night-shell.app-shell {
   display: flex;
@@ -94,7 +97,7 @@ body,
   max-width: none;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px clamp(22px, 3.1vw, 52px) 42px;
+  padding: 12px clamp(22px, 3.1vw, 52px) 32px;
   margin-inline: auto;
   scrollbar-width: thin;
 }
@@ -148,7 +151,7 @@ body,
   box-sizing: border-box;
   height: 100dvh;
   width: 218px;
-  padding: 18px 13px 10px;
+  padding: 20px 13px 14px;
   background: var(--bg);
   border-right: 1px solid var(--line);
   overflow: hidden;
@@ -173,7 +176,7 @@ body,
   font-size: 18px;
   font-weight: 700;
 }
-.night-brand svg {
+.night-brand img {
   width: 30px;
   height: 30px;
   display: block;
@@ -201,7 +204,7 @@ body,
   border-radius: 9px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   justify-content: flex-start;
   padding: 0 11px;
   width: 100%;
@@ -214,7 +217,7 @@ body,
 }
 .night-rail button:hover,
 .night-matches button:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: var(--hover);
 }
 .night-rail button:focus-visible,
 .night-matches button:focus-visible,
@@ -224,17 +227,25 @@ body,
 }
 .night-rail button svg,
 .night-matches button svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
   color: var(--muted);
 }
 .night-rail .night-brand-row button {
   width: 34px;
-  min-height: 32px;
+  min-height: 37px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  border: 1px solid transparent;
   justify-content: center;
   padding: 0;
   color: var(--muted);
+}
+.night-rail .night-brand-row button svg {
+  width: 19px;
+  height: 19px;
 }
 .night-rail nav {
   min-height: 0;
@@ -258,13 +269,15 @@ body,
 }
 .night-rail .night-route {
   margin: 1px auto;
+  min-height: 35px;
+  line-height: 1.55;
 }
 .night-rail .night-route[aria-current='page'],
 .night-rail .night-route[aria-current='page'] svg,
 .night-matches .chosen {
   background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 620;
+  font-weight: 600;
 }
 .night-rail.icons button {
   width: 40px;
@@ -324,10 +337,10 @@ body,
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  line-height: 1.4;
+  gap: 20px;
+  line-height: 1.55;
   height: 56px;
-  padding: 0 clamp(22px, 3.1vw, 52px);
+  padding: 0 32px;
   background: var(--bg);
   color: var(--text);
   border-bottom: 1px solid var(--line);
@@ -339,13 +352,20 @@ body,
   align-items: center;
   min-width: 0;
 }
-.night-location .project-select {
+.night-shell .night-location .project-select.ant-select {
+  border: 0;
+  height: 38px;
+  padding: 0 8px 0 0;
+  gap: 10px;
+  color: var(--text);
+  background: transparent;
+  line-height: 1.55;
   display: inline-flex;
   min-width: 105px;
   width: auto;
   max-width: min(310px, 26vw);
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
 }
 .night-location .project-select .ant-select-content {
   min-width: 0;
@@ -365,6 +385,7 @@ body,
 }
 .night-project-icon svg {
   width: 16px;
+  height: 16px;
 }
 .night-trail {
   color: var(--muted);
@@ -387,6 +408,10 @@ body,
   color: var(--muted);
   min-width: 160px;
   justify-content: start;
+  padding-inline: 11px 8px;
+  gap: 9px;
+  height: 33px;
+  line-height: 1.55;
 }
 .night-search kbd {
   font-family: inherit;
@@ -418,7 +443,7 @@ body,
   display: none;
 }
 .night-shell .ant-avatar {
-  background: linear-gradient(150deg, #94b8fc, #5565c8);
+  background: linear-gradient(148deg, #8fb7fc, #5565c8);
   color: white;
 }
 .night-shell :is(.night-header, .night-desk-tools) .iconbtn {
@@ -443,17 +468,23 @@ body,
   margin: 0 0 16px;
   min-height: 40px;
 }
+.night-shell .page-heading {
+  align-items: center;
+}
 .night-shell .page-heading h1,
 .night-platform-title h1 {
   color: var(--text);
-  font-size: 27px;
-  font-weight: 680;
-  line-height: 1.3;
-  letter-spacing: -0.6px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -1.15px;
   margin: 0;
 }
 .night-shell .page-heading p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
 }
 .night-shell .page-content .card,
 .night-shell .page-content .ant-card {
@@ -475,6 +506,32 @@ body,
   box-shadow: none;
   border-radius: 8px;
 }
+.night-shell .page-actions .ant-btn .ico,
+.night-shell .night-search .ico {
+  width: 18px;
+  height: 18px;
+}
+.night-shell .page-actions .ant-btn:not(.ant-btn-sm, .ant-btn-icon-only) {
+  height: 38px;
+  padding: 0 16px;
+  line-height: 1.55;
+  font-size: 13px;
+  font-weight: 550;
+  gap: 8px;
+  flex: none;
+}
+.night-shell
+  .page-actions
+  .ant-btn.ant-btn-primary:not(.ant-btn-sm, .ant-btn-icon-only) {
+  height: 37px;
+  padding-inline: 19px;
+  border: none;
+}
+.night-shell .ant-btn-default:not(:disabled, .ant-btn-dangerous):hover {
+  background: var(--subtle);
+  border-color: color-mix(in srgb, var(--line), var(--muted) 23%);
+  color: var(--text);
+}
 .night-shell .ant-btn-primary:not(:disabled),
 .ant-modal .ant-btn-primary:not(:disabled),
 .ant-drawer .ant-btn-primary:not(:disabled) {
@@ -485,15 +542,35 @@ body,
   border-color: var(--accent);
 }
 .night-shell .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover {
-  filter: brightness(1.08);
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: color-mix(in srgb, var(--line), var(--muted) 23%);
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 27%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .night-shell .ant-btn:not(:disabled):active {
+    transform: scale(0.976);
+  }
+  .night-shell
+    .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover:not(:active) {
+    transform: translateY(-1px);
+  }
 }
 .night-shell .ant-segmented,
 .night-shell .ant-radio-group {
   font-size: 13px;
 }
+.night-shell .badge {
+  font-weight: 500;
+  font-size: 12px;
+  border-radius: 5px;
+  line-height: 1.55;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .night-shell .badge.green,
 .night-shell .badge.success {
-  background: color-mix(in srgb, var(--good) 12%, transparent);
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
   color: var(--good);
 }
 .night-shell .badge.blue {
@@ -728,9 +805,6 @@ body,
   }
 }
 
-.night-shell .night-body > .page-content:has(.night-overview) {
-  padding-top: 12px;
-}
 .night-shell
   .personal-settings-page
   .personal-settings-tabs.ant-tabs-left

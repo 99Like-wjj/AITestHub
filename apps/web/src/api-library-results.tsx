@@ -6,7 +6,15 @@ import {
   type Key,
   type ReactNode,
 } from 'react';
-import { Alert, Table, type TableColumnsType } from 'antd';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Popover,
+  Table,
+  type TableColumnsType,
+} from 'antd';
+import { BeijingListTime } from './beijing-time';
 import type { z } from 'zod';
 import { api, describeError } from './api';
 import { QueryPagination, ResultListState } from './result-list';
@@ -140,6 +148,58 @@ type Page<R> = {
   page: number;
   groupCounts: Record<string, number>;
 };
+
+export function ApiRevisionDetails({
+  title,
+  revision,
+  origin,
+  request,
+  updated,
+  tags,
+  archived,
+}: {
+  title: string;
+  revision: number;
+  origin?: string | undefined;
+  request?: string;
+  updated?: string | undefined;
+  tags?: readonly string[] | undefined;
+  archived: boolean;
+}) {
+  return (
+    <Popover
+      trigger={['click']}
+      placement="bottomRight"
+      content={
+        <div className="night-api-facts">
+          <strong>{title}</strong>
+          {origin && <span>{origin}</span>}
+          {request && <code>{request}</code>}
+          {tags?.length ? <span>标签 · {tags.join('、')}</span> : null}
+          <span>
+            修订 r{revision}
+            {archived ? ' · 已归档' : ''}
+          </span>
+          {updated && (
+            <span>
+              {request ? '最近更新' : '最近修订'} ·{' '}
+              <BeijingListTime value={updated} />
+            </span>
+          )}
+        </div>
+      }
+    >
+      <Button
+        type="text"
+        size="small"
+        aria-label={'查看修订信息 · ' + title}
+        className="night-api-revision"
+      >
+        r{revision}
+      </Button>
+    </Popover>
+  );
+}
 export function ApiLibraryResults<R extends { id: string }>({
   reply,
   paging,
@@ -205,34 +265,71 @@ export function ApiLibraryResults<R extends { id: string }>({
           size="compact"
         />
       )}
+      {checked && onChecked && data && data.rows.length > 0 && (
+        <Checkbox
+          className="night-api-select-page"
+          checked={data.rows.every((row) => checked.includes(row.id))}
+          indeterminate={
+            data.rows.some((row) => checked.includes(row.id)) &&
+            !data.rows.every((row) => checked.includes(row.id))
+          }
+          onChange={(event) =>
+            select(
+              data.rows,
+              event.target.checked ? data.rows.map((row) => row.id) : [],
+            )
+          }
+        >
+          全选本页
+        </Checkbox>
+      )}
       {[...groups].map(([id, rows]) => (
         <section key={id} className={id ? 'api-library-group' : undefined}>
           {id && (
-            <button
-              type="button"
-              className="api-library-group-head"
-              aria-expanded={!closed.has(id)}
-              onClick={() => {
-                const next = new Set(closed);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                setFold({ scope: stamp, ids: next });
-              }}
-            >
-              <strong>
-                {closed.has(id) ? '›' : '⌄'}　{groupTitle?.(id)}
-              </strong>
-              <small>
-                本页 {rows.length} / 匹配 {data?.groupCounts[id] ?? 0}
-              </small>
-            </button>
+            <div className="night-api-group-actions">
+              {checked && onChecked && (
+                <Checkbox
+                  aria-label={'全选分组 · ' + (groupTitle?.(id) ?? id)}
+                  checked={rows.every((row) => checked.includes(row.id))}
+                  indeterminate={
+                    rows.some((row) => checked.includes(row.id)) &&
+                    !rows.every((row) => checked.includes(row.id))
+                  }
+                  onChange={(e) =>
+                    select(
+                      rows,
+                      e.target.checked ? rows.map((row) => row.id) : [],
+                    )
+                  }
+                />
+              )}
+              <button
+                type="button"
+                className="api-library-group-head"
+                aria-expanded={!closed.has(id)}
+                onClick={() => {
+                  const next = new Set(closed);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  setFold({ scope: stamp, ids: next });
+                }}
+              >
+                <strong title={String(groupTitle?.(id) ?? id)}>
+                  {closed.has(id) ? '›' : '⌄'}　{groupTitle?.(id)}
+                </strong>
+                <small>
+                  本页 {rows.length} / 匹配 {data?.groupCounts[id] ?? 0}
+                </small>
+              </button>
+            </div>
           )}
           {!closed.has(id) && (
             <Table<R>
               rowKey="id"
               size="small"
               pagination={false}
-              tableLayout={groupOf ? 'fixed' : 'auto'}
+              tableLayout="fixed"
+              showHeader={false}
               scroll={{ x: 560 }}
               columns={columns}
               dataSource={rows}

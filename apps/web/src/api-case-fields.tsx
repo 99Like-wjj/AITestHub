@@ -1891,7 +1891,9 @@ export function ApiCaseFields({
                     : undefined
                 }
                 className={`api-sequence-step${activePane === 'request' && currentStep === request.stepId ? ' selected' : ''}`}
-                title={request.method + ' ' + request.url}
+                title={
+                  request.name + ' · ' + request.method + ' ' + request.url
+                }
                 onClick={() => {
                   setActiveStep(request.stepId);
                   setActivePane('request');

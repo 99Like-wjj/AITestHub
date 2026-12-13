@@ -1,6 +1,6 @@
 /* API library and definition directory */
 .night-api-library.requirement-directory-layout {
-  grid-template-columns: var(--night-rail, 250px) minmax(0, 1fr);
+  grid-template-columns: var(--night-rail) minmax(0, 1fr);
   gap: 16px;
 }
 .night-api-library .explorer-tree {
@@ -51,13 +51,24 @@
 .night-api-library .api-library-group-head small {
   white-space: nowrap;
 }
+.night-api-group-actions {
+  display: flex;
+  align-items: center;
+  background: var(--hover);
+}
+.night-api-group-actions > .ant-checkbox-wrapper {
+  flex: none;
+  margin-inline-start: 12px;
+}
+.night-api-group-actions > .api-library-group-head {
+  min-width: 0;
+  flex: 1;
+}
 .night-api-library .api-library-revision {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 .night-api-library .api-library-results .ant-table-tbody code {
-  white-space: normal;
-  overflow-wrap: anywhere;
   font:
     12px/1.55 Consolas,
     monospace;
@@ -226,10 +237,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .night-api-desk .api-automation-editor .api-automation-split .api-proto-fields {
-  grid-template-columns: var(--pane-left, var(--night-rail, 250px)) 6px minmax(
-      0,
-      1fr
-    );
+  grid-template-columns: var(--pane-left, var(--night-rail)) 6px minmax(0, 1fr);
   gap: 0;
   flex: 1;
 }
@@ -348,5 +356,163 @@
   }
   .night-api-desk .api-catalog-section-head > .ant-space {
     max-width: none;
+  }
+}
+
+/* Compact rows keep the full identity, path, revision and timestamp available. */
+.night-api-library .api-library-results .ant-table-cell {
+  padding: 9px 8px;
+  vertical-align: middle;
+}
+.night-api-record {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.night-api-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 5px;
+}
+.night-api-library .night-api-name .ant-btn-link {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  justify-self: start;
+  font-size: 14px;
+}
+.night-api-library .night-api-name .ant-btn-link > span,
+.night-api-name > small,
+.night-api-trim,
+.night-api-tags .ant-tag,
+.night-api-library .api-library-group-head strong {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.night-api-name > small {
+  grid-column: 1/-1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.night-api-method,
+.night-api-kind,
+.night-api-revision.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--subtle);
+  color: var(--muted);
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.night-api-method {
+  color: var(--accent);
+  min-width: 53px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.night-api-method[data-method='GET'] {
+  color: var(--good);
+}
+.night-api-method[data-method='POST'] {
+  color: var(--warning);
+}
+.night-api-method[data-method='DELETE'] {
+  color: var(--danger);
+}
+.night-api-kind {
+  width: 30px;
+  height: 30px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 16px;
+}
+.night-api-tags {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.night-api-tags .ant-tag {
+  margin: 0;
+}
+.night-api-tags small {
+  flex: none;
+  color: var(--muted);
+}
+.night-api-facts {
+  display: grid;
+  gap: 7px;
+  max-width: min(460px, 74vw);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  white-space: normal;
+}
+.night-api-facts > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.night-api-select-page {
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.night-api-library .api-library-group-head small {
+  flex: none;
+}
+.night-api-library .api-catalog-section-head > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.night-api-library .api-catalog-section-head > div:first-child h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.night-api-desk .api-catalog-section-head > div:first-child > .row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.night-api-desk .api-catalog-section-head > div:first-child > .row > :not(h2) {
+  flex: none;
+  white-space: nowrap;
+}
+.night-api-desk .api-catalog-section-head h2 {
+  min-width: 0;
+}
+.night-api-desk .api-catalog-section-head .caption {
+  line-height: 1.35;
+}
+.night-api-desk .api-workbench-evidence .api-proto-pane-heading {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.night-api-desk .api-workbench-evidence .api-proto-pane-heading h2 {
+  flex: none;
+  white-space: nowrap;
+}
+.night-api-desk .api-proto-trace-meta {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  .night-api-desk .api-catalog-section-head > div:first-child > .row {
+    flex-wrap: wrap;
   }
 }

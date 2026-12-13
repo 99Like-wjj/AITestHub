@@ -109,7 +109,7 @@ function IssueHistory({
           return (
             <li key={event.id}>
               <small>
-                <BeijingTime value={event.createdAt} detail />
+                <BeijingTime value={event.createdAt} />
               </small>
               <strong>
                 {describeActor(event.actorId)} ·{' '}
@@ -292,7 +292,7 @@ function IssueRounds({
                   ]
                 }{' '}
                 · {describeActor(verification.actorId)} ·{' '}
-                <BeijingTime value={verification.createdAt} detail />
+                <BeijingTime value={verification.createdAt} />
               </small>
             </>
           );
@@ -584,10 +584,8 @@ export function IssueWorkbench(props: Props) {
             </div>
             <dl className="issue-properties">
               <dt>责任模块</dt>
-              <dd>{issue.responsibilityModule?.title ?? '未分配'}</dd>
-              <dt>严重程度</dt>
-              <dd>
-                <IssueSeverityTag severity={issue.severity} />
+              <dd title={issue.responsibilityModule?.title}>
+                {issue.responsibilityModule?.title ?? '未分配'}
               </dd>
               <dt>负责人</dt>
               <dd>
@@ -595,17 +593,19 @@ export function IssueWorkbench(props: Props) {
                 {issue.assigneeId && !issue.assigneeActive && '（权限已失效）'}
               </dd>
               <dt>提交人</dt>
-              <dd>{describeActor(issue.submittedBy)}</dd>
+              <dd title={describeActor(issue.submittedBy)}>
+                {describeActor(issue.submittedBy)}
+              </dd>
               <dt>创建时间</dt>
               <dd>
-                <BeijingTime value={issue.createdAt} detail />
+                <BeijingTime value={issue.createdAt} />
               </dd>
               <dt>最近更新</dt>
               <dd>
-                <BeijingTime value={issue.updatedAt} detail />
+                <BeijingTime value={issue.updatedAt} />
               </dd>
               <dt>关联需求</dt>
-              <dd>
+              <dd title={requirementTitle + ' · ' + versionLabel}>
                 {requirementTitle} · {versionLabel}
               </dd>
               {issue.mergedIntoId && (
@@ -690,13 +690,14 @@ export function IssueWorkbench(props: Props) {
         />
         <div className="issue-workbench-reading">
           <div className="night-issue-title">
-            <p className="caption">
-              {requirementTitle} · {versionLabel}
-              {issue.responsibilityModule &&
-                ' / ' + issue.responsibilityModule.title}{' '}
-              · {issueSourceLabels[issue.source]}
+            <p
+              className="caption night-short-label"
+              title={requirementTitle + ' · ' + versionLabel}
+            >
+              {issue.number} · {issueSourceLabels[issue.source]} ·{' '}
+              {requirementTitle}
             </p>
-            <h1>{issue.title}</h1>
+            <h1 title={issue.title}>{issue.title}</h1>
             {issue.state === 'awaitingRetest' &&
               !data.repairClosure.verificationId && (
                 <p className="caption">{data.repairClosure.reason}</p>
@@ -705,10 +706,6 @@ export function IssueWorkbench(props: Props) {
           <section className="issue-pane">
             <div className="issue-pane-heading">
               <h2>问题描述</h2>
-              <small>
-                {describeActor(issue.submittedBy)} ·{' '}
-                <BeijingTime value={issue.createdAt} detail /> 提交
-              </small>
             </div>
             <div className="issue-pane-body">
               {data.descriptionFiles?.length ? (
@@ -749,11 +746,19 @@ export function IssueWorkbench(props: Props) {
                         aria-pressed={link === activeLink}
                         onClick={() => setSourceId(link.revisionId)}
                       >
-                        <span>
-                          {i + 1}.{' '}
-                          {sources.get(link.resultId)?.detail?.scopeItem
-                            ?.title ?? '关联测试结果'}
-                        </span>
+                        {link !== activeLink && (
+                          <span
+                            className="night-short-label"
+                            title={
+                              sources.get(link.resultId)?.detail?.scopeItem
+                                ?.title
+                            }
+                          >
+                            {i + 1}.{' '}
+                            {sources.get(link.resultId)?.detail?.scopeItem
+                              ?.title ?? '关联测试结果'}
+                          </span>
+                        )}
                         {link === activeLink && (
                           <IssueSourcePath
                             projectId={project.id}

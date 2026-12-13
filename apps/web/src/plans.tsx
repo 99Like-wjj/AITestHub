@@ -53,7 +53,7 @@ import { api, describeError } from './api';
 import { uiLayers } from './ui-layers';
 import type { Project } from './types';
 import { reviewLabels, StatusTag } from './semantic-status';
-import { BeijingListTime, BeijingTime } from './beijing-time';
+import { BeijingTime } from './beijing-time';
 import { DetailDrawer } from './detail-drawer';
 import {
   ResultFilters,
@@ -1506,7 +1506,6 @@ export function PlansPage({
         }
       />
       <div className="night-delivery-toolbar">
-        {' '}
         <div className="segmented mb" role="tablist" aria-label="计划类型">
           {(['UI', 'API'] as const).map((value) => (
             <button
@@ -1647,23 +1646,31 @@ export function PlansPage({
               <article className="night-plan-entry" key={plan.id}>
                 <div className="night-plan-row">
                   <div>
-                    <h2>{plan.name}</h2>
-                    <small>
-                      {creatorNames[plan.createdBy] ?? '名称暂不可读取'} ·{' '}
-                      <BeijingListTime value={plan.createdAt} />
+                    <h2 title={plan.name}>{plan.name}</h2>
+                    <small className="night-plan-byline">
+                      <span
+                        title={creatorNames[plan.createdBy] ?? plan.createdBy}
+                      >
+                        {creatorNames[plan.createdBy] ?? '名称暂不可读取'}
+                      </span>{' '}
+                      · <BeijingTime value={plan.createdAt} />
                     </small>
                   </div>
                   <div>
-                    {environment || '名称暂不可读取'}
+                    <span className="night-short-label" title={environment}>
+                      {environment || '名称暂不可读取'}
+                    </span>
                     {plan.productBuild && (
-                      <small>构建 {plan.productBuild}</small>
+                      <small
+                        className="night-short-label"
+                        title={plan.productBuild}
+                      >
+                        构建 {plan.productBuild}
+                      </small>
                     )}
                   </div>
                   <div>
                     <strong>{plan.items.length} 条</strong>
-                    <small>
-                      {plan.kind === 'UI' ? '固定需求范围' : '同项目跨需求'}
-                    </small>
                   </div>
                   <div>
                     {archived && <StatusTag tone="warning">已归档</StatusTag>}
@@ -1686,7 +1693,8 @@ export function PlansPage({
                     </Button>
                     {plan.kind === 'UI' ? (
                       <Button
-                        type="primary"
+                        className="night-start-plan"
+                        size="small"
                         disabled={!tester || pending || locked || archived}
                         onClick={(event) => {
                           detailTrigger.current = event.currentTarget;
@@ -1699,7 +1707,8 @@ export function PlansPage({
                       </Button>
                     ) : (
                       <Button
-                        type="primary"
+                        className="night-start-plan"
+                        size="small"
                         disabled={!tester || pending || locked || archived}
                         onClick={() => void prepare(plan)}
                       >

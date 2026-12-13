@@ -273,10 +273,7 @@ export function IssueSourceSummary({
   link: IssueResultLink;
   source?: SourceState | undefined;
 }) {
-  const { requested, originalContent, scope } = sourceRevision(
-    link,
-    source?.detail,
-  );
+  const { originalContent, scope } = sourceRevision(link, source?.detail);
   if (source?.error) return <Alert type="warning" title={source.error} />;
   if (!source?.detail) return <Skeleton active paragraph={{ rows: 1 }} />;
   if (!originalContent)
@@ -288,11 +285,6 @@ export function IssueSourceSummary({
   const quotes = scope?.basisRefs?.filter((ref) => ref.quote) ?? [];
   return (
     <div className="result-reading-summary">
-      <small className="caption">
-        {scope?.title ?? '关联结果'}
-        {scope?.revisionNo && ' · 用例 r' + scope.revisionNo}
-        {requested && ' · 结果 r' + requested.revisionNo}
-      </small>
       <div className="result-review-comparison">
         <div>
           <span className="result-review-muted">预期结果</span>
@@ -383,9 +375,10 @@ export function LinkedResultEvidence({
       )}
       {originalContent && (
         <>
-          <strong>
-            {originalContent.resultSummary?.title ?? scope?.title}
-          </strong>
+          {originalContent.resultSummary?.title &&
+            originalContent.resultSummary.title !== scope?.title && (
+              <strong>{originalContent.resultSummary.title}</strong>
+            )}
           <div className="row wrap issue-review-snapshot">
             {requested && <Tag>结果 r{requested.revisionNo}</Tag>}
             {scope?.revisionNo && <Tag>用例 r{scope.revisionNo}</Tag>}

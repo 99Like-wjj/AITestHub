@@ -1,3 +1,4 @@
+import { AppIcon } from './app-icon';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -12,10 +13,10 @@ import {
   Typography,
 } from 'antd';
 import {
+  HistoryOutlined,
+  LinkOutlined,
   DownloadOutlined,
-  EllipsisOutlined,
   EyeOutlined,
-  PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { z } from 'zod';
@@ -59,7 +60,10 @@ import {
   usePrivateFilePreview,
 } from './private-file-preview';
 import { PageHeading } from './page-heading';
-import { BeijingTime, formatBeijingTime } from './beijing-time';
+import { formatBeijingTime } from './beijing-time';
+import { currentIdentityOwner } from './identity-context';
+import { requestNavigation } from './navigation-guard';
+import { workspaceDrafts } from './workspace-drafts';
 import { StatusTag } from './semantic-status';
 import { canEditProjectRequirements } from './project-access';
 import { FilterSearch, ResultListState, QueryPagination } from './result-list';
@@ -101,6 +105,30 @@ const statusLabel = (requirement: {
     : requirement.inactive
       ? '长期未活跃'
       : '进行中';
+
+function RequirementStamp({ value }: { value: string }) {
+  const full = formatBeijingTime(value, true);
+  if (full === '—') return <>—</>;
+  return (
+    <time dateTime={value} title={full} aria-label={full}>
+      {formatBeijingTime(value).replace('-', '/')}
+    </time>
+  );
+}
+
+function RequirementStatus({ row }: { row: RequirementListItem }) {
+  const stage =
+    row.lifecycle === 'archived'
+      ? 'archived'
+      : row.inactive
+        ? 'inactive'
+        : 'current';
+  return (
+    <span className="night-requirement-status" data-stage={stage}>
+      {statusLabel(row)}
+    </span>
+  );
+}
 
 function MaterialPreview({
   material,
@@ -718,6 +746,39 @@ export function RequirementsPage({
     });
   }
 
+  function discuss(row: RequirementListItem) {
+    if (
+      row.lifecycle === 'archived' ||
+      row.projectId !== project.id ||
+      currentIdentityOwner() !== me.user.id
+    )
+      return;
+    requestNavigation(() => {
+      if (currentIdentityOwner() !== me.user.id) return;
+      const draft = 'new:detached:' + crypto.randomUUID();
+      const drafts = workspaceDrafts(me.user.id);
+      if (drafts.has(draft)) return;
+      drafts.set(draft, {
+        content: '',
+        operationTarget: { projectId: row.projectId, requirementId: row.id },
+        references: [
+          {
+            id: crypto.randomUUID(),
+            label: row.title,
+            note: '需求资料 · v' + row.latestVersionNo,
+            reference: {
+              kind: 'requirementVersion',
+              requirementVersionId: row.latestVersionId,
+              dataScope: 'authorizedRelevantTestData',
+            },
+          },
+        ],
+      });
+      window.location.hash =
+        'workspace?' +
+        new URLSearchParams({ projectId: row.projectId, draft }).toString();
+    });
+  }
   const selectedOverview =
     overview?.requirement.id === currentRow?.id &&
     overview?.requirement.projectId === project.id
@@ -735,9 +796,11 @@ export function RequirementsPage({
         <PageHeading
           primaryLayout
           title="需求管理"
+          description={'当前项目 · ' + project.name}
           actions={
             <>
               <Button
+                icon={<AppIcon name="user" />}
                 aria-pressed={participation === 'mine'}
                 onClick={() => {
                   setParticipation(participation === 'mine' ? 'all' : 'mine');
@@ -750,7 +813,7 @@ export function RequirementsPage({
                 <Button
                   className="btn primary"
                   type="primary"
-                  icon={<PlusOutlined />}
+                  icon={<AppIcon name="plus" />}
                   onClick={() => {
                     setComposerRequirement(undefined);
                     setComposerOpen(true);
@@ -871,7 +934,7 @@ export function RequirementsPage({
             <aside className="night-requirements-rail" aria-label="需求目录">
               <div className="night-asset-heading">
                 <h2>需求目录</h2>
-                <span className="caption">{total} 项</span>
+                <span className="night-requirement-count">{total} 项</span>
               </div>
               <div className="night-requirement-list">
                 {loading ? (
@@ -889,44 +952,44 @@ export function RequirementsPage({
                         aria-current={row.id === currentRow?.id}
                         onClick={() => setHighlighted(row.id)}
                       >
-                        <span className="night-asset-heading">
-                          <small title={row.id}>
-                            {row.businessNumber ?? row.id.slice(0, 8)} · v
-                            {row.latestVersionNo}
-                          </small>
-                          <StatusTag
-                            tone={
-                              archived
-                                ? 'neutral'
-                                : row.inactive
-                                  ? 'warning'
-                                  : 'success'
-                            }
-                          >
-                            {statusLabel(row)}
-                          </StatusTag>
+                        <span className="night-card-top">
+                          <span className="night-card-identity">
+                            <span
+                              className="night-card-number"
+                              title={row.businessNumber ?? row.id}
+                            >
+                              {row.businessNumber ?? row.id.slice(0, 8)}
+                            </span>
+                            <span className="night-card-version">
+                              · v{row.latestVersionNo}
+                            </span>
+                          </span>
+                          <RequirementStatus row={row} />
                         </span>
-                        <strong>{row.title}</strong>
-                        <span className="night-asset-heading">
-                          <span className="avatars">
+                        <strong title={row.title}>{row.title}</strong>
+                        <span className="night-card-meta">
+                          <span className="night-card-people">
                             {row.participantPreview
                               .slice(0, 2)
                               .map((person) => (
                                 <span
-                                  className="avatar"
                                   key={person.id}
+                                  className="night-requirement-avatar"
                                   title={
                                     person.displayName + ' · ' + person.account
                                   }
+                                  aria-label={
+                                    person.displayName + ' · ' + person.account
+                                  }
                                 >
-                                  {person.displayName.slice(0, 1)}
+                                  {Array.from(
+                                    person.displayName || person.account,
+                                  ).at(-1)}
                                 </span>
                               ))}
-                            <small>{row.participantCount} 人</small>
+                            <span>{row.participantCount} 人</span>
                           </span>
-                          <small>
-                            {formatBeijingTime(row.businessUpdatedAt, true)}
-                          </small>
+                          <RequirementStamp value={row.businessUpdatedAt} />
                         </span>
                       </button>
                       <Dropdown
@@ -964,7 +1027,7 @@ export function RequirementsPage({
                           aria-label={'需求操作 · ' + row.title}
                           size="small"
                           type="text"
-                          icon={<EllipsisOutlined />}
+                          icon={<AppIcon name="more" />}
                         />
                       </Dropdown>
                     </div>
@@ -1018,31 +1081,17 @@ export function RequirementsPage({
                 />
               ) : (
                 <>
-                  <div className="night-asset-heading">
-                    <Space wrap>
-                      <Tag>
+                  <div className="night-asset-heading night-requirement-heading">
+                    <div className="night-header-state">
+                      <span
+                        title={currentRow.businessNumber ?? currentRow.id}
+                        className="night-requirement-code"
+                      >
                         {currentRow.businessNumber ?? currentRow.id.slice(0, 8)}
-                      </Tag>
-                      <StatusTag
-                        tone={
-                          archived
-                            ? 'neutral'
-                            : currentRow.inactive
-                              ? 'warning'
-                              : 'success'
-                        }
-                      >
-                        {statusLabel(currentRow)}
-                      </StatusTag>
-                    </Space>
-                    <Space>
-                      <Button
-                        size="small"
-                        type="link"
-                        onClick={() => openCurrent(currentRow.id)}
-                      >
-                        查看需求
-                      </Button>
+                      </span>
+                      <RequirementStatus row={currentRow} />
+                    </div>
+                    <Space size={6}>
                       {directory.find((entry) => entry.id === currentRow.id)
                         ?.versions.length ? (
                         <Dropdown
@@ -1070,18 +1119,34 @@ export function RequirementsPage({
                             },
                           }}
                         >
-                          <Button size="small" type="text">
+                          <Button
+                            size="small"
+                            type="link"
+                            icon={<HistoryOutlined />}
+                          >
                             版本历史
                           </Button>
                         </Dropdown>
                       ) : null}
+                      <Button
+                        size="small"
+                        type="text"
+                        aria-label="查看需求"
+                        title="查看需求详情及管理操作"
+                        icon={<AppIcon name="more" />}
+                        onClick={() => openCurrent(currentRow.id)}
+                      />
                     </Space>
                   </div>
-                  <h2>{currentRow.title}</h2>
-                  <Space wrap className="caption">
-                    <BeijingTime value={currentRow.businessUpdatedAt} />
+                  <h2 title={currentRow.title}>{currentRow.title}</h2>
+                  <div className="night-requirement-meta">
+                    <span>
+                      <AppIcon name="clock" />
+                      <RequirementStamp value={currentRow.businessUpdatedAt} />
+                    </span>
                     <span>资料版本 v{currentRow.latestVersionNo}</span>
                     <span>
+                      <AppIcon name="team" />
                       {selectedOverview?.participants
                         .map((person) => person.displayName)
                         .join('、') || currentRow.participantCount + ' 人参与'}
@@ -1093,9 +1158,11 @@ export function RequirementsPage({
                     >
                       管理参与人
                     </Button>
-                  </Space>
+                  </div>
                   <div className="night-asset-links">
                     <Button
+                      icon={<AppIcon name="check" />}
+                      title={currentRow.uiCaseCount + ' 条 UI 用例'}
                       onClick={() =>
                         cases(
                           currentRow,
@@ -1107,9 +1174,11 @@ export function RequirementsPage({
                         )
                       }
                     >
-                      查看 UI 用例 · {currentRow.uiCaseCount}
+                      查看 UI 用例
                     </Button>
                     <Button
+                      icon={<AppIcon name="api" />}
+                      title={currentRow.apiCaseCount + ' 条接口用例'}
                       onClick={() =>
                         cases(
                           currentRow,
@@ -1121,9 +1190,10 @@ export function RequirementsPage({
                         )
                       }
                     >
-                      查看接口用例 · {currentRow.apiCaseCount}
+                      查看接口用例
                     </Button>
                     <Button
+                      icon={<AppIcon name="bug" />}
                       href={
                         '#issues?projectId=' +
                         project.id +
@@ -1133,6 +1203,14 @@ export function RequirementsPage({
                     >
                       查看缺陷
                     </Button>
+                    {currentRow.lifecycle !== 'archived' && (
+                      <Button
+                        icon={<AppIcon name="spark" />}
+                        onClick={() => discuss(currentRow)}
+                      >
+                        在工作台讨论
+                      </Button>
+                    )}
                   </div>
                   {overviewError ? (
                     <Alert type="error" title={overviewError} />
@@ -1140,7 +1218,7 @@ export function RequirementsPage({
                     <Skeleton active />
                   ) : (
                     <>
-                      <div className="night-asset-heading">
+                      <div className="night-asset-heading night-material-heading">
                         <h3>
                           需求资料 · v
                           {selectedOverview.currentVersion.versionNo}
@@ -1151,6 +1229,7 @@ export function RequirementsPage({
                             <Button
                               size="small"
                               type="link"
+                              icon={<AppIcon name="edit" />}
                               disabled={
                                 mutating ||
                                 pendingDeletions.records.some(
@@ -1177,7 +1256,20 @@ export function RequirementsPage({
                       )}
                       {selectedOverview.currentVersion.materials.map((m) => (
                         <div key={m.id} className="night-material">
-                          <strong>{m.originalName}</strong>
+                          <span className="night-material-mark">
+                            {m.sourceLink ? (
+                              <LinkOutlined />
+                            ) : (
+                              <AppIcon name="file" />
+                            )}
+                          </span>
+                          <div className="night-material-label">
+                            <strong>{m.originalName}</strong>
+                            <small>
+                              {purposeLabels[m.purpose]} ·{' '}
+                              {readabilityLabels[m.readability]}
+                            </small>
+                          </div>
                           {m.sourceLink ? (
                             <a
                               href={m.sourceLink}
@@ -1523,7 +1615,7 @@ export function RequirementsPage({
                       }),
                   }}
                 >
-                  <Button size="small" icon={<EllipsisOutlined />}>
+                  <Button size="small" icon={<AppIcon name="more" />}>
                     更多
                   </Button>
                 </Dropdown>

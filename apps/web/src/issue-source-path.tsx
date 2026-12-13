@@ -63,7 +63,7 @@ function FrozenPath({
       </span>
     );
   return (
-    <span className="night-source-path">
+    <span className="night-source-path" title={state.path.join(' / ')}>
       {state.path.map((part, index) => (
         <span key={index}>{part}</span>
       ))}

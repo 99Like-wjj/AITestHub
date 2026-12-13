@@ -2958,9 +2958,9 @@ export function Workspace({
             {showWelcome && (
               <div className="welcome-content welcome">
                 <img
-                  src="/brand-f-mono.png"
-                  className="welcome-brand brand-mono"
-                  alt="AITestHub F 标志"
+                  src="/ath-night.svg"
+                  className="welcome-brand"
+                  alt="AITestHub"
                 />
                 <h1>
                   {welcomeRequirement ? (
@@ -3073,7 +3073,7 @@ export function Workspace({
                   key={entry.id}
                 >
                   <header className="workspace-message-sender">
-                    <img src="/brand-f-color.png" alt="" />
+                    <img src="/ath-night.svg" alt="" />
                     <strong>
                       {entry.role === 'user' ? me.user.displayName : 'AI 回复'}
                     </strong>
@@ -3123,7 +3123,7 @@ export function Workspace({
               ) && (
                 <article className="chat-message user pending-user-message">
                   <header className="workspace-message-sender">
-                    <img src="/brand-f-color.png" alt="" />
+                    <img src="/ath-night.svg" alt="" />
                     <strong>{me.user.displayName}</strong>
                     <time dateTime={currentSendPreview.createdAt}>
                       {new Date(

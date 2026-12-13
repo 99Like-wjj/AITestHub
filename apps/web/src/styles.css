@@ -254,9 +254,6 @@ a:focus-visible {
   height: 62px;
   object-fit: contain;
 }
-:root[data-theme='dark'] .welcome-brand {
-  filter: brightness(0) invert(1);
-}
 .welcome-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -595,7 +592,7 @@ a:focus-visible {
   color: var(--accent);
 }
 
-/* Confirmed V3 visual bridge for real Ant Design controls and application services. */
+/* Project switcher and contextual options. */
 .ant-select {
   font-size: 13px;
   border-radius: 8px;
@@ -637,15 +634,35 @@ a:focus-visible {
   overflow-wrap: anywhere;
 }
 .ant-dropdown.compact-action-menu .ant-dropdown-menu {
-  min-width: 144px;
-  max-width: min(208px, calc(100vw - 24px));
-  --dropdown-menu-padding: 4px;
-  --dropdown-item-padding: 4px 9px;
+  min-width: min(190px, calc(100vw - 24px));
+  max-width: min(260px, calc(100vw - 24px));
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: 13px;
+  box-shadow:
+    0 15px 36px #0a15362b,
+    0 1px 5px #0a153611;
 }
 .ant-dropdown.compact-action-menu .ant-dropdown-menu .ant-dropdown-menu-item {
-  min-height: 29px;
-  font-size: 12px;
-  line-height: 20px;
+  white-space: nowrap;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.55;
+  padding: 6px 10px;
+  border-radius: 8px;
+  gap: 10px;
+  border: 1px solid transparent;
+}
+.ant-dropdown.compact-action-menu
+  .ant-dropdown-menu
+  .ant-dropdown-menu-item:not(
+    .ant-dropdown-menu-item-disabled,
+    .ant-dropdown-menu-item-danger
+  ):is(:hover, .ant-dropdown-menu-item-active) {
+  background: var(--hover);
 }
 @media (pointer: coarse) {
   :is(.project-switch-options, .compact-filter-options, .context-detail-options)
@@ -687,17 +704,6 @@ a:focus-visible {
 .composer-model-controls .ant-select-placeholder {
   font-size: 11px;
   color: var(--muted);
-}
-body {
-  font:
-    14px/1.6 'Segoe UI',
-    'Microsoft YaHei',
-    sans-serif;
-}
-.ant-app {
-  color: var(--text);
-  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  line-height: 1.6;
 }
 .app-shell,
 .ant-layout {
@@ -793,7 +799,7 @@ body {
 .auth-page .ant-form-item {
   margin-bottom: 17px;
 }
-/* The asset hierarchy keeps Ant Design keyboard navigation inside V3's tree shell. */
+/* Asset tree keyboard navigation. */
 .named-values-editor .kv {
   margin-bottom: 8px;
 }
@@ -912,16 +918,6 @@ body {
   background: var(--surface);
   border-color: var(--line);
 }
-.ant-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--surface);
-}
-.ant-btn-primary:not(:disabled):hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  filter: brightness(0.97);
-}
 .iconbtn.ant-btn {
   width: 35px;
   height: 35px;
@@ -948,7 +944,7 @@ body {
 .ant-select-selector,
 .ant-input-number,
 .ant-picker {
-  border-radius: 8px !important;
+  border-radius: 8px;
   font-size: 13px;
 }
 .ant-input,
@@ -1141,18 +1137,20 @@ body {
 .ant-alert .ant-alert-icon {
   font-size: 16px;
 }
-.ant-dropdown-menu {
+.ant-dropdown:not(.compact-action-menu) .ant-dropdown-menu {
   min-width: 216px;
   max-width: calc(100vw - 20px);
-  padding: var(--dropdown-menu-padding, 6px) !important;
-  background: var(--surface) !important;
+  padding: 6px;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px !important;
-  box-shadow: 0 14px 45px #00000026 !important;
+  border-radius: 12px;
+  box-shadow: 0 14px 45px #00000026;
 }
-.ant-dropdown-menu .ant-dropdown-menu-item {
+.ant-dropdown:not(.compact-action-menu)
+  .ant-dropdown-menu
+  .ant-dropdown-menu-item {
   min-height: 37px;
-  padding: var(--dropdown-item-padding, 8px 11px) !important;
+  padding: 8px 11px;
   border-radius: 7px;
   font-size: 13px;
   gap: 11px;

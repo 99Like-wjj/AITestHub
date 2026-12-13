@@ -7,12 +7,7 @@ import {
   ArrowLeftOutlined,
   LeftOutlined,
   RightOutlined,
-  SafetyOutlined,
-  SearchOutlined,
-  TeamOutlined,
-  ControlOutlined,
   ProjectOutlined,
-  ThunderboltOutlined,
   AppstoreOutlined,
 } from '@ant-design/icons';
 import { AppIcon } from './app-icon';
@@ -36,7 +31,7 @@ const groups = [
       {
         key: 'api-regression',
         label: '自动化测试',
-        icon: <ThunderboltOutlined />,
+        icon: <AppIcon name="bolt" />,
       },
     ],
   },
@@ -52,7 +47,7 @@ const groups = [
     name: '项目',
     routes: [
       { key: 'knowledge', label: '项目知识', icon: <AppIcon name="book" /> },
-      { key: 'settings', label: '项目设置', icon: <ControlOutlined /> },
+      { key: 'settings', label: '项目设置', icon: <AppIcon name="tune" /> },
     ],
   },
 ];
@@ -63,7 +58,11 @@ export const platformPages = [
     label: '平台项目管理',
     icon: <ProjectOutlined />,
   },
-  { key: 'platform-users', label: '平台账号管理', icon: <TeamOutlined /> },
+  {
+    key: 'platform-users',
+    label: '平台账号管理',
+    icon: <AppIcon name="team" />,
+  },
   {
     key: 'platform-models',
     label: '平台模型设置',
@@ -74,14 +73,12 @@ export const platformPages = [
 export function NightBrand({ small = false }: { small?: boolean }) {
   return (
     <span className="night-brand">
-      <svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true">
-        <path fill="#563ab9" d="M4 13Q4 10 7 8L18 2Q21 0 24 2L34 8 4 26Z" />
-        <path fill="#7866ff" d="M24 2 34 8Q37 10 37 13V29L29 35 24 32Z" />
-        <path
-          fill="#b5acff"
-          d="M4 13Q4 17 9 19L29 30Q34 33 37 28Q37 31 34 33L24 38Q20 40 16 37L7 32Q4 30 4 26Z"
-        />
-      </svg>
+      <img
+        src="/ath-night.svg"
+        width="30"
+        height="30"
+        alt={small ? 'AITestHub' : ''}
+      />
       {!small && <strong>AITestHub</strong>}
     </span>
   );
@@ -179,7 +176,7 @@ export function NightNavigation({
             className="night-route"
             onClick={() => go('platform-projects')}
           >
-            <SafetyOutlined />
+            <AppIcon name="shield" />
             {wide && (
               <>
                 <span>平台管理</span>
@@ -375,7 +372,7 @@ export function QuickSearch({
           projectId ? '搜索页面、需求、缺陷或用例' : '按名称搜索页面'
         }
         maxLength={200}
-        prefix={<SearchOutlined />}
+        prefix={<AppIcon name="search" />}
         onChange={(e) => {
           setText(e.target.value);
           setActive(0);
@@ -420,7 +417,7 @@ export function SearchTrigger({ onOpen }: { onOpen: () => void }) {
   return (
     <Button
       className="night-search"
-      icon={<SearchOutlined />}
+      icon={<AppIcon name="search" />}
       onClick={onOpen}
       aria-label="搜索与跳转"
     >

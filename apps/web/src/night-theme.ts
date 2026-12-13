@@ -73,8 +73,9 @@ export function nightTheme(dark: boolean, reducedMotion = false): ThemeConfig {
       controlHeightSM: 29,
       fontSize: 14,
       fontSizeSM: 12,
-      lineHeight: 1.6,
-      fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif',
+      lineHeight: 1.55,
+      fontFamily:
+        '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
       fontWeightStrong: 650,
     },
     components: {
@@ -109,7 +110,7 @@ export function nightTheme(dark: boolean, reducedMotion = false): ThemeConfig {
         defaultHoverBg: p.hover,
         defaultHoverColor: p.text,
         defaultHoverBorderColor: p.line,
-        primaryColor: dark ? '#101114' : p.surface,
+        primaryColor: dark ? '#19142d' : p.surface,
       },
       Input: inputFocus,
       InputNumber: inputFocus,

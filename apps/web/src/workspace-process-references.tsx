@@ -18,7 +18,7 @@ export function WorkspaceToolBadge({
       title={name}
       icon={
         official ? (
-          <img src="/brand-f-color.png" alt="" />
+          <img src="/ath-night.svg" alt="" />
         ) : external ? undefined : (
           <ToolOutlined />
         )
