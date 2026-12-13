@@ -159,7 +159,6 @@ export function useUiCaseStages(
 export function UiCaseStageBadge({ stage }: { stage: CaseStage['stage'] }) {
   return (
     <span className="ui-case-stage" data-stage={stage}>
-      <i aria-hidden="true" />
       {filters[stage]}
     </span>
   );
@@ -1295,10 +1294,7 @@ export function UiCaseWorkbench({
                           aria-pressed={filter === key}
                           onClick={() => setFilter(key)}
                         >
-                          <span className="ui-case-measure" data-stage={key}>
-                            <i aria-hidden="true" />
-                            {label}
-                          </span>
+                          <span className="ui-case-measure">{label}</span>
                           <strong>
                             {key === 'all'
                               ? cases.length

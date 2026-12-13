@@ -460,8 +460,25 @@ body,
 .night-desk-tools .night-search kbd {
   display: none;
 }
-.night-desk-tools .night-search .anticon {
-  font-size: 17px;
+.night-header .notification-bell .ant-badge-dot {
+  top: 5px;
+  right: 6px;
+  inset-inline-end: 6px;
+  transform: none;
+  width: 9px;
+  height: 9px;
+  background: #ff574b;
+  border: 1px solid var(--surface);
+  box-shadow: none;
+}
+.night-header .profile-button .ant-avatar,
+.night-desk-tools .profile-button .ant-avatar {
+  font-size: 14px;
+  font-weight: 600;
+}
+.night-desk-tools .night-search .ico {
+  width: 17px;
+  height: 17px;
 }
 .night-shell .page-heading-primary,
 .night-shell .page-content > .page-heading {
@@ -733,8 +750,9 @@ body,
   .night-search kbd {
     display: none;
   }
-  .night-search .anticon {
-    font-size: 16px;
+  .night-search .ico {
+    width: 16px;
+    height: 16px;
   }
   .night-shell .night-trail,
   .night-switch,

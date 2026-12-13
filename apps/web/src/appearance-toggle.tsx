@@ -15,7 +15,8 @@ export function AppearanceToggle({
       type="text"
       className="iconbtn"
       aria-label="全平台外观"
-      icon={<AppIcon name={dark ? 'moon' : 'sun'} />}
+      title={dark ? '切换到浅色' : '切换到深色'}
+      icon={<AppIcon name={dark ? 'sun' : 'moon'} />}
       disabled={pending}
       onClick={onToggle}
     />

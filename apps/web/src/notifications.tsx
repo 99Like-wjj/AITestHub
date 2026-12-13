@@ -52,16 +52,27 @@ const notificationLabels: Record<Notification['kind'], string> = {
 };
 
 export function NotificationBell({
+  compact = false,
   unreadCount,
   onClick,
 }: {
+  compact?: boolean;
   unreadCount: number | null;
   onClick: () => void;
 }) {
   return (
-    <Tooltip title={unreadCount === null ? '通知状态尚未取得' : '本人站内通知'}>
+    <Tooltip
+      title={
+        unreadCount === null
+          ? '通知状态尚未取得'
+          : unreadCount
+            ? `${unreadCount} 组待处理未读`
+            : '本人站内通知'
+      }
+    >
       <Badge
         className="notification-bell"
+        dot={compact && !!unreadCount}
         count={unreadCount ?? 0}
         size="small"
         overflowCount={99}

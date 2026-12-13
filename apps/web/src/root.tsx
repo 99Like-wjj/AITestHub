@@ -740,6 +740,7 @@ function SignedIn({
   let content: ReactNode = null;
   const notificationBell = (
     <NotificationBell
+      compact={!isWorkspace}
       unreadCount={notificationUnread}
       onClick={() => setNotificationsOpen(true)}
     />
@@ -957,7 +958,11 @@ function SignedIn({
         data-account-menu
         aria-label="打开个人设置菜单"
       >
-        <Avatar size={32}>{me.user.displayName.slice(0, 2)}</Avatar>
+        <Avatar size={isWorkspace ? 32 : 34}>
+          {isWorkspace
+            ? me.user.displayName.slice(0, 2)
+            : Array.from(me.user.displayName.trim()).at(-1)}
+        </Avatar>
         <span className="profile-caption">
           <b>{me.user.displayName}</b>
           <small>

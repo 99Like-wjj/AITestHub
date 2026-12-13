@@ -1071,27 +1071,27 @@ a:focus-visible {
 .ant-tag {
   border: 0;
   border-radius: 5px;
-  padding: 2px 8px;
-  font-size: 11px;
-  line-height: 17.6px;
-  font-weight: 550;
-  background: var(--hover);
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 500;
+  background: var(--subtle);
   color: var(--muted);
 }
 .ant-tag-success,
 .ant-tag-green {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
 }
 .ant-tag-warning,
 .ant-tag-gold {
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
 }
 .ant-tag-error,
 .ant-tag-red {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 .ant-segmented {
   border: 1px solid var(--line);
