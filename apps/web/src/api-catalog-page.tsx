@@ -62,6 +62,7 @@ import {
 } from './api-catalog-definition';
 import { ApiCatalogImportDialog } from './api-catalog-import';
 import { ApiDirectoryActions } from './api-directory-actions';
+import { describeApiInputError } from './api-input-feedback';
 import { ApiScriptLibraryPanel } from './api-script-library';
 import { CatalogDiagnosticLookup } from './api-draft-debugger';
 import { ApiStageFields } from './api-stage-fields';
@@ -2067,7 +2068,7 @@ function CatalogMock({
       );
       setResult(response);
     } catch (failure) {
-      setError(describeError(failure));
+      setError(describeApiInputError(failure));
     } finally {
       setPending(false);
     }

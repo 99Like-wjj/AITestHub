@@ -275,17 +275,26 @@ export function ApiAutomationEditor({
   }, [evidenceOpen]);
 
   function change(value: ApiDraft) {
+    setDiagError(undefined);
     setDraft(value);
   }
   function validContent() {
     if (kind === 'scenario' && !draft.base.scenarioId)
-      throw new Error('场景用例需要选择项目场景。');
+      throw new Error('请在「用例说明」选择项目场景，或先返回目录创建场景。');
     return serializeApiDraft(draft);
   }
   async function save() {
-    if (diagnosticOnly || !writable) return;
+    if (diagnosticOnly || disabled) return;
+    setDiagError(undefined);
+    let content: ApiProjectCase['content'];
+    try {
+      content = validContent();
+    } catch (failure) {
+      setDiagError(describeError(failure));
+      return;
+    }
     const result = await command.run((commandId) =>
-      saveCase(validContent(), commandId),
+      saveCase(content, commandId),
     );
     if (result) {
       setSavedDraft(draft);
@@ -313,7 +322,11 @@ export function ApiAutomationEditor({
       });
     } catch (failure) {
       setDiagError(describeError(failure));
-      if (!draft.base.title || !draft.base.testPoint || !draft.base.expected)
+      if (
+        !diagnosticOnly &&
+        (!draft.base.title.trim() ||
+          (kind === 'scenario' && !draft.base.scenarioId))
+      )
         setMetadata(true);
     }
   }
@@ -763,6 +776,7 @@ export function ApiAutomationEditor({
         }
       >
         <Form layout="vertical">
+          {diagError && <Alert showIcon type="error" title={diagError} />}
           {!asset && (
             <Form.Item label="用例类型">
               <Select
@@ -787,7 +801,7 @@ export function ApiAutomationEditor({
             </Form.Item>
           )}
           {kind === 'scenario' && (
-            <Form.Item label="项目场景">
+            <Form.Item label="项目场景" required>
               <Select
                 value={draft.base.scenarioId}
                 disabled={disabled || Boolean(asset)}
@@ -801,8 +815,9 @@ export function ApiAutomationEditor({
               />
             </Form.Item>
           )}
-          <Form.Item label="用例名称">
+          <Form.Item label="用例名称" required>
             <Input
+              aria-label="用例名称"
               value={draft.base.title}
               disabled={disabled}
               onChange={(event) =>

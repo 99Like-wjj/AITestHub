@@ -1,4 +1,5 @@
 import { NightPaneGrip } from './night-pane';
+import { apiInputLabel, describeApiInputError } from './api-input-feedback';
 import {
   Alert,
   Button,
@@ -496,7 +497,7 @@ export function ApiCaseFields({
       setCurlOpen(false);
       setCurlError(undefined);
     } catch (failure) {
-      setCurlError(describeError(failure));
+      setCurlError(describeApiInputError(failure));
     }
   }
 
@@ -534,7 +535,7 @@ export function ApiCaseFields({
       update(position, { query });
       setQueryImport(undefined);
     } catch (failure) {
-      setQueryImport({ ...queryImport, error: describeError(failure) });
+      setQueryImport({ ...queryImport, error: describeApiInputError(failure) });
     }
   }
 
@@ -1733,7 +1734,7 @@ export function ApiCaseFields({
             <ul>
               {variableIssues.slice(0, 5).map((issue) => (
                 <li key={`${issue.path.join(':')}:${issue.message}`}>
-                  {issue.path.join('/')}：{issue.message}
+                  {apiInputLabel(issue.path)} · {issue.message}
                 </li>
               ))}
             </ul>

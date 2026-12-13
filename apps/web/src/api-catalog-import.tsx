@@ -8,7 +8,8 @@ import {
   apiCatalogListResultSchema,
   type ApiCatalogNode,
 } from '../../../packages/contracts/src/api-catalog';
-import { api, describeError } from './api';
+import { api } from './api';
+import { describeApiInputError } from './api-input-feedback';
 import { CommandDialog, useBusinessCommand } from './business-command';
 import {
   ApiCatalogMaterialSource,
@@ -116,13 +117,7 @@ export function ApiCatalogImportDialog({
       );
       if (result) onApplied(result.nodes);
     } catch (error) {
-      command.setError(
-        error instanceof z.ZodError
-          ? error.issues
-              .map((issue) => `${issue.path.join('.')} · ${issue.message}`)
-              .join('；')
-          : describeError(error),
-      );
+      command.setError(describeApiInputError(error));
     } finally {
       setPreviewing(false);
     }

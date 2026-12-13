@@ -25,6 +25,7 @@ import {
 import type { ApiProjectCase } from '../../../packages/contracts/src/api-automation';
 import { apiDatabaseReadSchema } from '../../../packages/contracts/src/api-database-reads';
 import { api, describeError } from './api';
+import { describeApiInputError } from './api-input-feedback';
 import { ApiSharedScriptPicker } from './api-shared-script-picker';
 import { composeDraftFlow, newRequest, type ApiDraft } from './api-draft';
 import {
@@ -276,7 +277,7 @@ export function ApiFlowEditor({
       onClose();
       if (stepId) onEditRequest(stepId);
     } catch (failure) {
-      setError(describeError(failure));
+      setError(describeApiInputError(failure));
     }
   }
   const textChanges = (

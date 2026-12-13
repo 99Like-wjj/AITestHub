@@ -190,6 +190,21 @@ export function ExplorerTree({
     }
   }
   appendRows(roots, null);
+  // A deep link can arrive before the directory has finished loading.
+  const selectedVisible = visible.some((row) => row.node.id === selected);
+  useEffect(() => {
+    if (!selected || !selectedVisible) return;
+    const directory = tree.current?.closest('.requirement-directory-content');
+    const current = items.current
+      .get(selected)
+      ?.querySelector(':scope > .explorer-row');
+    if (!directory || !current) return;
+    const panel = directory.getBoundingClientRect(),
+      row = current.getBoundingClientRect();
+    if (row.top < panel.top || row.bottom > panel.bottom)
+      directory.scrollTop +=
+        row.top - panel.top - (panel.height - row.height) / 2;
+  }, [storageKey, selected, selectedVisible]);
   const expandedIds = onExpandedIdsChange
     ? visible.filter(({ node }) => isExpanded(node)).map(({ node }) => node.id)
     : [];

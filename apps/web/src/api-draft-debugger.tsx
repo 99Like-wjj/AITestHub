@@ -30,6 +30,7 @@ import {
 import { resolveApiRequestInstance } from '../../../packages/contracts/src/api-flow-instance';
 import type { ApiProjectCase } from '../../../packages/contracts/src/api-automation';
 import { testConfigurationListSchema } from '../../../packages/contracts/src/test-configuration';
+import { apiInputLabel, describeApiInputError } from './api-input-feedback';
 import type { TestConfigurationView } from '../../../packages/contracts/src/test-configuration';
 import { api, ApiError, describeError } from './api';
 import { idSchema } from '../../../packages/contracts/src/base';
@@ -405,7 +406,7 @@ export function ApiDraftDebugger({
         configuredEnvironment(selected),
       )[0];
       if (invalid)
-        throw new Error(`${invalid.path.join('/')}：${invalid.message}`);
+        throw new Error(apiInputLabel(invalid.path) + ' · ' + invalid.message);
       const input = startDebugInputSchema.parse({
         commandId: commandId.current,
         environmentId: values.environmentId,
@@ -452,7 +453,7 @@ export function ApiDraftDebugger({
           clearDiagnosticLocator(commandId.current);
         else setUncertain(true);
       }
-      setError(describeError(failure));
+      setError(describeApiInputError(failure));
     } finally {
       if (epoch.current === generation) setPending(false);
     }

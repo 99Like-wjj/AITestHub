@@ -6,6 +6,7 @@ import {
   type ApiFlowNode,
 } from '../../../packages/contracts/src/domain';
 import { apiAuthoringVariableIssues } from '../../../packages/contracts/src/api-variable-refs';
+import { apiInputLabel, parseApiInput } from './api-input-feedback';
 
 export type ApiCase = z.infer<typeof apiCaseContentSchema>;
 export type Request = ApiCase['steps'][number];
@@ -264,7 +265,7 @@ export function apiDraftContent(draft: ApiDraft): ApiCase {
               : { ...base, requiredTargets };
           }),
         };
-  return apiCaseContentSchema.parse({
+  return parseApiInput(apiCaseContentSchema, {
     ...draft.base,
     variables: Object.fromEntries(entries),
     steps: draft.requests.map((request, index) =>
@@ -277,6 +278,7 @@ export function apiDraftContent(draft: ApiDraft): ApiCase {
 export function serializeApiDraft(draft: ApiDraft): ApiCase {
   const input = apiDraftContent(draft);
   const invalid = apiAuthoringVariableIssues(input)[0];
-  if (invalid) throw new Error(`${invalid.path.join('/')}：${invalid.message}`);
+  if (invalid)
+    throw new Error(apiInputLabel(invalid.path) + ' · ' + invalid.message);
   return input;
 }

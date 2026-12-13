@@ -1,3 +1,4 @@
+import { nightTablePagination } from './table-pagination';
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -528,7 +529,10 @@ export function PlatformUsagePanel() {
                       dataSource={data.byUser.filter(
                         (entry) => entry.tokens !== null,
                       )}
-                      pagination={{ pageSize: 20 }}
+                      pagination={nightTablePagination(
+                        data.byUser.filter((entry) => entry.tokens !== null)
+                          .length,
+                      )}
                       columns={[
                         { title: '姓名', dataIndex: 'display_name' },
                         { title: '账号', dataIndex: 'account' },

@@ -17,7 +17,7 @@ import {
   type ApiCaseContent,
 } from '../../../packages/contracts/src/domain';
 import type { ApiProjectCase } from '../../../packages/contracts/src/api-automation';
-import { describeError } from './api';
+import { describeApiInputError } from './api-input-feedback';
 import {
   apiImportMatches,
   applyApiDataImport,
@@ -161,7 +161,7 @@ export function ApiCaseComposition({
         setImportIssue(undefined);
       }
     } catch (failure) {
-      setImportIssue(describeError(failure));
+      setImportIssue(describeApiInputError(failure));
     }
   };
   const reviseChoice = (index: number, choice: ApiImportChoice) =>
@@ -210,9 +210,7 @@ export function ApiCaseComposition({
     } catch (error) {
       setIssue(
         error instanceof z.ZodError
-          ? error.issues
-              .map((item) => `${item.path.join('/')} · ${item.message}`)
-              .join('；')
+          ? describeApiInputError(error)
           : '数据行与准备步骤都需要使用合法 JSON 数组。',
       );
     }

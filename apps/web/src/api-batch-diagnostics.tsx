@@ -12,6 +12,7 @@ import {
   type TestConfigurationView,
 } from '../../../packages/contracts/src/test-configuration';
 import { api, ApiError, describeError, isUncertainMutationError } from './api';
+import { describeApiInputError } from './api-input-feedback';
 
 interface BatchRow {
   title: string;
@@ -207,7 +208,7 @@ export function ApiBatchDiagnostics({
             failure.status !== 408 &&
             !isUncertainMutationError(failure);
           row.state = definite ? 'failed' : 'unconfirmed';
-          row.detail = describeError(failure);
+          row.detail = describeApiInputError(failure);
           persist(journal);
           if (!definite) return;
         }

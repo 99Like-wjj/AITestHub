@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from 'react';
 import type { ApiCatalogStageProvider } from '../../../packages/contracts/src/api-stage-actions';
 import { ApiStageFields } from './api-stage-fields';
+import { parseApiInput } from './api-input-feedback';
 
 export const statusLabels: Record<ApiInterfaceDefinition['status'], string> = {
   draft: '草稿',
@@ -113,7 +114,7 @@ function bodyValue({ id: _id, schema, examples, ...value }: BodyDraft) {
 }
 
 export function buildCatalogDefinition(draft: CatalogDefinitionDraft) {
-  return apiInterfaceDefinitionSchema.parse({
+  return parseApiInput(apiInterfaceDefinitionSchema, {
     ...draft,
     parameters: draft.parameters.map(
       ({ id: _id, schema, examples, ...value }) => ({

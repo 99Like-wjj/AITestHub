@@ -168,13 +168,16 @@ export function UiCaseLibraryPane({
           onClick={() => onOpenCase(asset)}
         >
           <strong>{asset.title}</strong>
-          {'testPoint' in asset.content && asset.content.kind === 'UI' && (
-            <small>
-              {asset.content.testPoint !== asset.title
-                ? asset.content.testPoint
-                : asset.content.expected}
-            </small>
-          )}
+          {'testPoint' in asset.content &&
+            asset.content.kind === 'UI' &&
+            (asset.content.testPoint !== asset.title ||
+              asset.content.expected !== asset.title) && (
+              <small>
+                {asset.content.testPoint !== asset.title
+                  ? asset.content.testPoint
+                  : asset.content.expected}
+              </small>
+            )}
           <span className="ui-case-asset-code" title={asset.id}>
             {!scope
               ? [item.requirementTitle, asset.module?.title, item.sceneTitle]
