@@ -1,64 +1,63 @@
 .standalone-workbench-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 8;
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   min-height: 56px;
-  padding: 8px clamp(12px, 2vw, 32px);
+  padding: 8px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-
 .standalone-workbench-header-left {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
-  min-width: 0;
+  white-space: nowrap;
 }
-
-.standalone-workbench-header-left img {
+.standalone-workbench-header .night-brand {
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+.standalone-workbench-header .night-brand svg {
   display: block;
-  flex: none;
-  width: 106px;
-  height: auto;
+  width: 26px;
+  height: 26px;
 }
-
 .standalone-workbench-header-left > .ant-btn {
   gap: 7px;
   height: 32px;
   padding: 4px 11px;
-  border-radius: 8px;
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
 }
-
-.standalone-workbench-header-left > .ant-btn .anticon {
-  font-size: 15px;
-}
-
-.standalone-workbench-header-left .ant-typography {
+.standalone-workbench-header-left > .ant-typography {
+  font-size: 16px;
   line-height: 1.6;
 }
-
-:root[data-theme='dark'] .standalone-workbench-header-left img {
-  filter: grayscale(1) brightness(0) invert(1);
-}
-
 .standalone-workbench-project {
-  flex: 0 1 32%;
   min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
+  text-align: center;
 }
-
+.standalone-workbench-header > .night-desk-tools {
+  grid-column: 3;
+}
 @media (max-width: 650px) {
-  .standalone-workbench-header-left img {
+  .standalone-workbench-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 6px 10px;
+  }
+  .standalone-workbench-header .night-brand {
     display: none;
   }
 }

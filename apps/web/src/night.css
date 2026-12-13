@@ -438,37 +438,6 @@ body,
 .night-desk-tools .night-search .anticon {
   font-size: 17px;
 }
-.night-shell .standalone-workbench-header {
-  position: relative;
-  min-height: 56px;
-  height: auto;
-  flex-shrink: 0;
-  background: var(--surface);
-  padding: 8px 16px;
-}
-.night-shell .standalone-workbench-header .night-brand {
-  padding-right: 16px;
-  border-right: 1px solid var(--line);
-}
-.night-shell .standalone-workbench-header .night-brand strong {
-  color: var(--text);
-}
-.night-shell .standalone-workbench-header .night-brand svg {
-  width: 26px;
-  height: 26px;
-}
-.night-shell .standalone-workbench-header-left .ant-btn {
-  color: var(--muted);
-  font-size: 13px;
-}
-.night-shell .standalone-workbench-header-left .ant-typography {
-  font-size: 16px;
-}
-.night-shell .standalone-workbench-project {
-  font-size: 13px;
-  flex: 1 1 auto;
-  text-align: center;
-}
 .night-shell .page-heading-primary,
 .night-shell .page-content > .page-heading {
   margin: 0 0 16px;
@@ -777,15 +746,6 @@ body,
   height: auto;
   text-align: left;
   overflow-wrap: anywhere;
-}
-.night-shell .standalone-workbench-header-left {
-  flex-wrap: nowrap;
-}
-.night-shell .standalone-workbench-header-left > .ant-typography {
-  white-space: nowrap;
-}
-.night-shell .standalone-workbench-header .night-brand svg {
-  display: block;
 }
 .night-shell .night-settings .project-setting-tabs > .ant-tabs-nav {
   flex-direction: column;
