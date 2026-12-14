@@ -1,14 +1,6 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Empty,
-  Input,
-  Modal,
-  Select,
-  Skeleton,
-  Space,
-} from 'antd';
+import { Alert, Button, Empty, Input, Select, Skeleton, Space } from 'antd';
 import { CloseOutlined, PlusOutlined } from '@ant-design/icons';
 import type { z } from 'zod';
 import {
@@ -264,9 +256,9 @@ export function AssetDirectoryEditor({
   const nextLabels = new Map(modules.map((x) => [x.id, x.title]));
   const readOnly = !!unknown || !!review || updated;
   return (
-    <Modal
+    <EditorDrawer
       open
-      width={720}
+      width={590}
       title={'模块分组 · ' + title}
       className="asset-module-editor"
       onCancel={requestClose}
@@ -486,6 +478,6 @@ export function AssetDirectoryEditor({
           </>
         )
       )}
-    </Modal>
+    </EditorDrawer>
   );
 }

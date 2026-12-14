@@ -1,3 +1,9 @@
+import {
+  MoreOutlined,
+  SearchOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
+import { problemExecutionProvenanceLabels } from './issue-context';
 import { compactSelectAlign } from './compact-select';
 import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
@@ -6,6 +12,8 @@ import {
   Button,
   Card,
   Descriptions,
+  Dropdown,
+  Modal,
   Form,
   Input,
   Select,
@@ -37,11 +45,6 @@ import { PageHeading } from './page-heading';
 import { ExecutionRecords } from './execution-records';
 import { UiArchiveDialog } from './ui-archive-dialog';
 import { UiDeliveryPanel } from './ui-delivery-panel';
-import {
-  RecoveryBlock,
-  RecoveryDrawer,
-  RecoveryQueryForm,
-} from './recovery-block';
 import { BeijingTime, formatBeijingTime } from './beijing-time';
 import { DeliveryStatusTag, ExecutionStateTag } from './semantic-status';
 import {
@@ -110,6 +113,12 @@ export function ResultsPage({
   const [recordsVersion, setRecordsVersion] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [originalOutcome, setOriginalOutcome] = useState(() =>
+    new URLSearchParams(window.location.hash.split('?')[1]).get(
+      'originalOutcome',
+    ),
+  );
   const [reportId, setReportId] = useState<string | null>(initialReportId);
   const [report, setReport] = useState<Report | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -223,6 +232,11 @@ export function ResultsPage({
   useEffect(() => subscribeIdentityChanges(clearLookup), []);
   useEffect(() => {
     function update() {
+      setOriginalOutcome(
+        new URLSearchParams(window.location.hash.split('?')[1]).get(
+          'originalOutcome',
+        ),
+      );
       setReportId(initialReportId());
       setRevisionId(reportRevisionFromUrl());
     }
@@ -292,6 +306,7 @@ export function ResultsPage({
           ...(returnTo ? { returnTo } : {}),
         });
       } else if (runId.success) {
+        setDeliveryOpen(false);
         setLookupOpen(true);
         lookupForm.setFieldsValue({ kind: 'run', id: runId.data });
         void lookup({ kind: 'run', id: runId.data });
@@ -354,6 +369,8 @@ export function ResultsPage({
           { signal: request.signal },
           runStatusSchema,
         );
+        if (response.projectId !== project.id || response.runId !== parsed.data)
+          throw Error('执行进度与查询的项目或轮次不匹配，请重新核对编号。');
         if (lookupGuard.current.accepts(request, currentLookupQuery()))
           setLookupFeedback({ request, loading: false, run: response });
       } else {
@@ -379,24 +396,29 @@ export function ResultsPage({
         );
     }
   }
-  function openReport(id: string) {
+  function openReport(id: string, snapshot = false) {
     if (project) {
       const params = new URLSearchParams({
         projectId: project.id,
         reportId: id,
       });
+      if (snapshot) params.set('snapshot', '1');
       if (!initialReportId()) params.set('reportsBack', window.location.hash);
       window.location.hash = `reports?${params}`;
     }
   }
-  async function exportReport() {
-    if (!reportId || exporting) return;
+  async function exportReport(
+    targetId = reportId,
+    targetRevision = revisionId,
+  ) {
+    if (!targetId || exporting) return;
+    const notify = reportId ? setDetailError : setReportNotice;
     const ownerEpoch = identityContextEpoch();
     setExporting(true);
-    setDetailError(undefined);
+    notify(undefined);
     try {
       const response = await fetch(
-        `/api/v1/projects/${project.id}/reports/${reportId}/export${revisionId === 'current' ? '' : `?revisionId=${encodeURIComponent(revisionId)}`}`,
+        `/api/v1/projects/${project.id}/reports/${targetId}/export${targetRevision === 'current' ? '' : `?revisionId=${encodeURIComponent(targetRevision)}`}`,
         { credentials: 'same-origin', signal: AbortSignal.timeout(60000) },
       );
       if (ownerEpoch !== identityContextEpoch())
@@ -430,13 +452,15 @@ export function ResultsPage({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `aitesthub-report-${reportId}-${revisionId}.html`;
+      link.download = `aitesthub-report-${targetId}-${targetRevision}.html`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (revisionId === 'current') await loadReport();
+      if (targetId === reportId && targetRevision === 'current')
+        await loadReport();
+      else load();
     } catch (failure) {
-      setDetailError(
-        revisionId === 'current' &&
+      notify(
+        targetRevision === 'current' &&
           (!(failure instanceof ApiError) ||
             !failure.status ||
             failure.status >= 500)
@@ -500,6 +524,7 @@ export function ResultsPage({
     query.delete('fromIssueId');
     query.delete('returnTo');
     query.delete('reportsBack');
+    query.delete('snapshot');
     url.hash = `reports?${query}`;
     void navigator.clipboard
       .writeText(url.toString())
@@ -509,6 +534,20 @@ export function ResultsPage({
       })
       .catch(() => setReportNotice('链接未能复制，请从地址栏复制当前链接。'));
   }
+  const snapshotActions = (
+    <>
+      <Button onClick={copyReportLink}>
+        {copied === reportId + ':' + revisionId ? '已复制' : '复制链接'}
+      </Button>
+      <Button
+        loading={exporting}
+        disabled={revisionId !== 'current' && !historical}
+        onClick={() => void exportReport()}
+      >
+        下载 HTML 快照
+      </Button>
+    </>
+  );
   const reportControls = report ? (
     <>
       <Select
@@ -534,16 +573,35 @@ export function ResultsPage({
           })),
         ]}
       />
-      <Button onClick={copyReportLink}>
-        {copied === reportId + ':' + revisionId ? '已复制' : '复制链接'}
-      </Button>
-      <Button
-        loading={exporting}
-        disabled={revisionId !== 'current' && !historical}
-        onClick={() => void exportReport()}
+      <Dropdown
+        classNames={{ root: 'compact-action-menu' }}
+        trigger={['click']}
+        menu={{
+          items: [
+            {
+              key: 'copy',
+              label:
+                copied === reportId + ':' + revisionId ? '已复制' : '复制链接',
+            },
+            {
+              key: 'export',
+              label: '下载 HTML 快照',
+              disabled: exporting || (revisionId !== 'current' && !historical),
+            },
+          ],
+          onClick: ({ key }) => {
+            if (key === 'copy') copyReportLink();
+            else if (key === 'export') void exportReport();
+          },
+        }}
       >
-        下载 HTML 快照
-      </Button>
+        <Button
+          icon={<MoreOutlined />}
+          loading={exporting}
+          aria-label="报告更多操作"
+          title="报告更多操作"
+        />
+      </Dropdown>
     </>
   ) : null;
   return (
@@ -610,6 +668,8 @@ export function ResultsPage({
                     report={report}
                     facts={facts}
                     toolbar={reportControls}
+                    snapshotActions={snapshotActions}
+                    originalOutcome={originalOutcome}
                     archived={revisionId !== 'current'}
                     viewedRevisionId={
                       revisionId === 'current' ? report.revisionId : revisionId
@@ -640,9 +700,21 @@ export function ResultsPage({
           title="执行与报告"
           actions={
             <Space wrap>
-              <Button onClick={() => setLookupOpen(true)}>查询原记录</Button>
+              <Button
+                icon={<SearchOutlined />}
+                onClick={() => {
+                  setDeliveryOpen(false);
+                  setLookupOpen(true);
+                }}
+              >
+                查询原记录
+              </Button>
               {project.roles.includes('tester') && (
-                <Button type="primary" onClick={() => setArchiveOpen(true)}>
+                <Button
+                  type="primary"
+                  icon={<UploadOutlined />}
+                  onClick={() => setArchiveOpen(true)}
+                >
                   上传本地独立归档
                 </Button>
               )}
@@ -660,195 +732,232 @@ export function ResultsPage({
             openReport(id);
           }}
         />
+        {!standalone && reportNotice && (
+          <Alert
+            type="error"
+            showIcon
+            title={reportNotice}
+            className="section-alert"
+          />
+        )}
         <ExecutionRecords
           userId={userId}
           project={project}
           refreshKey={recordsVersion}
           onReport={openReport}
+          onExport={(id) => void exportReport(id, 'current')}
+          exporting={exporting}
           onViewPlans={onViewPlans}
-          onRun={(id) => {
+          onRun={(id, delivery = false) => {
+            setDeliveryOpen(delivery);
             setLookupOpen(true);
             lookupForm.setFieldsValue({ kind: 'run', id });
             void lookup({ kind: 'run', id });
           }}
         />
-        <RecoveryDrawer
+        <Modal
+          title={deliveryOpen ? '补传与证据缺口' : '查询原记录'}
+          centered
+          className="night-origin-lookup"
+          width={deliveryOpen || run || receipt ? 760 : 480}
           open={lookupOpen && !standalone}
-          onClose={() => setLookupOpen(false)}
+          onCancel={() => setLookupOpen(false)}
           forceRender
+          footer={null}
+          styles={{
+            body: {
+              overflow: 'auto',
+              maxHeight: 'min(75dvh, calc(100dvh - 130px))',
+            },
+          }}
         >
-          <RecoveryBlock
-            title="查询原执行记录"
-            description="按原轮次、结果或本人提交标识核对已有记录、进度与交付完整性。"
+          <Form
+            hidden={deliveryOpen}
+            layout="vertical"
+            form={lookupForm}
+            initialValues={{ kind: 'run' }}
+            onValuesChange={clearLookup}
+            onFinish={(values) => void lookup(values)}
           >
-            <RecoveryQueryForm
-              form={lookupForm}
-              initialValues={{ kind: 'run' }}
-              onValuesChange={clearLookup}
-              onFinish={(values) => void lookup(values)}
-            >
-              <Form.Item name="kind" label="记录类型">
-                <Select
-                  options={[
-                    { value: 'run', label: '原执行轮次ID' },
-                    { value: 'result', label: '原结果ID' },
-                    { value: 'submission', label: '本人结果提交ID' },
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item name="id" label="原UUID" rules={[{ required: true }]}>
-                <Input placeholder="输入原记录标识" autoComplete="off" />
-              </Form.Item>
-              <Form.Item className="recovery-query-submit">
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  loading={feedback?.loading ?? false}
-                >
-                  查询原记录
-                </Button>
-              </Form.Item>
-            </RecoveryQueryForm>
-            {feedback?.error && (
-              <Alert type="error" title={feedback.error} showIcon />
-            )}
-            {run && (
-              <Descriptions
-                column={1}
-                bordered
-                items={[
-                  { key: 'id', label: '原执行', children: run.runId },
-                  {
-                    key: 'state',
-                    label: '执行状态',
-                    children: (() => {
-                      const state = runStateSchema.safeParse(run.state);
-                      return state.success ? (
-                        <ExecutionStateTag state={state.data} />
-                      ) : (
-                        run.state
-                      );
-                    })(),
-                  },
-                  {
-                    key: 'progress',
-                    label: '用例进度',
-                    children: `已完成 ${run.completedItems}/${run.totalItems}`,
-                  },
-                  {
-                    key: 'last-progress',
-                    label: '最后上报',
-                    children: run.lastProgressAt ? (
-                      <BeijingTime value={run.lastProgressAt} detail />
-                    ) : (
-                      '尚未收到进度'
-                    ),
-                  },
-                  ...(run.progressClosedAt
-                    ? [
-                        {
-                          key: 'closed-progress',
-                          label: '进度展示',
-                          children: (
-                            <>
-                              已关闭 ·{' '}
-                              <BeijingTime
-                                value={run.progressClosedAt}
-                                detail
-                              />
-                              <div className="caption">
-                                平台仍可接收进度和结果。
-                              </div>
-                            </>
-                          ),
-                        },
-                      ]
-                    : []),
-                  {
-                    key: 'progress-reference',
-                    label: '进度记录',
-                    children: (
-                      <details>
-                        <summary>查看上报序号</summary>
-                        {run.progressSequence}
-                      </details>
-                    ),
-                  },
-                  {
-                    key: 'delivery',
-                    label: '交付状态',
-                    children: <DeliveryStatusTag status={run.deliveryStatus} />,
-                  },
-                  {
-                    key: 'origin',
-                    label: '执行来源',
-                    children:
-                      run.executionProvenance === 'protocol-synthetic'
-                        ? '合成协议结果，不是真实UI执行'
-                        : run.executionProvenance,
-                  },
-                  {
-                    key: 'report',
-                    label: '实际报告',
-                    children: run.reportId ? (
-                      <Button
-                        type="link"
-                        onClick={() => openReport(run.reportId!)}
-                      >
-                        打开已存在报告
-                      </Button>
-                    ) : (
-                      '尚无报告，进度/文件本身不生成报告'
-                    ),
-                  },
-                  {
-                    key: 'scope',
-                    label: '固定范围',
-                    children: `${run.scope.items.length}项 · ${run.scope.snapshotDigest}`,
-                  },
+            <Form.Item name="kind" label="记录类型">
+              <Select
+                options={[
+                  { value: 'run', label: '原执行轮次ID' },
+                  { value: 'result', label: '原结果ID' },
+                  { value: 'submission', label: '本人结果提交ID' },
                 ]}
               />
-            )}
-            {run?.kind === 'UI' && run.scope.sourceType !== 'uiArchive' && (
-              <UiDeliveryPanel
-                key={run.runId}
-                projectId={project.id}
-                runId={run.runId}
-                scopeItems={run.scope.items}
-              />
-            )}
-            {receipt && (
-              <Card
-                size="small"
-                title={`本人原提交 ${receipt.receipt.submissionId}`}
+            </Form.Item>
+            <Form.Item
+              name="id"
+              label="原记录编号"
+              rules={[{ required: true, message: '请输入原记录编号' }]}
+            >
+              <Input placeholder="输入原记录 UUID" autoComplete="off" />
+            </Form.Item>
+            <Form.Item className="recovery-query-submit">
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={feedback?.loading ?? false}
               >
-                <Space wrap>
-                  <Tag>当时接收 {receipt.receipt.resultsAccepted} 项</Tag>
-                  <span className="caption">原回执</span>
-                  <DeliveryStatusTag status={receipt.receipt.deliveryStatus} />
-                  <span className="caption">当前状态</span>
-                  <DeliveryStatusTag status={receipt.currentDelivery.status} />
-                </Space>
-                <Typography.Paragraph>
-                  当前缺失文件：
-                  {receipt.currentDelivery.missingFileIds.length
-                    ? receipt.currentDelivery.missingFileIds.join('、')
-                    : '无登记缺失文件'}
-                </Typography.Paragraph>
-                <Table
-                  rowKey="objectId"
-                  pagination={false}
-                  dataSource={receipt.receipt.perItemResults}
-                  columns={[
-                    { title: '固定对象', dataIndex: 'objectId' },
-                    { title: '原处理状态', dataIndex: 'status' },
-                    { title: '说明', dataIndex: 'message' },
-                  ]}
-                />
-              </Card>
-            )}
-          </RecoveryBlock>
-        </RecoveryDrawer>
+                查询原记录
+              </Button>
+            </Form.Item>
+          </Form>
+          {feedback?.error && (
+            <Alert type="error" title={feedback.error} showIcon />
+          )}
+          {deliveryOpen && feedback?.loading && <Skeleton active />}
+          {deliveryOpen && run && (
+            <Space wrap>
+              <DeliveryStatusTag status={run.deliveryStatus} />
+              <span className="caption">执行编号 {run.runId}</span>
+              {run.reportId && (
+                <Button
+                  onClick={() => {
+                    if (run.reportId) openReport(run.reportId, true);
+                  }}
+                >
+                  查看报告与证据覆盖
+                </Button>
+              )}
+              <Button onClick={() => setDeliveryOpen(false)}>
+                查看执行进度
+              </Button>
+            </Space>
+          )}
+          {run && !deliveryOpen && (
+            <Descriptions
+              column={1}
+              bordered
+              items={[
+                { key: 'id', label: '原执行', children: run.runId },
+                {
+                  key: 'state',
+                  label: '执行状态',
+                  children: (() => {
+                    const state = runStateSchema.safeParse(run.state);
+                    return state.success ? (
+                      <ExecutionStateTag state={state.data} />
+                    ) : (
+                      run.state
+                    );
+                  })(),
+                },
+                {
+                  key: 'progress',
+                  label: '用例进度',
+                  children: `已完成 ${run.completedItems}/${run.totalItems}`,
+                },
+                {
+                  key: 'last-progress',
+                  label: '最后上报',
+                  children: run.lastProgressAt ? (
+                    <BeijingTime value={run.lastProgressAt} detail />
+                  ) : (
+                    '尚未收到进度'
+                  ),
+                },
+                ...(run.progressClosedAt
+                  ? [
+                      {
+                        key: 'closed-progress',
+                        label: '进度展示',
+                        children: (
+                          <>
+                            已关闭 ·{' '}
+                            <BeijingTime value={run.progressClosedAt} detail />
+                            <div className="caption">
+                              平台仍可接收进度和结果。
+                            </div>
+                          </>
+                        ),
+                      },
+                    ]
+                  : []),
+                {
+                  key: 'progress-reference',
+                  label: '进度记录',
+                  children: (
+                    <details>
+                      <summary>查看上报序号</summary>
+                      {run.progressSequence}
+                    </details>
+                  ),
+                },
+                {
+                  key: 'delivery',
+                  label: '交付状态',
+                  children: <DeliveryStatusTag status={run.deliveryStatus} />,
+                },
+                {
+                  key: 'origin',
+                  label: '执行来源',
+                  children:
+                    problemExecutionProvenanceLabels[run.executionProvenance],
+                },
+                {
+                  key: 'report',
+                  label: '实际报告',
+                  children: run.reportId ? (
+                    <Button
+                      type="link"
+                      onClick={() => openReport(run.reportId!)}
+                    >
+                      打开已存在报告
+                    </Button>
+                  ) : (
+                    '尚无报告，进度/文件本身不生成报告'
+                  ),
+                },
+                {
+                  key: 'scope',
+                  label: '固定范围',
+                  children: `${run.scope.items.length}项 · ${run.scope.snapshotDigest}`,
+                },
+              ]}
+            />
+          )}
+          {run?.kind === 'UI' && run.scope.sourceType !== 'uiArchive' && (
+            <UiDeliveryPanel
+              key={run.runId}
+              projectId={project.id}
+              runId={run.runId}
+              scopeItems={run.scope.items}
+            />
+          )}
+          {receipt && (
+            <Card
+              size="small"
+              title={`本人原提交 ${receipt.receipt.submissionId}`}
+            >
+              <Space wrap>
+                <Tag>当时接收 {receipt.receipt.resultsAccepted} 项</Tag>
+                <span className="caption">原回执</span>
+                <DeliveryStatusTag status={receipt.receipt.deliveryStatus} />
+                <span className="caption">当前状态</span>
+                <DeliveryStatusTag status={receipt.currentDelivery.status} />
+              </Space>
+              <Typography.Paragraph>
+                当前缺失文件：
+                {receipt.currentDelivery.missingFileIds.length
+                  ? receipt.currentDelivery.missingFileIds.join('、')
+                  : '无登记缺失文件'}
+              </Typography.Paragraph>
+              <Table
+                rowKey="objectId"
+                pagination={false}
+                dataSource={receipt.receipt.perItemResults}
+                columns={[
+                  { title: '固定对象', dataIndex: 'objectId' },
+                  { title: '原处理状态', dataIndex: 'status' },
+                  { title: '说明', dataIndex: 'message' },
+                ]}
+              />
+            </Card>
+          )}
+        </Modal>
       </div>
       {!standalone && detailPanel()}
       <EvidenceViewer

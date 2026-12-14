@@ -49,10 +49,19 @@ export class ModelUsageService {
   constructor(readonly db: Pick<Database, 'transaction'>) {}
   async #heatmap(tx: SqlExecutor, userId: string | null) {
     return (
-      await tx.query<{ date: string; tokens: string | null }>(
+      await tx.query<{
+        date: string;
+        tokens: string | null;
+        calls: string;
+        unknown: string;
+        sources: string[];
+      }>(
         `WITH days AS(SELECT generate_series((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date-364,
         (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date,interval '1 day')::date calendar_date)
-      SELECT to_char(d.calendar_date,'YYYY-MM-DD') date,sum(${effectiveTotal}) FILTER(WHERE ${eligible})::text tokens
+      SELECT to_char(d.calendar_date,'YYYY-MM-DD') date,sum(${effectiveTotal}) FILTER(WHERE ${eligible})::text tokens,
+        COALESCE(sum(l.request_count),0)::text calls,
+        count(l.id) FILTER(WHERE l.request_count IS NULL)::text unknown,
+        COALESCE(array_agg(DISTINCT l.source::text ORDER BY l.source::text) FILTER (WHERE l.request_count>0),ARRAY[]::text[]) sources
       FROM days d LEFT JOIN app.platform_user_model_calls l ON (l.started_at AT TIME ZONE 'Asia/Shanghai')::date=d.calendar_date
         AND l.started_at>=${annualStart} AND l.started_at<${annualEnd}
         AND ($1::uuid IS NULL OR l.initiator_user_id=$1)
@@ -114,77 +123,69 @@ export class ModelUsageService {
       )
     ).rows;
   }
-  async personal(actor: ActorContext) {
-    return this.db.transaction(async (tx) => {
-      await personalActor(tx, actor);
-      const totals = (
-        await tx.query<Aggregate>(
-          `SELECT ${aggregate} FROM app.platform_user_model_calls l WHERE l.initiator_user_id=$1 AND l.started_at>=${annualStart} AND l.started_at<${annualEnd}`,
-          [actor.userId],
-        )
-      ).rows[0];
-      const hasAuxiliary = (
-        await tx.query<{ present: boolean }>(
-          "SELECT to_regclass('app.auxiliary_tasks') IS NOT NULL present",
-        )
-      ).rows[0]?.present;
-      // Dates describe accepted human tasks, not arbitrary CRUD/audit events.
-      // A queued API request owns its original actor/time; its later run is not
-      // counted as another initiation. Scheduled occurrences are never human activity.
-      const activeTaskRows = `(
-        SELECT created_at FROM app.ai_tasks WHERE owner_id=$1
-        ${hasAuxiliary ? 'UNION ALL SELECT created_at FROM app.auxiliary_tasks WHERE owner_id=$1' : ''}
-        UNION ALL SELECT created_at FROM app.api_execution_requests WHERE actor_id=$1 AND source IN ('manual','debug')
-        UNION ALL SELECT r.created_at FROM app.runs r WHERE r.created_by=$1 AND r.source IN ('localUi','manual','debug','retest')
+  async #activity(tx: SqlExecutor, userId: string | null) {
+    const hasAuxiliary = (
+      await tx.query<{ present: boolean }>(
+        "SELECT to_regclass('app.auxiliary_tasks') IS NOT NULL present",
+      )
+    ).rows[0]?.present;
+    // Dates describe accepted human tasks, not arbitrary CRUD/audit events.
+    // A queued API request owns its original actor/time; its later run is not
+    // counted as another initiation. Scheduled occurrences are never human activity.
+    const activeTaskRows = `(
+        SELECT created_at FROM app.ai_tasks WHERE ($1::uuid IS NULL OR owner_id=$1)
+        ${hasAuxiliary ? 'UNION ALL SELECT created_at FROM app.auxiliary_tasks WHERE ($1::uuid IS NULL OR owner_id=$1)' : ''}
+        UNION ALL SELECT created_at FROM app.api_execution_requests WHERE ($1::uuid IS NULL OR actor_id=$1) AND source IN ('manual','debug')
+        UNION ALL SELECT r.created_at FROM app.runs r WHERE ($1::uuid IS NULL OR r.created_by=$1) AND r.source IN ('localUi','manual','debug','retest')
           AND NOT EXISTS(SELECT 1 FROM app.api_execution_requests q WHERE q.run_id=r.id)
       ) accepted_user_tasks`;
-      const activity = (
-        await tx.query<{ active_days: string }>(
-          `SELECT count(DISTINCT(created_at AT TIME ZONE 'Asia/Shanghai')::date)::text active_days
+    const activity = (
+      await tx.query<{ active_days: string }>(
+        `SELECT count(DISTINCT(created_at AT TIME ZONE 'Asia/Shanghai')::date)::text active_days
           FROM ${activeTaskRows} WHERE created_at>=${annualStart} AND created_at<${annualEnd}`,
-          [actor.userId],
-        )
-      ).rows[0];
-      const hasAuxiliaryStart =
-        hasAuxiliary &&
-        Boolean(
-          (
-            await tx.query<{ present: boolean }>(
-              "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='auxiliary_tasks' AND column_name='started_at') present",
-            )
-          ).rows[0]?.present,
-        );
-      // Keep every existing terminal state. A lifecycle event must prove the
-      // exact stored finish time; queue/recovery/privacy timestamps are not an
-      // inferred processing duration. Legacy missing signals remain unknown.
-      const aiDurationRows = `SELECT t.state,t.started_at processing_start,t.finished_at,t.error_code,
+        [userId],
+      )
+    ).rows[0];
+    const hasAuxiliaryStart =
+      hasAuxiliary &&
+      Boolean(
+        (
+          await tx.query<{ present: boolean }>(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='auxiliary_tasks' AND column_name='started_at') present",
+          )
+        ).rows[0]?.present,
+      );
+    // Keep every existing terminal state. A lifecycle event must prove the
+    // exact stored finish time; queue/recovery/privacy timestamps are not an
+    // inferred processing duration. Legacy missing signals remain unknown.
+    const aiDurationRows = `SELECT t.state,t.started_at processing_start,t.finished_at,t.error_code,
         (t.worker_id IS NOT NULL AND t.fence>0) worker_claimed,
         EXISTS(SELECT 1 FROM app.ai_task_events e WHERE e.task_id=t.id AND e.event_type='task.finished' AND e.created_at=t.finished_at) terminal_signal,
         (t.state='cancelled' AND t.started_at IS NULL AND t.worker_id IS NULL AND t.fence=0
           AND NOT EXISTS(SELECT 1 FROM app.ai_task_events e WHERE e.task_id=t.id AND e.event_type='task.started')
           AND NOT EXISTS(SELECT 1 FROM app.model_call_ledger l WHERE l.task_id=t.id)
           AND NOT EXISTS(SELECT 1 FROM app.recovery_dispatch_fences f WHERE f.namespace='model' AND f.source_id=t.id)) not_started
-        FROM app.ai_tasks t WHERE t.owner_id=$1 AND t.created_at>=${annualStart} AND t.created_at<${annualEnd}
+        FROM app.ai_tasks t WHERE ($1::uuid IS NULL OR t.owner_id=$1) AND t.created_at>=${annualStart} AND t.created_at<${annualEnd}
           AND t.state IN ('completed','failed','cancelled','interrupted','unknown')`;
-      const auxStart = hasAuxiliaryStart ? 't.started_at' : 'NULL::timestamptz';
-      const auxDurationRows = hasAuxiliary
-        ? `UNION ALL SELECT t.state,${auxStart} processing_start,t.finished_at,t.error_code,
+    const auxStart = hasAuxiliaryStart ? 't.started_at' : 'NULL::timestamptz';
+    const auxDurationRows = hasAuxiliary
+      ? `UNION ALL SELECT t.state,${auxStart} processing_start,t.finished_at,t.error_code,
         (t.worker_id IS NOT NULL) worker_claimed,
         EXISTS(SELECT 1 FROM app.audit_events e WHERE e.object_id=t.id AND e.actor_id=t.owner_id AND e.action='auxiliary.finished' AND e.created_at=t.finished_at) terminal_signal,
         (t.state='cancelled' AND ${auxStart} IS NULL AND t.worker_id IS NULL AND t.call_id IS NULL AND t.lease_expires_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM app.model_call_ledger l WHERE l.auxiliary_task_id=t.id)
           AND NOT EXISTS(SELECT 1 FROM app.recovery_dispatch_fences f WHERE f.namespace='auxiliary' AND f.source_id=t.id)) not_started
-        FROM app.auxiliary_tasks t WHERE t.owner_id=$1 AND t.created_at>=${annualStart} AND t.created_at<${annualEnd}
+        FROM app.auxiliary_tasks t WHERE ($1::uuid IS NULL OR t.owner_id=$1) AND t.created_at>=${annualStart} AND t.created_at<${annualEnd}
           AND t.state IN ('completed','failed','cancelled','interrupted','unknown')`
-        : '';
-      const durations = (
-        await tx.query<{
-          longest_task_ms: string | null;
-          known_task_durations: string;
-          unknown_task_durations: string;
-          not_started_tasks: string;
-        }>(
-          `WITH ended AS(${aiDurationRows} ${auxDurationRows}), qualified AS(
+      : '';
+    const durations = (
+      await tx.query<{
+        longest_task_ms: string | null;
+        known_task_durations: string;
+        unknown_task_durations: string;
+        not_started_tasks: string;
+      }>(
+        `WITH ended AS(${aiDurationRows} ${auxDurationRows}), qualified AS(
           SELECT *,CASE WHEN COALESCE(error_code,'') IN ('WORKER_INTERRUPTED','RECOVERY_DISPATCH_FENCE','RESTORED_NOT_REPLAYED') THEN 'unknown'
             WHEN not_started THEN 'notStarted'
             WHEN processing_start IS NOT NULL AND finished_at IS NOT NULL AND finished_at>=processing_start AND worker_claimed AND terminal_signal
@@ -194,9 +195,21 @@ export class ModelUsageService {
           count(*) FILTER(WHERE quality='known')::text known_task_durations,
           count(*) FILTER(WHERE quality='unknown')::text unknown_task_durations,
           count(*) FILTER(WHERE quality='notStarted')::text not_started_tasks FROM qualified`,
+        [userId],
+      )
+    ).rows[0]!;
+    return { activity, durations };
+  }
+  async personal(actor: ActorContext) {
+    return this.db.transaction(async (tx) => {
+      await personalActor(tx, actor);
+      const totals = (
+        await tx.query<Aggregate>(
+          `SELECT ${aggregate} FROM app.platform_user_model_calls l WHERE l.initiator_user_id=$1 AND l.started_at>=${annualStart} AND l.started_at<${annualEnd}`,
           [actor.userId],
         )
-      ).rows[0]!;
+      ).rows[0];
+      const { activity, durations } = await this.#activity(tx, actor.userId);
       const heatmap = await this.#heatmap(tx, actor.userId);
       const models = await this.#models(tx, actor.userId);
       return {
@@ -243,6 +256,7 @@ export class ModelUsageService {
   async platform(actor: ActorContext) {
     return this.db.transaction(async (tx) => {
       await requirePlatformAdmin(tx, actor);
+      const { activity, durations } = await this.#activity(tx, null);
       const totals = (
         await tx.query<Aggregate>(
           `SELECT ${aggregate} FROM app.platform_user_model_calls l WHERE l.started_at>=${annualStart} AND l.started_at<${annualEnd}`,
@@ -274,6 +288,7 @@ export class ModelUsageService {
       return {
         ...base,
         heatmap,
+        activity: { active_days: activity?.active_days ?? '0', ...durations },
         totals: totals ? counters(totals) : null,
         bySource: bySource.map((row) => ({
           source: row.source,

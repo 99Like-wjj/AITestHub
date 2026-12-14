@@ -8,6 +8,7 @@ import type { ActorContext } from '../../../contracts/src/identity.js';
 import {
   requirementDeletionInputSchema,
   requirementDeletionPreviewSchema,
+  requirementDeletionReferencesSchema,
   requirementDeletionReceiptSchema,
 } from '../../../contracts/src/requirement-deletion.js';
 import { materialSchema } from '../../../contracts/src/domain.js';
@@ -498,6 +499,37 @@ export class RequirementDeletionService {
         scope: { projectId, requirementId: id, ...input },
         links: [`/api/v1/projects/${projectId}/requirements/${id}`],
       };
+    });
+  }
+  // Display only. The database history guard also covers private records and remains authoritative.
+  async visibleReferences(actor: ActorContext, projectId: string, id: string) {
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'requirements.write');
+      const { rows } = await tx.query(
+        `WITH versions AS MATERIALIZED (
+          SELECT id FROM app.requirement_versions WHERE project_id=$1 AND requirement_id=$2
+        ), assets AS MATERIALIZED (
+          SELECT kind FROM app.test_assets WHERE project_id=$1 AND requirement_version_id IN (SELECT id FROM versions)
+        )
+        SELECT r.id "requirementId", r.material_lock_version_id IS NOT NULL "materialLocked",
+          (SELECT count(*)::int FROM assets WHERE kind='UI') "uiAssets",
+          (SELECT count(*)::int FROM assets WHERE kind='API') "apiAssets",
+          (SELECT count(*)::int FROM app.plan_revisions WHERE project_id=$1 AND requirement_version_id IN (SELECT id FROM versions)) "planRevisions",
+          (SELECT count(*)::int FROM app.asset_revisions WHERE project_id=$1 AND (requirement_version_id IN (SELECT id FROM versions) OR basis_requirement_version_id IN (SELECT id FROM versions))) "assetRevisions",
+          (SELECT count(*)::int FROM app.coverage_checkpoints WHERE project_id=$1 AND requirement_version_id IN (SELECT id FROM versions)) coverage,
+          (SELECT count(*)::int FROM app.issues WHERE project_id=$1 AND requirement_id=$2) issues,
+          (SELECT count(*)::int FROM app.requirements WHERE project_id=$1 AND predecessor_requirement_id=$2) successors,
+          (SELECT count(*)::int FROM app.knowledge_revisions k
+            JOIN app.knowledge_entries e ON e.id=k.entry_id AND e.project_id=$1
+            WHERE EXISTS (
+              SELECT 1 FROM jsonb_array_elements(k.content->'sourceRefs') s
+              JOIN versions v ON s->>'kind'='requirementVersion' AND s->>'requirementVersionId'=v.id::text
+            )) "knowledgeRevisions"
+        FROM app.requirements r WHERE r.project_id=$1 AND r.id=$2`,
+        [projectId, id],
+      );
+      if (!rows[0]) throw absent();
+      return requirementDeletionReferencesSchema.parse(rows[0]);
     });
   }
   async preview(actor: ActorContext, projectId: string, id: string) {

@@ -48,6 +48,22 @@
 .night-api-library .api-library-results .ant-btn-link:hover {
   color: var(--accent);
 }
+.night-api-query[data-preview] .api-library-results {
+  max-height: clamp(175px, 30vh, 340px);
+  overflow: auto;
+}
+.night-api-query
+  .api-library-results
+  .night-api-active-row
+  > td.ant-table-cell {
+  background: var(--accent-soft);
+}
+.night-api-query .night-api-active-row .night-api-name .ant-btn-link {
+  color: var(--accent);
+}
+.night-api-library .api-catalog-section-head code {
+  overflow-wrap: anywhere;
+}
 .night-api-library .api-library-group-head small {
   white-space: nowrap;
 }
@@ -76,8 +92,7 @@
 .night-api-catalog-tabs > .ant-tabs-nav::before {
   border: 0;
 }
-.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-nav-list,
-.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-nav-list {
   gap: 2px;
   padding: 3px;
   border-radius: 9px;
@@ -88,11 +103,6 @@
   .night-api-catalog-tabs.ant-tabs
   > .ant-tabs-nav
   .ant-tabs-nav-list
-  .ant-tabs-tab,
-.night-api-desk
-  .api-proto-fields
-  .request-section-tabs
-  > .ant-tabs-nav
   .ant-tabs-tab {
   padding: 4px 10px;
   margin: 0;
@@ -100,15 +110,18 @@
   border-radius: 6px;
   transition: background 0.15s ease;
 }
-.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-tab-active,
-.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-tab-active {
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-tab-active {
   background: var(--accent-soft);
 }
-.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-ink-bar,
-.night-api-desk .request-section-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
+.night-api-catalog-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
   display: none;
 }
 .night-api-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 .night-shell
@@ -180,7 +193,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 6px 18px;
+  padding: 4px 18px;
   background: var(--sidebar);
   gap: 8px;
   border-bottom: 1px solid var(--line);
@@ -282,18 +295,54 @@
   padding-bottom: 9px;
   border-bottom: 1px solid var(--line);
 }
-.night-api-desk .request-section-tabs > .ant-tabs-nav::before {
-  border: 0;
-}
-.night-api-desk .api-proto-fields .request-section-tabs > .ant-tabs-nav {
-  margin-bottom: 12px;
-}
 .night-api-desk .api-proto-pane-foot {
   max-height: 40%;
   overflow: auto;
 }
-.night-api-desk .api-proof-scroll .ant-tabs-tab + .ant-tabs-tab {
-  margin-left: 14px;
+.night-api-desk .api-case-actions {
+  display: grid;
+  row-gap: 2px;
+}
+.night-api-desk .api-case-actions > .ant-btn {
+  justify-content: flex-start;
+  min-height: 36px;
+  padding-inline: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.night-api-desk .api-case-actions .ico {
+  width: 16px;
+  height: 16px;
+}
+.night-api-desk .api-case-actions .ant-btn:not(:disabled):hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+.night-api-desk .api-diagnostic-controls {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 8px;
+}
+.night-api-desk .api-diagnostic-controls > :is(.ant-select, .row, small) {
+  grid-column: 1/-1;
+  width: 100%;
+  min-width: 0;
+}
+.night-api-desk .api-diagnostic-controls .ant-btn {
+  height: 32px;
+  font-size: 13px;
+}
+.night-api-desk .api-diagnostic-controls > .row {
+  color: var(--muted);
+  font-size: 12px;
+}
+.night-api-desk .api-workbench-evidence > .api-proto-pane-foot {
+  max-height: 48%;
+}
+.night-api-desk .api-workbench-evidence > .api-proto-pane-foot .ant-select {
+  min-height: 32px;
 }
 .night-api-desk .api-proto-attempts {
   max-height: 19%;

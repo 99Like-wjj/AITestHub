@@ -13,10 +13,17 @@ import {
   OverviewDistribution,
   RunRate,
   type RunRecord,
+  type Outcome,
 } from './overview-distribution';
 import { ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import './night-overview.css';
-export function OverviewPage({ project }: { project: Project }) {
+export function OverviewPage({
+  project,
+  onNotifications,
+}: {
+  project: Project;
+  onNotifications: () => void;
+}) {
   const [data, setData] = useState<z.infer<
     typeof projectOverviewSchema
   > | null>(null);
@@ -86,11 +93,11 @@ export function OverviewPage({ project }: { project: Project }) {
     }
     review(data?.stats.pendingApiCases ? 'API' : 'UI');
   };
-  const open = (run: RunRecord) =>
+  const open = (run: RunRecord, originalOutcome?: Outcome) =>
     go(
       'reports',
       run.reportId
-        ? { reportId: run.reportId, kind: run.kind }
+        ? { reportId: run.reportId, kind: run.kind, originalOutcome }
         : { runId: run.runId, kind: run.kind },
     );
   const stats = data?.stats;
@@ -151,7 +158,7 @@ export function OverviewPage({ project }: { project: Project }) {
       name: '结果待补传',
       icon: <AppIcon name="file" />,
       value: work?.incompleteDeliveries,
-      click: () => go('reports'),
+      click: () => go('reports', { attention: 'pending' }),
     },
   ];
   return (
@@ -211,13 +218,22 @@ export function OverviewPage({ project }: { project: Project }) {
           <section className="card night-tasks">
             <div className="night-block-head">
               <h2>我的待办</h2>
-              <Button
-                type="text"
-                aria-label="刷新概览"
-                title="刷新概览"
-                onClick={() => setRefresh((v) => v + 1)}
-                icon={<ReloadOutlined />}
-              />
+              <div className="night-task-tools">
+                <Button
+                  type="text"
+                  aria-label="查看通知"
+                  title="查看通知"
+                  onClick={onNotifications}
+                  icon={<AppIcon name="bell" />}
+                />
+                <Button
+                  type="text"
+                  aria-label="刷新概览"
+                  title="刷新概览"
+                  onClick={() => setRefresh((v) => v + 1)}
+                  icon={<ReloadOutlined />}
+                />
+              </div>
             </div>
             {tasks.map((item) => (
               <button
@@ -233,7 +249,7 @@ export function OverviewPage({ project }: { project: Project }) {
               </button>
             ))}
           </section>
-          <section className="card">
+          <section className="card night-recent">
             <div className="night-block-head">
               <h2>最近执行</h2>
               <Button type="link" size="small" onClick={() => go('reports')}>
@@ -245,7 +261,17 @@ export function OverviewPage({ project }: { project: Project }) {
               <button
                 key={run.runId}
                 className="night-entry"
-                title={run.runId}
+                title={[
+                  run.runId,
+                  run.name,
+                  run.environment.name,
+                  formatBeijingTime(run.startedAt ?? run.createdAt, true),
+                  run.executionProvenance === 'protocol-synthetic'
+                    ? '合成协议结果，非真实 UI 执行'
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
                 onClick={() => open(run)}
                 aria-label={
                   (run.reportId ? '查看报告' : '查看进度') + ' · ' + run.name
@@ -268,11 +294,17 @@ export function OverviewPage({ project }: { project: Project }) {
                     </time>{' '}
                     · {run.environment.name}
                     {run.deliveryStatus === 'incomplete' ? ' · 待补传' : ''}
-                    {run.executionProvenance === 'protocol-synthetic'
-                      ? ' · 合成协议结果，非真实 UI 执行'
-                      : ''}
                   </small>
                 </span>
+                {run.executionProvenance === 'protocol-synthetic' && (
+                  <span
+                    className="night-provenance-note"
+                    title="合成协议结果，非真实 UI 执行"
+                    aria-label="合成协议结果，非真实 UI 执行"
+                  >
+                    合成
+                  </span>
+                )}
                 <RunRate run={run} />
                 <span
                   className={

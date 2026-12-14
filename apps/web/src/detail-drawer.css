@@ -5,11 +5,14 @@
 }
 
 .ant-drawer .ath-detail-drawer .ant-drawer-header {
-  min-height: 0;
+  flex: none;
+  min-height: max-content;
+  height: auto;
   padding: 14px 17px;
 }
 
 .ant-drawer .ath-detail-drawer .ant-drawer-header-title,
+.ant-drawer .ath-detail-drawer .ant-drawer-title,
 .detail-drawer-heading {
   min-width: 0;
 }
@@ -39,6 +42,7 @@
 }
 
 .ant-drawer .ath-detail-drawer .ant-drawer-close {
+  flex: none;
   width: auto;
   height: auto;
   min-height: 32px;
@@ -50,6 +54,8 @@
 }
 
 .ant-drawer .ath-detail-drawer .ant-drawer-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 15px 17px;
 }
 

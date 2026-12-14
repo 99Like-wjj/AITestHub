@@ -1,3 +1,4 @@
+import { ApiSectionTabs } from './api-section-tabs';
 import { NightPaneGrip } from './night-pane';
 import { apiInputLabel, describeApiInputError } from './api-input-feedback';
 import {
@@ -12,7 +13,6 @@ import {
   Modal,
   Select,
   Space,
-  Tabs,
   Typography,
 } from 'antd';
 import {
@@ -91,17 +91,17 @@ function RequestSections({
     'settings',
   ];
   const labels: Record<string, string> = {
-    parameters: 'Params',
-    headers: 'Headers',
-    cookies: 'Cookies',
-    configuration: 'Auth',
-    body: 'Body',
+    parameters: '参数',
+    headers: '请求头',
+    cookies: '会话注入',
+    configuration: '认证',
+    body: '请求体',
     preScript: '前置',
     postScript: '后置',
     settings: '设置',
   };
   return workbench ? (
-    <Tabs
+    <ApiSectionTabs
       className="request-section-tabs"
       activeKey={selected}
       onChange={setSelected}
@@ -239,7 +239,11 @@ export function ApiCaseFields({
   onPreviewEnvironmentChange,
   upstreamRequests = [],
   preparationVariables,
-  onSingleDiagnostic,
+  onDiagnostic,
+  diagnosticBlock,
+  noEnabledRows,
+  workspaceActions,
+  initialRevisions,
   ruleFocus,
   workspacePanels,
   workspaceSummary,
@@ -259,7 +263,11 @@ export function ApiCaseFields({
   onPreviewEnvironmentChange?: (id: string | undefined) => void;
   upstreamRequests?: readonly DraftRequest[];
   preparationVariables?: ApiPreparationVariables | undefined;
-  onSingleDiagnostic?: (stepId: string) => void;
+  onDiagnostic?: (stepId?: string) => void;
+  diagnosticBlock?: string | undefined;
+  noEnabledRows?: boolean;
+  workspaceActions?: ReactNode;
+  initialRevisions?: boolean;
   workspacePanels?: {
     data: ReactNode;
     revisions: ReactNode;
@@ -286,8 +294,12 @@ export function ApiCaseFields({
       (stepPreference && storedExplorerSetting(stepPreference)) ||
       value.requests[0]?.stepId,
   );
-  const [activePane, setActivePane] = useState<ApiPane>('request');
-  const [openedPanes, setOpenedPanes] = useState(new Set<ApiPane>());
+  const [activePane, setActivePane] = useState<ApiPane>(
+    initialRevisions ? 'revisions' : 'request',
+  );
+  const [openedPanes, setOpenedPanes] = useState(
+    new Set<ApiPane>(initialRevisions ? ['revisions'] : []),
+  );
   const showPane = (pane: ApiPane) => {
     setActivePane(pane);
     if (pane !== 'request' && !openedPanes.has(pane))
@@ -864,15 +876,6 @@ export function ApiCaseFields({
             >
               请求预览
             </Button>
-            {onSingleDiagnostic && (
-              <Button
-                size="small"
-                disabled={disabled}
-                onClick={() => onSingleDiagnostic(request.stepId)}
-              >
-                单步诊断
-              </Button>
-            )}
           </Space>
         )}
         <RequestSections
@@ -1550,7 +1553,7 @@ export function ApiCaseFields({
             },
             {
               key: 'extractors',
-              label: `变量提取 · ${request.extractors.length}`,
+              label: `提取 · ${request.extractors.length}`,
               children: (
                 <Space direction="vertical" style={{ width: '100%' }}>
                   {request.extractors.map((extractor, at) => (
@@ -1815,7 +1818,73 @@ export function ApiCaseFields({
     } as const;
     return (
       <div className="api-proto-fields">
-        {environmentHost && createPortal(environmentControl, environmentHost)}
+        {environmentHost &&
+          createPortal(
+            <div className="api-diagnostic-controls">
+              {environmentControl}
+              {onDiagnostic && (
+                <>
+                  <Button
+                    size="small"
+                    icon={<AppIcon name="play" />}
+                    disabled={
+                      disabled ||
+                      !selectedEnvironment ||
+                      !currentStep ||
+                      noEnabledRows ||
+                      activePane !== 'request'
+                    }
+                    onClick={() => {
+                      if (currentStep) onDiagnostic(currentStep);
+                    }}
+                  >
+                    单步诊断
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<AppIcon name="play" />}
+                    disabled={
+                      disabled || !selectedEnvironment || !!diagnosticBlock
+                    }
+                    onClick={() => onDiagnostic()}
+                  >
+                    完整调试
+                  </Button>
+                  {diagnosticBlock && <small>{diagnosticBlock}</small>}
+                  {!configurationLoading && !environments.length && (
+                    <div className="row wrap">
+                      <span>
+                        {configurationError
+                          ? '未取得可用环境'
+                          : '没有启用的环境'}
+                      </span>
+                      <Button
+                        type="link"
+                        size="small"
+                        href={
+                          '#settings?projectId=' + encodeURIComponent(projectId)
+                        }
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        配置环境
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={disabled}
+                        onClick={() =>
+                          setConfigurationRefresh((count) => count + 1)
+                        }
+                      >
+                        刷新环境
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>,
+            environmentHost,
+          )}
         <aside
           className="api-proto-pane api-sequence-pane"
           aria-label="执行编排"
@@ -1911,6 +1980,7 @@ export function ApiCaseFields({
               </button>
             ))}
             <div className="api-proto-small-label">用例设置</div>
+            {workspaceActions}
             {paneOrder.map((pane) =>
               panels[pane] ? (
                 <button

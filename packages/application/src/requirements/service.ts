@@ -211,7 +211,14 @@ export class RequirementService {
       ),filtered AS MATERIALIZED(
         SELECT b.* FROM base b WHERE ($3='all' OR EXISTS(SELECT 1 FROM app.requirement_participants rp WHERE rp.project_id=$1 AND rp.requirement_id=b.id AND rp.user_id=$4 AND rp.active))
         AND ($5='all' OR ($5='inactive' AND b.inactive) OR ($5='inProgress' AND b.lifecycle='inProgress' AND NOT b.inactive) OR ($5='archived' AND b.archived_at IS NOT NULL))
-        AND ($6='' OR position(lower($6) in lower(b.title||' '||COALESCE(b.business_number,'')||' '||b.id::text))>0)
+        AND ($6='' OR position(lower($6) in lower(b.title||' '||COALESCE(b.business_number,'')||' '||b.id::text))>0
+          OR EXISTS (
+            SELECT 1 FROM app.requirement_participants rp
+            JOIN app.project_members m ON m.project_id=rp.project_id AND m.user_id=rp.user_id AND m.active
+            JOIN app.users u ON u.id=rp.user_id AND u.active
+            WHERE rp.project_id=$1 AND rp.requirement_id=b.id AND rp.active
+              AND position(lower($6) in lower(u.display_name))>0
+          ))
       ),total AS(SELECT count(*)::text total FROM filtered),page AS(
         SELECT * FROM filtered ORDER BY CASE WHEN lifecycle='inProgress' THEN CASE WHEN inactive THEN 1 ELSE 0 END ELSE 2 END,business_updated_at DESC,id LIMIT $7 OFFSET $8
       )SELECT page.*,total.total,

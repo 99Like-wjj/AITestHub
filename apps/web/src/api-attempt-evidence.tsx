@@ -3,12 +3,11 @@ import {
   Alert,
   App,
   Button,
-  Dropdown,
+  Segmented,
   Input,
   Modal,
   Select,
   Space,
-  Tabs,
   Tag,
 } from 'antd';
 import { z } from 'zod';
@@ -17,6 +16,8 @@ import {
   type JsonValue,
 } from '../../../packages/contracts/src/api-execution';
 import { variableNameSchema } from '../../../packages/contracts/src/domain';
+import { ApiSectionTabs } from './api-section-tabs';
+import { EditorDrawer } from './editor-drawer';
 import { isolatedHtml } from './file-channel';
 
 type Attempt = z.infer<typeof apiAttemptDetailSchema>['attempt'];
@@ -142,7 +143,11 @@ export function ApiAttemptEvidence({
 
   const request = safeHttp.safeParse(attempt.request_safe);
   const fields =
-    response && onRule && attempt.phase === 'business' && response.status
+    response &&
+    onRule &&
+    attempt.phase === 'business' &&
+    attempt.state === 'completed' &&
+    response.status
       ? responseFields(response.body)
       : [];
 
@@ -178,7 +183,8 @@ export function ApiAttemptEvidence({
     setError(undefined);
   }
   function appendRule() {
-    if (!ruleKind || !fields.some((field) => field.value === path)) return;
+    if (!onRule || !ruleKind || !fields.some((field) => field.value === path))
+      return;
     let rule: ResponseRule;
     if (ruleKind === 'extractor') {
       const variable = variableNameSchema.safeParse(name.trim());
@@ -198,7 +204,7 @@ export function ApiAttemptEvidence({
         return;
       }
     }
-    const failure = onRule?.(rule);
+    const failure = onRule(rule);
     if (failure) {
       setError(failure);
       return;
@@ -208,8 +214,7 @@ export function ApiAttemptEvidence({
 
   return (
     <>
-      <Tabs
-        size="small"
+      <ApiSectionTabs
         items={[
           {
             key: 'response',
@@ -257,41 +262,15 @@ export function ApiAttemptEvidence({
                 )}
                 <pre className="message-code">{responseText}</pre>
                 {fields.length > 0 && (
-                  <details>
-                    <summary>响应字段 · {fields.length} 项</summary>
-                    <ul className="api-response-fields">
-                      {fields.map((field) => (
-                        <li key={field.value}>
-                          <Dropdown
-                            classNames={{ root: 'compact-action-menu' }}
-                            trigger={['hover', 'click']}
-                            menu={{
-                              items: [
-                                {
-                                  key: 'assertion',
-                                  label: '生成断言草稿',
-                                  onClick: () => openRule('assertion', field),
-                                },
-                                {
-                                  key: 'extractor',
-                                  label: '生成提取草稿',
-                                  onClick: () => openRule('extractor', field),
-                                },
-                              ],
-                            }}
-                          >
-                            <Button
-                              size="small"
-                              type="text"
-                              aria-haspopup="menu"
-                            >
-                              {field.label}
-                            </Button>
-                          </Dropdown>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
+                  <Button
+                    block
+                    onClick={() => {
+                      const first = fields[0];
+                      if (first) openRule('assertion', first);
+                    }}
+                  >
+                    生成断言或提取草稿
+                  </Button>
                 )}
                 <details>
                   <summary>安全响应头</summary>
@@ -424,17 +403,34 @@ export function ApiAttemptEvidence({
           value={copyFallback}
         />
       </Modal>
-      <Modal
-        title={ruleKind === 'assertion' ? '生成断言草稿' : '生成提取草稿'}
-        open={ruleKind !== undefined}
+      <EditorDrawer
+        width={590}
+        title="生成断言或提取草稿"
+        open={ruleKind !== undefined && fields.length > 0}
         onCancel={() => setRuleKind(undefined)}
         onOk={appendRule}
         okText="添加到工作草稿"
       >
         <div className="stack">
-          <p className="caption">字段来源：本次脱敏响应</p>
+          <p className="caption">从本次脱敏响应选择字段和用途。</p>
+          <Segmented
+            aria-label="草稿用途"
+            value={ruleKind ?? 'assertion'}
+            options={[
+              { value: 'assertion', label: '生成断言草稿' },
+              { value: 'extractor', label: '生成提取草稿' },
+            ]}
+            onChange={(next) => {
+              if (next === 'assertion' || next === 'extractor') {
+                setRuleKind(next);
+                setError(undefined);
+              }
+            }}
+          />
           <Select
             aria-label="响应字段"
+            showSearch
+            optionFilterProp="label"
             value={path}
             options={fields}
             onChange={(value) => {
@@ -447,18 +443,24 @@ export function ApiAttemptEvidence({
             }}
           />
           {ruleKind === 'assertion' ? (
-            <Input
-              aria-label="JSON 期望值"
-              value={expected}
-              onChange={(event) => setExpected(event.target.value)}
-            />
+            <label>
+              JSON 期望值
+              <Input
+                aria-label="JSON 期望值"
+                value={expected}
+                onChange={(event) => setExpected(event.target.value)}
+              />
+            </label>
           ) : (
             <>
-              <Input
-                aria-label="提取变量名称"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
+              <label>
+                提取变量名称
+                <Input
+                  aria-label="提取变量名称"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
               <label>
                 <input
                   type="checkbox"
@@ -471,7 +473,7 @@ export function ApiAttemptEvidence({
           )}
           {error && <Alert type="error" showIcon title={error} />}
         </div>
-      </Modal>
+      </EditorDrawer>
     </>
   );
 }

@@ -153,8 +153,7 @@
 .ui-case-reader-content {
   padding: 15px 19px 22px;
 }
-.ui-case-reading-meta,
-.ui-case-review-summary {
+.ui-case-reading-meta {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -164,16 +163,7 @@
 .ui-case-reading-meta {
   flex-wrap: wrap;
 }
-.ui-case-review-summary {
-  justify-content: space-between;
-}
-.ui-case-revision-controls {
-  margin-block: 2px 0;
-}
-.ui-case-reader-content .ui-case-revision-controls b {
-  color: var(--muted);
-  font-size: 12px;
-}
+
 .ui-case-step-text {
   display: grid;
   grid-template-columns: 23px minmax(0, 1fr);
@@ -463,7 +453,7 @@
   cursor: pointer;
 }
 
-.ui-case-selected-list ul {
+.ui-case-batch-actions .ui-case-selected-list ul {
   z-index: 2;
   position: absolute;
   inset-inline-end: 0;
@@ -482,10 +472,6 @@
 .ui-case-opinion-editor {
   display: grid;
   gap: 8px;
-}
-.ui-case-review-current {
-  display: grid;
-  gap: 5px;
 }
 .ui-case-last-editor {
   color: var(--muted);

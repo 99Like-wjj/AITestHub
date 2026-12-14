@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { compactSelectAlign } from './compact-select';
 import { useState } from 'react';
 import {
@@ -6,7 +7,6 @@ import {
   Drawer,
   Form,
   Input,
-  Modal,
   Select,
   Space,
   Table,
@@ -70,6 +70,7 @@ type PendingCommand = {
 };
 
 export function AgentSchedules() {
+  const [changed, setChanged] = useState(false);
   const confirm = useConfirmation();
   const [form] = Form.useForm<FormValues>();
   const kind = Form.useWatch('kind', form);
@@ -353,28 +354,34 @@ export function AgentSchedules() {
       setBusy(false);
     }
   }
+  const status = (
+    <>
+      {' '}
+      {error && !pending && <Alert type="error" title={error} showIcon />}
+      {pending && (
+        <Alert
+          type="warning"
+          title="计划提交结果待核对"
+          description={
+            <Space>
+              {error && <Typography.Text>{error}</Typography.Text>}
+              <details>
+                <summary>提交标识</summary>
+                <code>{pending.key}</code>
+              </details>
+              <Button loading={busy} onClick={() => void receipt()}>
+                查询原提交
+              </Button>
+            </Space>
+          }
+        />
+      )}
+    </>
+  );
   return (
     <section aria-label="提醒与定时任务">
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        {error && !pending && <Alert type="error" title={error} showIcon />}
-        {pending && (
-          <Alert
-            type="warning"
-            title="计划提交结果待核对"
-            description={
-              <Space>
-                {error && <Typography.Text>{error}</Typography.Text>}
-                <details>
-                  <summary>提交标识</summary>
-                  <code>{pending.key}</code>
-                </details>
-                <Button loading={busy} onClick={() => void receipt()}>
-                  查询原提交
-                </Button>
-              </Space>
-            }
-          />
-        )}
+        {!open && status}
         <Space>
           <Button
             type="primary"
@@ -412,6 +419,8 @@ export function AgentSchedules() {
         )}
         {list.error && <Alert type="error" showIcon title={list.error} />}
         <Table
+          className="preference-table"
+          tableLayout="fixed"
           rowKey="id"
           size="small"
           loading={list.loading}
@@ -419,9 +428,21 @@ export function AgentSchedules() {
           pagination={false}
           scroll={{ x: 700 }}
           columns={[
-            { title: '任务', dataIndex: 'title' },
+            {
+              title: '任务',
+              render: (_, r) => (
+                <span
+                  className="night-person-name"
+                  tabIndex={0}
+                  title={r.title}
+                >
+                  {r.title}
+                </span>
+              ),
+            },
             {
               title: '类型',
+              width: 84,
               render: (_, row) =>
                 row.kind === 'reminder'
                   ? '提醒'
@@ -431,10 +452,12 @@ export function AgentSchedules() {
             },
             {
               title: '状态',
+              width: 98,
               render: (_, row) => <Tag>{labels[row.state]}</Tag>,
             },
             {
               title: '下一次',
+              width: 150,
               render: (_, row) =>
                 row.nextPoint ? (
                   <>
@@ -454,6 +477,7 @@ export function AgentSchedules() {
             },
             {
               title: '操作',
+              width: 225,
               render: (_, row) => (
                 <Space wrap>
                   <Button
@@ -509,16 +533,46 @@ export function AgentSchedules() {
           onChange={list.setPage}
         />
       </Space>
-      <Modal
+      <EditorDrawer
+        width={620}
         open={open}
         title={editing ? '编辑定时任务' : '新建提醒或定时任务'}
         onCancel={() => {
-          if (!busy && !pending) setOpen(false);
+          if (busy || pending) return;
+          if (changed)
+            confirm({
+              title: '放弃未保存的修改？',
+              content: '定时任务尚未保存。',
+              okText: '放弃',
+              cancelText: '继续编辑',
+              onOk: () => setOpen(false),
+            });
+          else setOpen(false);
         }}
-        footer={null}
+        footer={
+          <>
+            <Button
+              disabled={busy || Boolean(pending)}
+              onClick={() => void previewTime()}
+            >
+              预览时点
+            </Button>
+            <Button
+              type="primary"
+              disabled={Boolean(pending)}
+              loading={busy}
+              onClick={() => form.submit()}
+            >
+              保存计划
+            </Button>
+          </>
+        }
+        afterClose={() => setChanged(false)}
         destroyOnHidden
       >
+        {status}
         <Form
+          onValuesChange={() => setChanged(true)}
           form={form}
           layout="vertical"
           onFinish={(values) => void save(values)}
@@ -677,12 +731,6 @@ export function AgentSchedules() {
               )}
             </>
           )}
-          <Space>
-            <Button onClick={() => void previewTime()}>预览时点</Button>
-            <Button htmlType="submit" type="primary" loading={busy}>
-              保存计划
-            </Button>
-          </Space>
           {preview && (
             <Typography.Paragraph style={{ marginTop: 12 }}>
               {preview.points.map((p) => (
@@ -698,7 +746,7 @@ export function AgentSchedules() {
             </Typography.Paragraph>
           )}
         </Form>
-      </Modal>
+      </EditorDrawer>
       <Drawer
         open={Boolean(detail)}
         onClose={() => setDetail(undefined)}

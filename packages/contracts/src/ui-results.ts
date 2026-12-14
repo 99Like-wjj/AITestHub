@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { reportExecutionScopeSchema, reportScopeItemSchema } from './ui-archives.js';
 import { reportHandlingSchema } from './report-handling.js';
-import { reportProblemReviewScopeSchema } from './issues.js';
+import { reportProblemReviewScopeSchema, problemReviewRetestOutcomeSchema } from './issues.js';
 import {
 idSchema,
 commandIdSchema,
@@ -297,6 +297,10 @@ export const reportDetailSchema = z.strictObject({
     facts: reportFactsSchema,
     currentHandling: reportHandlingSchema,
     canReview: z.boolean().optional(),
+    humanRetests: z.array(z.strictObject({
+      revisionId: idSchema,
+      outcome: problemReviewRetestOutcomeSchema.exclude(['waiting']),
+    })).optional(),
     history: z.array(
       z.strictObject({
         id: idSchema,
@@ -347,13 +351,19 @@ export const executionRecordQuerySchema = z.strictObject({
   state: runStateSchema.optional(),
   search: z.string().trim().max(200).default(''),
 });
+const executionSourceSchema = z.enum(['manual', 'scheduled', 'localUi', 'retest','uiArchive']);
+export const executionRecordSearchSchema = executionRecordQuerySchema.extend({
+  executionSource: executionSourceSchema.optional(),
+  attention: z.enum(['pending','check']).optional(),
+  pendingRunIds: z.array(idSchema).max(201000).optional(),
+});
 export const executionRecordSchema = z.strictObject({
   runId: idSchema,
   reportId: idSchema.nullable(),
   reportRevisionId: idSchema.nullable(),
   name: z.string(),
   kind: z.enum(['UI', 'API']),
-  source: z.enum(['manual', 'scheduled', 'localUi', 'retest','uiArchive']),
+  source: executionSourceSchema,
   state: runStateSchema,
   environment: z.strictObject({ id: idSchema, name: z.string() }),
   productBuild: z.string().nullable(),
@@ -417,4 +427,8 @@ export const executionRecordListSchema = z.strictObject({
   pageSize: z.number().int().positive(),
   total: count,
   hasMore: z.boolean(),
+});
+
+export const executionRecordSearchResultSchema = executionRecordListSchema.extend({
+  records: z.array(executionRecordSchema.extend({ planId: idSchema.nullable() })),
 });

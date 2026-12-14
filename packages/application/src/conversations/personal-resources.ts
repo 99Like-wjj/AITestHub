@@ -1,10 +1,16 @@
+import { visibleResourceVersionsSql } from '../agent-workspace/file-center.js';
+import type { z } from 'zod';
+import type { personalResourcePageQuerySchema } from '../../../contracts/src/conversations.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import type { SqlExecutor } from '../../../persistence/src/database.js';
 import { requireProject } from '../access/policy.js';
 import { DomainError } from '../errors.js';
 import { personalActor, requirementTarget } from './common.js';
 
+type PageQuery = z.infer<typeof personalResourcePageQuerySchema>;
 export interface PersonalResourceFilters {
+  source?: PageQuery['source'];
+  type?: PageQuery['type'];
   projectId?: string | undefined;
   requirementId?: string | undefined;
   unassigned?: boolean | undefined;
@@ -17,6 +23,8 @@ type ResourceFilterParameters = readonly [
   requirementId: string | null,
   unassigned: boolean,
   query: string,
+  source: string | null,
+  type: string | null,
 ];
 
 export async function personalResourceFilterParameters(
@@ -49,6 +57,8 @@ export async function personalResourceFilterParameters(
     filters.requirementId ?? null,
     filters.unassigned ?? false,
     filters.query ?? '',
+    filters.source ?? null,
+    filters.type ?? null,
   ];
 }
 
@@ -66,7 +76,20 @@ const personalResourceFilter = `
       SELECT 1 FROM app.resource_references x JOIN app.ai_conversations v ON v.id=x.reference_id
       WHERE x.resource_id=f.id AND x.reference_type='conversation' AND v.owner_id=$1
         AND v.deleted_at IS NULL AND v.project_id IS NULL))
-    AND ($5='' OR position(lower($5) in lower(f.original_name))>0)`;
+    AND ($5='' OR position(lower($5) in lower(f.original_name))>0)
+    AND ($6::text IS NULL OR CASE WHEN $6='unlinked' THEN NOT EXISTS (
+      SELECT 1 FROM (${visibleResourceVersionsSql}) related WHERE related.resource_id=f.id
+    ) ELSE EXISTS (
+      SELECT 1 FROM (${visibleResourceVersionsSql}) related WHERE related.resource_id=f.id AND related.kind=$6
+    ) END)
+    AND ($7::text IS NULL OR $7 = CASE
+      WHEN f.media_type LIKE 'image/%' OR f.original_name ~* '[.](png|jpe?g|svg|bmp|webp|gif|avif)$' THEN 'image'
+      WHEN f.media_type LIKE 'video/%' OR f.media_type LIKE 'audio/%' OR f.original_name ~* '[.](mp4|mp3|mov|ogg|webm|wav)$' THEN 'media'
+      WHEN f.original_name ~* '[.](csv|tsv|xlsx?|ods)$' OR f.media_type IN ('text/csv','text/tab-separated-values','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') THEN 'table'
+      WHEN f.original_name ~* '[.](pdf|docx?|pptx?|odt|odp)$' OR f.media_type='application/pdf' THEN 'document'
+      WHEN f.original_name ~* '[.](zip|7z|gz|tar|rar)$' OR f.media_type='application/zip' THEN 'archive'
+      WHEN f.media_type LIKE 'text/%' OR f.media_type='application/json' OR f.original_name ~* '[.](txt|md|json|html?|xml|ya?ml|log|js|py|sql|ts)$' THEN 'text'
+      ELSE 'other' END)`;
 
 export async function countPersonalResources(
   tx: SqlExecutor,
@@ -113,14 +136,21 @@ export async function readPersonalResources(
     conversation_ids: string[];
     requirement_ids: string[];
     project_ids: string[];
+    workspace_links?: unknown;
   }>(
     `WITH selected AS (
        SELECT f.* FROM app.file_resources f ${personalResourceFilter}
-         AND ($6::timestamptz IS NULL OR (f.created_at,f.id)<($6,$7::uuid))
-       ORDER BY f.created_at DESC,f.id DESC LIMIT $8 OFFSET $9
+         AND ($8::timestamptz IS NULL OR (f.created_at,f.id)<($8,$9::uuid))
+       ORDER BY f.created_at DESC,f.id DESC LIMIT $10 OFFSET $11
      )
      SELECT f.id,f.original_name,f.media_type,f.declared_bytes::text,f.declared_sha256,f.status,f.created_at,f.verified_at,
        (SELECT count(*)::text FROM app.resource_references r WHERE r.resource_id=f.id) reference_count,
+       ${
+         'offset' in paging
+           ? `(SELECT coalesce(jsonb_agg(jsonb_build_object('entryId',related.entry_id,'kind',related.kind,'revision',related.revision) ORDER BY related.entry_id,related.revision DESC),'[]'::jsonb)
+        FROM (${visibleResourceVersionsSql}) related WHERE related.resource_id=f.id) workspace_links,`
+           : ''
+       }
        links.conversation_ids,links.requirement_ids,links.project_ids
      FROM selected f
      CROSS JOIN LATERAL (
@@ -144,6 +174,7 @@ export async function readPersonalResources(
     ],
   );
   return rows.map((file) => ({
+    ...('offset' in paging ? { workspaceLinks: file.workspace_links } : {}),
     id: file.id,
     originalName: file.original_name,
     mediaType: file.media_type,

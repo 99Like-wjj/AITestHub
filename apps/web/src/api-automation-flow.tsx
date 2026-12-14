@@ -10,6 +10,7 @@ import {
   Select,
 } from 'antd';
 import { z } from 'zod';
+import { EditorDrawer } from './editor-drawer';
 import {
   apiFlowNodes,
   apiFlowSchema,
@@ -699,10 +700,10 @@ export function ApiFlowEditor({
     );
   }
   return (
-    <Modal
+    <EditorDrawer
       title="执行流程"
       open
-      width={860}
+      width={850}
       onCancel={onClose}
       onOk={() => apply()}
       okText="应用编排"
@@ -710,7 +711,7 @@ export function ApiFlowEditor({
     >
       {error && <Alert type="error" title={error} showIcon />}
       {compose(nodes, setNodes, 0)}
-    </Modal>
+    </EditorDrawer>
   );
 }
 

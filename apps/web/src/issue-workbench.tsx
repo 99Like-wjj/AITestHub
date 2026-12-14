@@ -40,6 +40,7 @@ import {
 
 type Detail = z.infer<typeof issueDetailSchema>;
 interface Props {
+  adjacent?: React.ReactNode;
   data: Detail;
   project: Project;
   userId: string;
@@ -336,7 +337,7 @@ function IssueRounds({
   );
 }
 
-function IssueActions({
+function issueActions({
   data,
   project,
   userId,
@@ -488,28 +489,49 @@ function IssueActions({
     items: remaining.map(({ key, label }) => ({ key, label })),
     onClick: ({ key }) => remaining.find((item) => item.key === key)?.run(),
   };
-  return (
-    <Space wrap>
-      {secondary && <Button onClick={secondary.run}>{secondary.label}</Button>}
-      {primary && (
-        <Button type="primary" onClick={primary.run}>
-          {primary.label}
-        </Button>
-      )}
-      <Dropdown
-        classNames={{ root: 'compact-action-menu' }}
-        menu={menu}
-        trigger={['click']}
-      >
-        <Button
-          aria-label="更多操作"
-          title="更多操作"
-          loading={refreshing}
-          icon={<MoreOutlined />}
-        />
-      </Dropdown>
-    </Space>
+  const footer = choices.filter(
+    (item) => item.key === 'verification' || item.key === 'close',
   );
+  return {
+    footer: footer.length > 0 && (
+      <footer className="night-evidence-actions">
+        {footer.map((item) => (
+          <Button
+            key={item.key}
+            disabled={refreshing}
+            type={item.key === 'verification' ? 'primary' : 'default'}
+            onClick={item.run}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </footer>
+    ),
+    header: (
+      <Space wrap>
+        {secondary && (
+          <Button onClick={secondary.run}>{secondary.label}</Button>
+        )}
+        {primary && (
+          <Button type="primary" onClick={primary.run}>
+            {primary.label}
+          </Button>
+        )}
+        <Dropdown
+          classNames={{ root: 'compact-action-menu' }}
+          menu={menu}
+          trigger={['click']}
+        >
+          <Button
+            aria-label="更多操作"
+            title="更多操作"
+            loading={refreshing}
+            icon={<MoreOutlined />}
+          />
+        </Dropdown>
+      </Space>
+    ),
+  };
 }
 export function IssueWorkbench(props: Props) {
   const {
@@ -529,6 +551,7 @@ export function IssueWorkbench(props: Props) {
     tester = project.roles.includes('tester');
   const [infoClosed, setInfoClosed] = useState(false);
   const [sourceId, setSourceId] = useState<string>();
+  const actions = issueActions(props);
   const activeLink =
     data.resultLinks.find((link) => link.revisionId === sourceId) ??
     data.resultLinks[0];
@@ -551,7 +574,10 @@ export function IssueWorkbench(props: Props) {
           </div>
         </div>
         <div>
-          <IssueActions {...props} />
+          <div className="row wrap">
+            {actions.header}
+            {props.adjacent}
+          </div>
           {props.actionFeedback && (
             <div className="row wrap caption mt" role="status">
               <span>
@@ -635,52 +661,58 @@ export function IssueWorkbench(props: Props) {
             <h2>证据与附件</h2>
             {returnReport && <a href={returnReport}>返回来源测试报告</a>}
           </div>
-          {activeLink ? (
-            <LinkedResultEvidence
-              key={activeLink.resultId + activeLink.revisionId}
+          <div className="night-issue-evidence-scroll">
+            {activeLink ? (
+              <LinkedResultEvidence
+                key={activeLink.resultId + activeLink.revisionId}
+                projectId={project.id}
+                link={activeLink}
+                source={sources.get(activeLink.resultId)}
+                report={
+                  data.reviewEvidence?.find(
+                    (x) =>
+                      x.reportReview?.resultId === activeLink.resultId &&
+                      x.reportReview.resultRevisionId === activeLink.revisionId,
+                  )?.reportReview
+                }
+                items={data.evidence}
+                onOpen={onEvidence}
+              />
+            ) : !data.reviewEvidence?.length &&
+              !data.evidence.length &&
+              !data.descriptionFiles?.length ? (
+              <p className="night-issue-empty caption">
+                此缺陷没有关联的执行结果或附件。
+              </p>
+            ) : null}
+            {!activeLink && data.descriptionFiles?.length ? (
+              <div className="night-manual-files">
+                <h3>问题描述附件</h3>
+                {data.descriptionFiles.map((file) => (
+                  <Button
+                    key={file.fileId}
+                    type="link"
+                    onClick={() => onEvidence(file.fileId)}
+                  >
+                    {file.originalName}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            <HumanReviewEvidence
               projectId={project.id}
-              link={activeLink}
-              source={sources.get(activeLink.resultId)}
-              report={
-                data.reviewEvidence?.find(
-                  (x) =>
-                    x.reportReview?.resultId === activeLink.resultId &&
-                    x.reportReview.resultRevisionId === activeLink.revisionId,
-                )?.reportReview
-              }
-              items={data.evidence}
+              entries={data.reviewEvidence ?? []}
+              describeActor={describeActor}
               onOpen={onEvidence}
             />
-          ) : !data.reviewEvidence?.length &&
-            !data.evidence.length &&
-            !data.descriptionFiles?.length ? (
-            <p className="night-issue-empty caption">
-              此缺陷没有关联的执行结果或附件。
-            </p>
-          ) : null}
-          {!activeLink && data.descriptionFiles?.length ? (
-            <div className="night-manual-files">
-              <h3>问题描述附件</h3>
-              {data.descriptionFiles.map((file) => (
-                <Button
-                  key={file.fileId}
-                  type="link"
-                  onClick={() => onEvidence(file.fileId)}
-                >
-                  {file.originalName}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          <HumanReviewEvidence
-            projectId={project.id}
-            entries={data.reviewEvidence ?? []}
-            describeActor={describeActor}
-            onOpen={onEvidence}
-          />
-          {!!data.evidence.length && (
-            <IssueEvidenceFiles items={data.evidence} onEvidence={onEvidence} />
-          )}
+            {!!data.evidence.length && (
+              <IssueEvidenceFiles
+                items={data.evidence}
+                onEvidence={onEvidence}
+              />
+            )}
+          </div>
+          {actions.footer}
         </section>
         <NightPaneGrip
           side="right"

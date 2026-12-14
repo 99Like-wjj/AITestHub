@@ -1,3 +1,6 @@
+import { EditorDrawer } from './editor-drawer';
+import { formatBeijingTime } from './beijing-time';
+import { Segmented } from 'antd';
 import { ResultListState } from './result-list';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -212,11 +215,13 @@ function EditDialog({
   }
   return (
     <>
-      <Dialog
+      <EditorDrawer
+        open
         title={title}
-        busy={command.pending}
-        wide={wide}
-        onClose={close}
+        rootClassName="external-mcp-page"
+        confirmLoading={command.pending}
+        width={wide ? 780 : 540}
+        onCancel={close}
         footer={
           <>
             <button className="btn" disabled={command.pending} onClick={close}>
@@ -238,7 +243,7 @@ function EditDialog({
           <summary>原操作标识</summary>
           <span className="mono">{command.commandId}</span>
         </details>
-      </Dialog>
+      </EditorDrawer>
       {discard && (
         <Dialog
           title="有未保存修改"
@@ -422,7 +427,9 @@ function ServiceEditor({
   }
   return (
     <EditDialog
-      title="远程 MCP 服务"
+      title={
+        existing ? `编辑外部 MCP 服务 · ${existing.name}` : '添加外部 MCP 服务'
+      }
       command={command}
       dirty={JSON.stringify(draft) !== JSON.stringify(initial)}
       onClose={onClose}
@@ -569,7 +576,7 @@ export function ExternalMcpAdminSettings() {
       <div className="between mt">
         <h3>外部 MCP 服务</h3>
         <button className="btn small primary" onClick={() => setEditing(null)}>
-          添加服务
+          添加外部 MCP 服务
         </button>
       </div>
       {error && (
@@ -960,6 +967,15 @@ export function ExternalMcpInvocationsPanel({
   onResolved?: () => void;
   inline?: boolean;
 }) {
+  const [group, setGroup] = useState<'todo' | 'history' | 'lookup'>('todo');
+  const [selected, setSelected] = useState<string>();
+  const [lookup, setLookup] = useState('');
+  const [lookupIssue, setLookupIssue] = useState('');
+  const standalone = !inline && !taskId && !conversationId;
+  useEffect(() => {
+    setSelected(invocationId);
+    if (invocationId) setGroup('lookup');
+  }, [invocationId]);
   const [publicReviews, setPublicReviews] = useState<Record<string, string>>(
     {},
   );
@@ -997,7 +1013,7 @@ export function ExternalMcpInvocationsPanel({
           ]
         : (
             await api(
-              `${base}/invocations?${new URLSearchParams({ ...(taskId ? { taskId } : {}), ...(conversationId ? { conversationId } : {}), pendingOnly: String(pendingOnly) })}`,
+              `${base}/invocations?${new URLSearchParams({ ...(taskId ? { taskId } : {}), ...(conversationId ? { conversationId } : {}), pendingOnly: String(pendingOnly), ...(standalone && group !== 'lookup' ? { group } : {}) })}`,
               signal ? { signal } : {},
               externalInvocationListSchema,
             )
@@ -1075,9 +1091,14 @@ export function ExternalMcpInvocationsPanel({
     setPublicReviews({});
     setLoading(true);
     setItems([]);
+    if (standalone && group === 'lookup' && !invocationId) {
+      setLoading(false);
+      setError('');
+      return () => abort.abort();
+    }
     void load(abort.signal);
     return () => abort.abort();
-  }, [taskId, conversationId, invocationId, pendingOnly]);
+  }, [taskId, conversationId, invocationId, pendingOnly, group]);
   useEffect(
     () =>
       subscribeIdentityChanges(() => {
@@ -1114,7 +1135,7 @@ export function ExternalMcpInvocationsPanel({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [conversationId, taskId, invocationId, pendingOnly]);
+  }, [conversationId, taskId, invocationId, pendingOnly, group]);
   useEffect(() => {
     if (!items.some((item) => item.state === 'dispatching')) return;
     const timer = window.setInterval(() => void load(), 2500);
@@ -1125,6 +1146,7 @@ export function ExternalMcpInvocationsPanel({
     conversationId,
     invocationId,
     pendingOnly,
+    group,
   ]);
   async function decide(row: Invocation, decision: 'accept' | 'decline') {
     if (sending.current) return;
@@ -1212,6 +1234,171 @@ export function ExternalMcpInvocationsPanel({
     }
   }
   if (hideEmpty && !error && !items.length) return null;
+  const waiting = (i: Invocation) =>
+    ['waitingConsent', 'dispatching', 'unknown'].includes(i.state) ||
+    Boolean(unconfirmed[i.id]);
+  const rows = standalone
+    ? items.filter((i) =>
+        group === 'lookup'
+          ? Boolean(invocationId)
+          : group === 'todo'
+            ? waiting(i)
+            : !waiting(i),
+      )
+    : items;
+  const switchGroup = (next: typeof group) => {
+    setGroup(next);
+    setSelected(undefined);
+    setLookupIssue('');
+    if (invocationId && next !== 'lookup')
+      window.location.hash = 'external-mcp';
+  };
+  const selectedRows = standalone
+    ? items.filter((i) => i.id === selected)
+    : items;
+  const present = (row: Invocation) => (
+    <section className="card pad mt" key={row.id}>
+      <div className="between">
+        <div className="grow">
+          <h3>
+            {row.destinationName} / {row.toolName}
+          </h3>
+          <p className="caption">
+            {row.id} · {new Date(row.updatedAt).toLocaleString('zh-CN')}
+          </p>
+        </div>
+        <span className={`badge ${row.state === 'unknown' ? 'amber' : ''}`}>
+          {stateLabel[row.state]}
+        </span>
+      </div>
+      <p className="caption mt">
+        接收方：{row.endpoint}
+        <br />
+        固定目标：{row.projectId ?? '个人无项目'}
+        {row.operationTarget?.requirementId
+          ? ` · 需求 ${row.operationTarget.requirementId}`
+          : ''}
+        {row.operationTarget?.objectIds?.length
+          ? ` · 对象 ${row.operationTarget.objectIds.join('、')}`
+          : ''}
+        <br />
+        精确摘要：<span className="mono">{row.scopeDigest}</span>
+      </p>
+      <p className="caption mt">用途：{row.purpose || '原内容已按隐私删除'}</p>
+      {row.arguments !== null ? (
+        <details
+          className="mt"
+          open={!inline && row.state === 'waitingConsent'}
+        >
+          <summary>本次实际外发参数</summary>
+          <pre className="code mt">
+            {JSON.stringify(row.arguments, null, 2)}
+          </pre>
+        </details>
+      ) : (
+        <Notice>原参数已删除、来源失权或连接已变化，不能据旧摘要发送。</Notice>
+      )}
+      {row.state === 'waitingConsent' &&
+        canInlineExternalDecision({
+          inline,
+          taskId: row.taskId,
+          conversationId: row.conversationId,
+          ...(taskId ? { currentTaskId: taskId } : {}),
+          ...(conversationId ? { currentConversationId: conversationId } : {}),
+        }) && (
+          <>
+            {row.isPublicSearch && (
+              <label className="checkrow mt">
+                <input
+                  type="checkbox"
+                  checked={publicReviews[row.id] === row.scopeDigest}
+                  disabled={busy !== undefined || Boolean(unconfirmed[row.id])}
+                  onChange={(event) =>
+                    setPublicReviews((current) => ({
+                      ...current,
+                      [row.id]: event.target.checked ? row.scopeDigest : '',
+                    }))
+                  }
+                />
+                <span>
+                  我已核对实际搜索词「{row.publicQuery ?? '当前不可读取'}
+                  」，仅含通用公开信息，可交给上述服务检索。不会发送项目正文、私聊、附件或凭据；模式检查不能保证识别所有非公开内容。
+                </span>
+              </label>
+            )}
+            <div className="row wrap mt">
+              <button
+                className="btn primary"
+                disabled={
+                  busy !== undefined ||
+                  Boolean(unconfirmed[row.id]) ||
+                  row.arguments === null ||
+                  Boolean(
+                    row.isPublicSearch &&
+                    publicReviews[row.id] !== row.scopeDigest,
+                  )
+                }
+                onClick={() => void decide(row, 'accept')}
+              >
+                {inline ? '执行并同意此次外发' : '同意并发送这份内容'}
+              </button>
+              <button
+                className="btn"
+                disabled={busy !== undefined || Boolean(unconfirmed[row.id])}
+                onClick={() => void decide(row, 'decline')}
+              >
+                {inline ? '取消' : '拒绝外发'}
+              </button>
+            </div>
+          </>
+        )}
+      {row.state === 'dispatching' && !inline && row.taskId === null && (
+        <button
+          className="btn danger mt"
+          disabled={busy !== undefined || Boolean(unconfirmed[row.id])}
+          onClick={() => void cancel(row)}
+        >
+          取消后续等待
+        </button>
+      )}
+      {Boolean(unconfirmed[row.id]) && (
+        <Notice>
+          本人决定的回执尚未确认。已禁重复决定，只读刷新原记录；仍待决定不代表原请求未受理。
+        </Notice>
+      )}
+      {row.state === 'unknown' && (
+        <Notice>
+          已有发送意图但没有确定结果；关闭连接或取消不证明对方已回滚。只读查询原记录，不能换标识重放。
+        </Notice>
+      )}
+      {row.errorCode && (
+        <p className="caption mt">
+          回执代码：{row.errorCode} · 工具发送意图 {row.toolSends}
+          次（不代表对方实际完成）
+        </p>
+      )}
+      {row.result !== null && (
+        <details className="mt">
+          <summary>查看已保存的真实工具回执</summary>
+          <pre className="code mt">{JSON.stringify(row.result, null, 2)}</pre>
+        </details>
+      )}
+      <div className="row mt">
+        <button
+          className="btn small"
+          disabled={busy !== undefined}
+          onClick={() => void load()}
+        >
+          只读刷新原状态
+        </button>
+        {!inline && row.taskId !== null ? (
+          <span className="caption">
+            此调用属于对话，请在原AI回复下的操作卡核对并决定。
+          </span>
+        ) : null}
+      </div>
+    </section>
+  );
   return (
     <div
       className={`external-mcp-page${inline ? ' conversation-external-consent' : ''}`}
@@ -1229,164 +1416,108 @@ export function ExternalMcpInvocationsPanel({
         </Notice>
       )}
       {loading && <p className="caption mt">读取本人外部调用…</p>}
-      {!loading && !error && !items.length && (
+      {!standalone && !loading && !error && !items.length && (
         <p className="caption mt">没有当前可显示的外部调用提案。</p>
       )}
-      {items.map((row) => (
-        <section className="card pad mt" key={row.id}>
-          <div className="between">
-            <div className="grow">
-              <h3>
-                {row.destinationName} / {row.toolName}
-              </h3>
-              <p className="caption">
-                {row.id} · {new Date(row.updatedAt).toLocaleString('zh-CN')}
-              </p>
-            </div>
-            <span className={`badge ${row.state === 'unknown' ? 'amber' : ''}`}>
-              {stateLabel[row.state]}
-            </span>
-          </div>
-          <p className="caption mt">
-            接收方：{row.endpoint}
-            <br />
-            固定目标：{row.projectId ?? '个人无项目'}
-            {row.operationTarget?.requirementId
-              ? ` · 需求 ${row.operationTarget.requirementId}`
-              : ''}
-            {row.operationTarget?.objectIds?.length
-              ? ` · 对象 ${row.operationTarget.objectIds.join('、')}`
-              : ''}
-            <br />
-            精确摘要：<span className="mono">{row.scopeDigest}</span>
-          </p>
-          <p className="caption mt">
-            用途：{row.purpose || '原内容已按隐私删除'}
-          </p>
-          {row.arguments !== null ? (
-            <details
-              className="mt"
-              open={!inline && row.state === 'waitingConsent'}
+
+      {standalone && (
+        <>
+          <Segmented<'todo' | 'history' | 'lookup'>
+            value={group}
+            disabled={busy !== undefined}
+            onChange={switchGroup}
+            options={[
+              { value: 'todo', label: '待处理' },
+              { value: 'history', label: '已处理' },
+              { value: 'lookup', label: '查询原调用' },
+            ]}
+          />
+          {group === 'lookup' && (
+            <form
+              className="row mt wrap"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = lookup.trim();
+                if (!z.uuid().safeParse(target).success) {
+                  setLookupIssue('请输入完整的原调用 ID。');
+                  return;
+                }
+                setLookupIssue('');
+                if (target === invocationId) {
+                  setSelected(target);
+                  void load();
+                } else
+                  window.location.hash =
+                    'external-mcp?invocationId=' + encodeURIComponent(target);
+              }}
             >
-              <summary>本次实际外发参数</summary>
-              <pre className="code mt">
-                {JSON.stringify(row.arguments, null, 2)}
-              </pre>
-            </details>
-          ) : (
-            <Notice>
-              原参数已删除、来源失权或连接已变化，不能据旧摘要发送。
-            </Notice>
+              <input
+                aria-label="原调用 ID"
+                className="field grow"
+                placeholder="输入原调用 ID"
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+              />
+              <button className="btn" type="submit">
+                查询原调用
+              </button>
+              {lookupIssue && <Notice error>{lookupIssue}</Notice>}
+            </form>
           )}
-          {row.state === 'waitingConsent' &&
-            canInlineExternalDecision({
-              inline,
-              taskId: row.taskId,
-              conversationId: row.conversationId,
-              ...(taskId ? { currentTaskId: taskId } : {}),
-              ...(conversationId
-                ? { currentConversationId: conversationId }
-                : {}),
-            }) && (
-              <>
-                {row.isPublicSearch && (
-                  <label className="checkrow mt">
-                    <input
-                      type="checkbox"
-                      checked={publicReviews[row.id] === row.scopeDigest}
-                      disabled={
-                        busy !== undefined || Boolean(unconfirmed[row.id])
-                      }
-                      onChange={(event) =>
-                        setPublicReviews((current) => ({
-                          ...current,
-                          [row.id]: event.target.checked ? row.scopeDigest : '',
-                        }))
-                      }
-                    />
-                    <span>
-                      我已核对实际搜索词「{row.publicQuery ?? '当前不可读取'}
-                      」，仅含通用公开信息，可交给上述服务检索。不会发送项目正文、私聊、附件或凭据；模式检查不能保证识别所有非公开内容。
-                    </span>
-                  </label>
-                )}
-                <div className="row wrap mt">
-                  <button
-                    className="btn primary"
-                    disabled={
-                      busy !== undefined ||
-                      Boolean(unconfirmed[row.id]) ||
-                      row.arguments === null ||
-                      Boolean(
-                        row.isPublicSearch &&
-                        publicReviews[row.id] !== row.scopeDigest,
-                      )
-                    }
-                    onClick={() => void decide(row, 'accept')}
-                  >
-                    {inline ? '执行并同意此次外发' : '同意并发送这份内容'}
-                  </button>
-                  <button
-                    className="btn"
-                    disabled={
-                      busy !== undefined || Boolean(unconfirmed[row.id])
-                    }
-                    onClick={() => void decide(row, 'decline')}
-                  >
-                    {inline ? '取消' : '拒绝外发'}
-                  </button>
-                </div>
-              </>
-            )}
-          {row.state === 'dispatching' && !inline && row.taskId === null && (
-            <button
-              className="btn danger mt"
-              disabled={busy !== undefined || Boolean(unconfirmed[row.id])}
-              onClick={() => void cancel(row)}
-            >
-              取消后续等待
-            </button>
-          )}
-          {Boolean(unconfirmed[row.id]) && (
-            <Notice>
-              本人决定的回执尚未确认。已禁重复决定，只读刷新原记录；仍待决定不代表原请求未受理。
-            </Notice>
-          )}
-          {row.state === 'unknown' && (
-            <Notice>
-              已有发送意图但没有确定结果；关闭连接或取消不证明对方已回滚。只读查询原记录，不能换标识重放。
-            </Notice>
-          )}
-          {row.errorCode && (
-            <p className="caption mt">
-              回执代码：{row.errorCode} · 工具发送意图 {row.toolSends}
-              次（不代表对方实际完成）
+          {group !== 'lookup' && items.length === 100 && (
+            <p className="caption">
+              当前分类仅展示最近 100 条，可按原调用 ID 查询历史。
             </p>
           )}
-          {row.result !== null && (
-            <details className="mt">
-              <summary>查看已保存的真实工具回执</summary>
-              <pre className="code mt">
-                {JSON.stringify(row.result, null, 2)}
-              </pre>
-            </details>
+          {rows.length > 0 ? (
+            <div className="card night-call-list mt">
+              {rows.map((row) => (
+                <button
+                  className="night-call"
+                  key={row.id}
+                  onClick={() => setSelected(row.id)}
+                >
+                  <span>
+                    <strong>
+                      {row.destinationName} / {row.toolName}
+                    </strong>
+                    <small title={row.id}>
+                      {row.id.slice(-8)} ·{' '}
+                      {formatBeijingTime(row.updatedAt, true)}
+                    </small>
+                  </span>
+                  <span className="badge">{stateLabel[row.state]}</span>
+                  <span>{waiting(row) ? '核对' : '详情'} ›</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            !loading &&
+            !error && (
+              <p className="caption mt">
+                {group === 'lookup'
+                  ? '按原调用标识查找回执。'
+                  : '当前分类没有调用记录。'}
+              </p>
+            )
           )}
-          <div className="row mt">
-            <button
-              className="btn small"
-              disabled={busy !== undefined}
-              onClick={() => void load()}
-            >
-              只读刷新原状态
-            </button>
-            {!inline && row.taskId !== null ? (
-              <span className="caption">
-                此调用属于对话，请在原AI回复下的操作卡核对并决定。
-              </span>
-            ) : null}
-          </div>
-        </section>
-      ))}
+        </>
+      )}
+      {standalone ? (
+        <EditorDrawer
+          width={590}
+          title="外部调用详情"
+          open={selectedRows.length > 0}
+          rootClassName="external-mcp-page"
+          onCancel={() => setSelected(undefined)}
+          confirmLoading={busy !== undefined}
+          footer={null}
+        >
+          {selectedRows.map(present)}
+        </EditorDrawer>
+      ) : (
+        selectedRows.map(present)
+      )}
     </div>
   );
 }

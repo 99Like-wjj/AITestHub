@@ -28,6 +28,7 @@ import {
   taskAcceptedSchema,
   conversationCreatedSchema,
   personalResourcePageQuerySchema,
+  personalResourcePageSchema,
   type TaskState,
 } from '../../../contracts/src/conversations.js';
 import {
@@ -921,7 +922,7 @@ export class ConversationsService {
     });
   }
   async resourcesPage(actor: ActorContext, raw: unknown) {
-    const { query, projectId, scope, page, pageSize } =
+    const { query, projectId, scope, page, pageSize, source, type } =
       personalResourcePageQuerySchema.parse(raw);
     return this.db.transaction(async (tx) => {
       // The filtered count and page must describe the same set of resources.
@@ -930,6 +931,8 @@ export class ConversationsService {
         query,
         projectId,
         unassigned: scope === 'unassigned',
+        source,
+        type,
       });
       const total = await countPersonalResources(tx, filters);
       const offset = (page - 1) * pageSize;
@@ -940,7 +943,12 @@ export class ConversationsService {
               limit: pageSize,
               offset,
             });
-      return { resources, page, pageSize, total };
+      return personalResourcePageSchema.parse({
+        resources,
+        page,
+        pageSize,
+        total,
+      });
     });
   }
   async searchHistory(actor: ActorContext, raw: unknown) {

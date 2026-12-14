@@ -30,7 +30,7 @@ import {
   planDetailSchema,
   planImpactPreviewSchema,
   planListPageSchema,
-  planListEntrySchema,
+  planPageEntrySchema,
   planReceiptSchema,
   revisePlanInputSchema,
   renamePlanInputSchema,
@@ -81,6 +81,7 @@ type StartPreview = z.infer<typeof apiStartPreviewSchema>;
 type QueueReceipt = z.infer<typeof apiQueueReceiptSchema>;
 type Navigation = z.infer<typeof assetNavigationSchema>;
 type PlanHandoff = {
+  copy?: { name: string; environmentId: string; productBuild: string | null };
   kind: 'UI' | 'API';
   caseIds: string[];
   versionId: string | undefined;
@@ -93,6 +94,17 @@ function readPlanHandoff(projectId?: string): PlanHandoff | null {
   if (path !== 'plans') return null;
   const query = new URLSearchParams(search);
   const linkedProject = query.get('projectId');
+  if (
+    linkedProject === projectId &&
+    query.get('create') === 'API' &&
+    !query.has('caseId')
+  )
+    return {
+      kind: 'API',
+      caseIds: [],
+      versionId: undefined,
+      approvalBasis: [],
+    };
   const kind = query.get('kind');
   if (
     (linkedProject && linkedProject !== projectId) ||
@@ -297,9 +309,13 @@ function PlanEditor({
     setRefreshCaseIds([]);
     setCaseVisible(50);
     form.setFieldsValue({
-      name: plan?.name ?? '',
-      productBuild: plan?.productBuild ?? '',
-      ...(plan ? { environmentId: plan.environmentId } : {}),
+      name: plan?.name ?? handoff?.copy?.name ?? '',
+      productBuild: plan?.productBuild ?? handoff?.copy?.productBuild ?? '',
+      ...(plan
+        ? { environmentId: plan.environmentId }
+        : handoff?.copy
+          ? { environmentId: handoff.copy.environmentId }
+          : {}),
       ...(plan?.kind === 'UI'
         ? { requirementVersionId: plan.requirementVersionId }
         : {}),
@@ -352,6 +368,16 @@ function PlanEditor({
       .then(([data, map, configs, qualified, apiQualified]) => {
         if (!controller.signal.aborted) {
           setAssets(data);
+          if (
+            handoff?.copy &&
+            !configs.configurations.some(
+              (entry) =>
+                entry.id === handoff.copy?.environmentId &&
+                entry.content.kind === 'environment' &&
+                entry.content.active,
+            )
+          )
+            form.setFieldValue('environmentId', undefined);
           setNavigation(map);
           setEnvironments(configs.configurations);
           setEligibility(qualified.items);
@@ -366,7 +392,13 @@ function PlanEditor({
             const versionId =
               handoff.versionId ??
               candidates[0]?.requirementBasis?.currentVersionId;
-            if (kind === 'UI' && versionId)
+            if (
+              kind === 'UI' &&
+              versionId &&
+              map.requirements.some(
+                (req) => !req.archived && req.currentVersionId === versionId,
+              )
+            )
               form.setFieldValue('requirementVersionId', versionId);
             const expected = new Map(
               handoff.approvalBasis.map(({ caseId, approvalSnapshotId }) => [
@@ -379,7 +411,8 @@ function PlanEditor({
             );
             const selected = candidates.filter((item) =>
               kind === 'UI'
-                ? item.requirementBasis?.currentVersionId === versionId &&
+                ? form.getFieldValue('requirementVersionId') === versionId &&
+                  item.requirementBasis?.currentVersionId === versionId &&
                   current.get(item.id)?.eligible === true &&
                   current.get(item.id)?.approvedRevisionId ===
                     item.revisionId &&
@@ -522,10 +555,58 @@ function PlanEditor({
   const selectedMaterialNo = navigation.requirements
     .flatMap((requirement) => requirement.versions)
     .find((version) => version.id === selectedVersion)?.versionNo;
+  function isEligible(asset: Asset | ApiProjectAsset) {
+    if (kind === 'API') return apiReady.has(asset.id);
+    const qualification = eligibleUi.get(asset.id);
+    return (
+      qualification?.eligible === true &&
+      Boolean(qualification.approvalSnapshotId) &&
+      qualification.approvedRevisionId === asset.revisionId &&
+      (!handedOffApprovals.has(asset.id) ||
+        handedOffApprovals.get(asset.id) === qualification.approvalSnapshotId)
+    );
+  }
+  const namesById = new Map(assets.map((asset) => [asset.id, asset.title]));
+  const pathOf = (asset: Asset | ApiProjectAsset) => {
+    if (!('setId' in asset))
+      return asset.parentId
+        ? (namesById.get(asset.parentId) ?? '项目场景')
+        : '独立单接口用例';
+    return [
+      namesById.get(asset.setId) ?? 'UI 用例集',
+      asset.parentId && namesById.get(asset.parentId),
+    ]
+      .filter(Boolean)
+      .join(' / ');
+  };
+  const groupByPath = new Map<string, typeof cases>();
+  for (const asset of cases) {
+    const key = JSON.stringify([
+      'setId' in asset ? asset.setId : null,
+      asset.parentId,
+    ]);
+    const group = groupByPath.get(key) ?? [];
+    group.push(asset);
+    groupByPath.set(key, group);
+  }
+  const groupedCases = [...groupByPath.values()].flat();
+  const eligibleIds = new Set(
+    cases.filter(isEligible).map((asset) => asset.id),
+  );
+  const selectedIds = new Set(caseIds);
+  function selectEligible(invert: boolean) {
+    const next = new Set(caseIds);
+    for (const id of eligibleIds) {
+      if (invert && next.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    setCaseIds([...next]);
+    setRefreshCaseIds((current) => current.filter((id) => next.has(id)));
+  }
   const invalidSelection = caseIds.some(
     (id) =>
       (upgrading || !originalIds.has(id) || refreshCaseIds.includes(id)) &&
-      (kind === 'UI' ? !eligibleUi.get(id)?.eligible : !apiReady.has(id)),
+      (kind === 'UI' ? !eligibleIds.has(id) : !apiReady.has(id)),
   );
   return (
     <>
@@ -559,6 +640,7 @@ function PlanEditor({
               disabled={
                 loading ||
                 !caseIds.length ||
+                caseIds.length > 10000 ||
                 command.uncertain ||
                 oldMaterial ||
                 invalidSelection
@@ -572,6 +654,15 @@ function PlanEditor({
         }
         destroyOnHidden
       >
+        {handoff?.copy && (
+          <Alert
+            type="info"
+            showIcon
+            className="section-alert"
+            title="复制为我的计划"
+            description="仅带入当前仍可用的范围和环境。保存会新建计划，不会修改原计划或复制定时配置。"
+          />
+        )}
         {invalidSelection && !loading && (
           <Alert
             type="warning"
@@ -694,30 +785,46 @@ function PlanEditor({
             此计划引用旧资料。选择当前资料后，从原已选用例中核对并保存新范围。
           </p>
         )}
-        <p>
-          已选择 {caseIds.length} 条用例。
+        <div className="row wrap night-plan-selection">
+          <span role="status">已选择 {caseIds.length} 条用例。</span>
+          {kind === 'UI' && (
+            <>
+              <Button
+                size="small"
+                disabled={locked || loading || !eligibleIds.size}
+                onClick={() => selectEligible(false)}
+              >
+                全选
+              </Button>
+              <Button
+                size="small"
+                disabled={locked || loading || !eligibleIds.size}
+                onClick={() => selectEligible(true)}
+              >
+                反选
+              </Button>
+              <small className="caption">
+                对全部 {eligibleIds.size}{' '}
+                条可选用例生效，保留已固定但不再可选的原修订。
+              </small>
+            </>
+          )}
           {refreshCaseIds.length > 0 &&
             `其中 ${refreshCaseIds.length} 条将更新到当前批准修订。`}
-        </p>
+        </div>
         <div className="mt" aria-busy={loading}>
           {loading && (
             <p className="caption" role="status">
               读取项目用例…
             </p>
           )}
-          {cases.slice(0, caseVisible).map((asset) => {
-            const selected = caseIds.includes(asset.id),
+          {groupedCases.slice(0, caseVisible).map((asset, index) => {
+            const selected = selectedIds.has(asset.id),
               qualification = eligibleUi.get(asset.id),
               ready = apiReady.get(asset.id),
-              eligible =
-                kind === 'API'
-                  ? Boolean(ready)
-                  : qualification?.eligible === true &&
-                    qualification.approvedRevisionId === asset.revisionId &&
-                    (!handedOffApprovals.has(asset.id) ||
-                      handedOffApprovals.get(asset.id) ===
-                        qualification.approvalSnapshotId),
+              eligible = eligibleIds.has(asset.id),
               unavailable = !eligible && !selected;
+            const previous = groupedCases[index - 1];
             const originalApproval = originalApprovals.get(asset.id);
             const hasNewApproval =
               !upgrading &&
@@ -727,6 +834,14 @@ function PlanEditor({
               qualification?.approvalSnapshotId !== originalApproval;
             return (
               <div key={asset.id}>
+                {kind === 'UI' &&
+                  (!previous ||
+                    previous.parentId !== asset.parentId ||
+                    ('setId' in asset &&
+                      'setId' in previous &&
+                      asset.setId !== previous.setId)) && (
+                    <h4 className="night-case-path">{pathOf(asset)}</h4>
+                  )}
                 <label className="checkrow" key={asset.id}>
                   <input
                     type="checkbox"
@@ -747,13 +862,7 @@ function PlanEditor({
                   <span className="grow">
                     {asset.title}
                     <small>
-                      {'setId' in asset
-                        ? (assets.find((item) => item.id === asset.setId)
-                            ?.title ?? 'UI 用例集')
-                        : asset.parentId
-                          ? (assets.find((item) => item.id === asset.parentId)
-                              ?.title ?? '项目场景')
-                          : '独立单接口用例'}{' '}
+                      {kind === 'API' && pathOf(asset)}{' '}
                       {kind === 'API' &&
                       asset.requirementVersionId &&
                       requirementNames.has(asset.requirementVersionId)
@@ -772,11 +881,18 @@ function PlanEditor({
                             · 本轮 v{selectedMaterialNo}
                           </>
                         )}
-                      {' · '}
+                      {(kind === 'API' ||
+                        (selectedMaterialNo &&
+                          asset.requirementBasis &&
+                          asset.requirementBasis.basisVersionId !==
+                            selectedVersion)) &&
+                        ' · '}
                       {kind === 'UI'
                         ? originalApproval && selected && !upgrading
-                          ? qualification?.approvalSnapshotId ===
-                            originalApproval
+                          ? qualification?.approvedRevisionId ===
+                              asset.revisionId &&
+                            qualification?.approvalSnapshotId ===
+                              originalApproval
                             ? `已固定批准版本 r${asset.revisionNo}`
                             : '已固定批准版本'
                           : 'reviewState' in asset &&
@@ -804,9 +920,11 @@ function PlanEditor({
                       ? refreshCaseIds.includes(asset.id)
                         ? '更新修订'
                         : '保留原修订'
-                      : eligible
-                        ? '可选择'
-                        : '暂不可新选'}
+                      : selected && eligible && kind === 'UI'
+                        ? `固定 r${asset.revisionNo}`
+                        : eligible
+                          ? '可选择'
+                          : '暂不可新选'}
                   </span>
                 </label>
                 {kind === 'UI' &&
@@ -1120,7 +1238,7 @@ export function PlansPage({
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [plans, setPlans] = useState<z.infer<typeof planListEntrySchema>[]>([]);
+  const [plans, setPlans] = useState<z.infer<typeof planPageEntrySchema>[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   useEffect(() => {
     const controller = new AbortController();
@@ -1171,6 +1289,7 @@ export function PlansPage({
     action: 'archive' | 'restore' | 'delete';
   } | null>(null);
   const [detail, setDetail] = useState<PlanDetail | null>(null);
+  const [historyFirst, setHistoryFirst] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [uiScope, setUiScope] = useState<UiScope | null>(null);
   const [scopeError, setScopeError] = useState<string>();
@@ -1312,11 +1431,45 @@ export function PlansPage({
     return () => controller.abort();
   }, [project.id, kind, query, includeArchived, page, pageSize]);
   useEffect(() => {
-    if (!tester || !handoff || handoff.kind !== kind) return;
+    if (
+      !tester ||
+      !handoff ||
+      handoff.kind !== kind ||
+      unresolved.some((entry) => entry.targetId === null)
+    )
+      return;
     setEditing(null);
     setEditorOpen(true);
   }, [tester, handoff, kind]);
-  async function inspect(plan: Plan): Promise<boolean> {
+  useEffect(() => {
+    const openLinkedPlan = () => {
+      const [path, params] = window.location.hash.split('?');
+      const query = new URLSearchParams(params);
+      const planId = idSchema.safeParse(query.get('planId'));
+      if (
+        path !== '#plans' ||
+        query.get('projectId') !== project.id ||
+        !planId.success
+      )
+        return;
+      const targetKind = query.get('kind') === 'API' ? 'API' : 'UI';
+      if (targetKind !== kind) {
+        setKind(targetKind);
+        return;
+      }
+      query.delete('planId');
+      window.history.replaceState(window.history.state, '', '#plans?' + query);
+      void inspect({ id: planId.data });
+    };
+    openLinkedPlan();
+    window.addEventListener('hashchange', openLinkedPlan);
+    return () => window.removeEventListener('hashchange', openLinkedPlan);
+  }, [project.id, kind]);
+  async function inspect(
+    plan: Pick<Plan, 'id'>,
+    history = false,
+  ): Promise<boolean> {
+    setHistoryFirst(history);
     const generation = ++detailGeneration.current;
     setDetail(null);
     setDetailLoading(true);
@@ -1343,6 +1496,9 @@ export function PlansPage({
     const generation = detailGeneration.current;
     setPending(true);
     setUiScope(null);
+    document
+      .querySelector('.night-plan-detail .ant-drawer-body')
+      ?.scrollTo(0, 0);
     setScopeError(undefined);
     try {
       const result = await api(
@@ -1483,7 +1639,67 @@ export function PlansPage({
     planFeedback.plan.kind === kind
       ? planFeedback
       : undefined;
+  const viewedPlan = uiScope?.plan ?? detail?.plan;
+  const viewedRequirements = plans.find(
+    (plan) => plan.planRevisionId === viewedPlan?.planRevisionId,
+  )?.requirements;
+  const viewedRevision = detail?.revisions.find(
+    (rev) => rev.id === viewedPlan?.planRevisionId,
+  );
+  const currentRevision = detail?.revisions.find(
+    (rev) => rev.id === detail.plan.planRevisionId,
+  );
+  const scopeGuide = uiScope
+    ? `AITestHub 本地 UI 执行范围
+平台：${window.location.origin}
+项目：${project.id}
+计划：${uiScope.plan.id}
+固定计划修订：${uiScope.plan.planRevisionId}
+请通过官方 MCP 当前权限领取此固定范围，核对环境后由本地 UI 执行 Skill 与 Ego 执行并回传。保留真实观察与证据，未知副作用先核实，不重复提交。`
+    : '';
+  const historyTable = detail && (
+    <section className="night-plan-history">
+      <Typography.Title level={5}>不可变修订记录</Typography.Title>
+      <Table
+        size="small"
+        rowKey="id"
+        pagination={nightTablePagination(detail.revisions.length)}
+        dataSource={detail.revisions}
+        columns={[
+          {
+            title: '修订',
+            dataIndex: 'revisionNo',
+            render: (value: number) => `r${value}`,
+          },
+          {
+            title: '保存时间',
+            dataIndex: 'createdAt',
+            render: (value: string) => <BeijingTime value={value} />,
+          },
+          ...(detail.plan.kind === 'UI' && tester
+            ? [
+                {
+                  title: '固定范围',
+                  render: (_: unknown, item: { id: string }) => (
+                    <Button
+                      disabled={pending}
+                      onClick={() => {
+                        setHistoryFirst(false);
+                        void fixedScope(detail.plan, item.id);
+                      }}
+                    >
+                      查看此修订
+                    </Button>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </section>
+  );
   function openNewPlan() {
+    setHandoff(null);
     setEditing(null);
     setEditorOpen(true);
   }
@@ -1505,7 +1721,9 @@ export function PlansPage({
           )
         }
       />
-      <div className="night-delivery-toolbar">
+      <div
+        className={`night-delivery-toolbar ${search || includeArchived ? '' : 'night-default-filters'}`}
+      >
         <div className="segmented mb" role="tablist" aria-label="计划类型">
           {(['UI', 'API'] as const).map((value) => (
             <button
@@ -1545,8 +1763,8 @@ export function PlansPage({
             setSearch('');
             setPage(1);
             setQuery('');
+            setIncludeArchived(false);
           }}
-          summary={loading ? '正在读取' : `共 ${total} 条计划`}
         />
       </div>
       <PlanningPendingBanner
@@ -1629,8 +1847,8 @@ export function PlansPage({
         )}
       {plans.length > 0 && (
         <section className="card night-plans">
-          <div className="night-plan-row night-list-head" aria-hidden="true">
-            <span>计划名称</span>
+          <div className="night-plan-row night-list-head">
+            <span>计划名称 · 共 {total} 条</span>
             <span>执行环境</span>
             <span>用例范围</span>
             <span>{kind === 'API' ? '回归资格' : '修订策略'}</span>
@@ -1639,15 +1857,29 @@ export function PlansPage({
           {plans.map((plan) => {
             const locked = unresolved.some((item) => item.targetId === plan.id);
             const archived = Boolean(plan.archivedAt);
-            const environment = environments.find(
-              (item) => item.id === plan.environmentId,
-            )?.content.name;
+            const environment = plan.environmentName;
+            const requirements = plan.requirements.map(
+              (entry) => `${entry.number || entry.title} · v${entry.versionNo}`,
+            );
             return (
               <article className="night-plan-entry" key={plan.id}>
                 <div className="night-plan-row">
                   <div>
-                    <h2 title={plan.name}>{plan.name}</h2>
+                    <h2>
+                      <button
+                        type="button"
+                        className="night-name night-short-label"
+                        title={plan.name}
+                        onClick={(event) => {
+                          detailTrigger.current = event.currentTarget;
+                          void inspect(plan);
+                        }}
+                      >
+                        {plan.name}
+                      </button>
+                    </h2>
                     <small className="night-plan-byline">
+                      <b>r{plan.revisionNo}</b> ·
                       <span
                         title={creatorNames[plan.createdBy] ?? plan.createdBy}
                       >
@@ -1657,7 +1889,10 @@ export function PlansPage({
                     </small>
                   </div>
                   <div>
-                    <span className="night-short-label" title={environment}>
+                    <span
+                      className="night-short-label night-plan-environment"
+                      title={environment ?? undefined}
+                    >
                       {environment || '名称暂不可读取'}
                     </span>
                     {plan.productBuild && (
@@ -1671,14 +1906,24 @@ export function PlansPage({
                   </div>
                   <div>
                     <strong>{plan.items.length} 条</strong>
+                    {!!requirements.length && (
+                      <small
+                        className="night-short-label"
+                        title={requirements.join('、')}
+                      >
+                        {requirements.length === 1
+                          ? requirements[0]
+                          : `${requirements.length} 个需求版本`}
+                      </small>
+                    )}
                   </div>
                   <div>
                     {archived && <StatusTag tone="warning">已归档</StatusTag>}
-                    <StatusTag tone="info">
+                    <span>
                       {plan.kind === 'UI'
                         ? '固定已审版本'
                         : '开始时取最新可回归'}
-                    </StatusTag>
+                    </span>
                   </div>
                   <div className="night-plan-actions">
                     <Button
@@ -1720,6 +1965,12 @@ export function PlansPage({
                       classNames={{ root: 'compact-action-menu' }}
                       menu={{
                         items: [
+                          { key: 'history', label: '版本历史' },
+                          {
+                            key: 'copy',
+                            label: '复制为我的计划',
+                            disabled: !tester || locked || createPending,
+                          },
                           {
                             key: 'edit',
                             label: '编辑范围',
@@ -1743,8 +1994,32 @@ export function PlansPage({
                           },
                         ],
                         onClick: ({ key }) => {
+                          if (key === 'history') {
+                            void inspect(plan, true);
+                            return;
+                          }
                           if (!tester || locked) return;
+                          if (key === 'copy' && !createPending) {
+                            setEditing(null);
+                            setHandoff({
+                              kind: plan.kind,
+                              caseIds: plan.items.map((item) => item.caseId),
+                              versionId:
+                                plan.kind === 'UI'
+                                  ? plan.requirementVersionId
+                                  : undefined,
+                              approvalBasis:
+                                plan.kind === 'UI' ? plan.items : [],
+                              copy: {
+                                name: plan.name.slice(0, 195) + ' · 副本',
+                                environmentId: plan.environmentId,
+                                productBuild: plan.productBuild,
+                              },
+                            });
+                            setEditorOpen(true);
+                          }
                           if (key === 'edit' && !archived) {
+                            setHandoff(null);
                             setEditing(plan);
                             setEditorOpen(true);
                           }
@@ -1780,7 +2055,8 @@ export function PlansPage({
                         null
                       }
                       tester={tester}
-                      locked={locked}
+                      environments={environments}
+                      locked={locked || archived}
                       onSaved={async () => {
                         await load();
                       }}
@@ -1838,14 +2114,43 @@ export function PlansPage({
         />
       )}
       <DetailDrawer
-        title={detail?.plan.name ?? '计划详情'}
+        className="night-plan-detail"
+        title={viewedPlan?.name ?? '计划详情'}
         meta={
-          detail &&
-          `${detail.plan.kind === 'UI' ? 'UI 自主测试' : '接口回归'} · ${detail.plan.items.length} 条用例`
+          viewedPlan &&
+          `${viewedPlan.kind === 'UI' ? 'UI 自主测试' : '接口回归'} · ${viewedPlan.items.length} 条用例`
         }
-        wide={uiScope !== null}
         open={detail !== null || detailLoading}
         returnFocusRef={detailTrigger}
+        footer={
+          uiScope &&
+          tester && (
+            <Space wrap>
+              <Button
+                disabled={pending}
+                onClick={() => void exportFixedScope()}
+              >
+                导出固定范围
+              </Button>
+              <Button
+                type="primary"
+                disabled={pending}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(scopeGuide);
+                    markCopied(uiScope.plan.planRevisionId);
+                  } catch {
+                    message.error('剪贴板不可用，请手动复制上方的范围指引。');
+                  }
+                }}
+              >
+                {copied === uiScope.plan.planRevisionId
+                  ? '已复制'
+                  : '复制本地范围指引'}
+              </Button>
+            </Space>
+          )
+        }
         onClose={() => {
           detailGeneration.current += 1;
           setDetailLoading(false);
@@ -1854,132 +2159,10 @@ export function PlansPage({
           setUiScope(null);
         }}
       >
-        {detail && (
+        {detailLoading && <p role="status">正在读取计划…</p>}
+        {detail && viewedPlan && (
           <>
-            <Descriptions
-              column={1}
-              items={[
-                {
-                  key: 'revision',
-                  label: '当前计划修订',
-                  children: detail.revisions.some(
-                    (revision) => revision.id === detail.plan.planRevisionId,
-                  )
-                    ? `r${detail.revisions.find((revision) => revision.id === detail.plan.planRevisionId)?.revisionNo}`
-                    : '当前版本',
-                },
-                {
-                  key: 'environment',
-                  label:
-                    detail.plan.kind === 'UI' ? '固定环境' : '逻辑引用环境',
-                  children: (
-                    <>
-                      <b>
-                        {detail.display.environmentName ?? '名称当前不可读取'}
-                      </b>
-                    </>
-                  ),
-                },
-                {
-                  key: 'scope',
-                  label: '范围',
-                  children: (
-                    <Space direction="vertical">
-                      {detail.display.cases.map((item) => (
-                        <div key={item.caseId}>
-                          <Button
-                            type="link"
-                            onClick={() => {
-                              const page =
-                                detail.plan.kind === 'API'
-                                  ? 'api-regression'
-                                  : 'cases';
-                              window.location.hash = `${page}?${new URLSearchParams({ projectId: project.id, kind: detail.plan.kind, assetId: item.caseId })}`;
-                            }}
-                          >
-                            {item.title ?? '历史用例（名称当前不可读取）'}
-                          </Button>
-                        </div>
-                      ))}
-                    </Space>
-                  ),
-                },
-              ]}
-            />
-            <details className="caption mt">
-              <summary>技术信息</summary>
-              <div>
-                计划编号{' '}
-                <Typography.Text copyable code>
-                  {detail.plan.id}
-                </Typography.Text>
-              </div>
-              <div>
-                计划修订编号{' '}
-                <Typography.Text copyable code>
-                  {detail.plan.planRevisionId}
-                </Typography.Text>
-              </div>
-              <div>
-                环境编号{' '}
-                <Typography.Text copyable code>
-                  {detail.plan.environmentId}
-                </Typography.Text>
-              </div>
-              {detail.display.cases.map((item) => (
-                <div key={item.caseId}>
-                  {item.title ?? '历史用例'}{' '}
-                  <Typography.Text copyable code>
-                    {item.caseId}
-                  </Typography.Text>
-                  {item.approvalSnapshotId && (
-                    <>
-                      {' '}
-                      · 批准快照{' '}
-                      <Typography.Text copyable code>
-                        {item.approvalSnapshotId}
-                      </Typography.Text>
-                    </>
-                  )}
-                </div>
-              ))}
-            </details>
-            <Typography.Title level={5}>不可变修订记录</Typography.Title>
-            <Table
-              size="small"
-              rowKey="id"
-              pagination={nightTablePagination(detail.revisions.length)}
-              dataSource={detail.revisions}
-              columns={[
-                {
-                  title: '修订',
-                  dataIndex: 'revisionNo',
-                  render: (value: number) => `r${value}`,
-                },
-                {
-                  title: '保存时间',
-                  dataIndex: 'createdAt',
-                  render: (value: string) => <BeijingTime value={value} />,
-                },
-                ...(detail.plan.kind === 'UI' && tester
-                  ? [
-                      {
-                        title: '固定范围',
-                        render: (_: unknown, item: { id: string }) => (
-                          <Button
-                            disabled={pending}
-                            onClick={() =>
-                              void fixedScope(detail.plan, item.id)
-                            }
-                          >
-                            查看此修订
-                          </Button>
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
+            {historyFirst && historyTable}
             {scopeError && (
               <Alert
                 type="error"
@@ -1989,86 +2172,179 @@ export function PlansPage({
               />
             )}
             {uiScope && (
-              <>
-                <Descriptions
-                  column={1}
-                  items={[
-                    {
-                      key: 'revision',
-                      label: '本次查看的固定计划版本',
-                      children: detail.revisions.some(
-                        (revision) =>
-                          revision.id === uiScope.plan.planRevisionId,
-                      )
-                        ? `r${detail.revisions.find((revision) => revision.id === uiScope.plan.planRevisionId)?.revisionNo}`
-                        : '历史固定版本',
-                    },
-                    {
-                      key: 'environment',
-                      label: '固定环境',
-                      children: uiScope.scope.environment.content.name,
-                    },
-                  ]}
-                />
-                <Table
-                  rowKey="caseId"
-                  size="small"
-                  dataSource={uiScope.scope.items}
-                  pagination={nightTablePagination(uiScope.scope.items.length)}
-                  columns={[
-                    {
-                      title: '场景',
-                      render: (_, item) => item.scenario?.title ?? '单接口用例',
-                    },
-                    { title: '用例', render: (_, item) => item.content.title },
-                  ]}
-                />
-                <details className="caption mt">
-                  <summary>固定范围技术信息</summary>
-                  <div>
-                    计划修订编号{' '}
+              <section className="night-local-guide">
+                <b>
+                  本地执行指引 · 固定计划修订{' '}
+                  {viewedRevision
+                    ? 'r' + viewedRevision.revisionNo
+                    : '编号见下方'}
+                </b>
+                {detail.plan.planRevisionId !== uiScope.plan.planRevisionId && (
+                  <p>
+                    正在查看历史修订。当前计划为{' '}
+                    {currentRevision
+                      ? 'r' + currentRevision.revisionNo
+                      : '另一修订'}
+                    。
+                  </p>
+                )}
+                <p>
+                  复制范围指引，交给本地 AI 通过官方 MCP
+                  领取本次固定范围。核对环境后由本地 Skill 与 Ego 执行并回传。
+                </p>
+                <details>
+                  <summary>查看完整指引</summary>
+                  <p className="preserve-lines">{scopeGuide}</p>
+                </details>
+              </section>
+            )}
+            <Descriptions
+              size="small"
+              column={1}
+              items={[
+                ...(!uiScope
+                  ? [
+                      {
+                        key: 'revision',
+                        label: '当前计划修订',
+                        children: viewedRevision
+                          ? 'r' + viewedRevision.revisionNo
+                          : '暂无修订号',
+                      },
+                    ]
+                  : []),
+                {
+                  key: 'environment',
+                  label: viewedPlan.kind === 'UI' ? '固定环境' : '逻辑引用环境',
+                  children:
+                    uiScope?.scope.environment.content.name ??
+                    detail.display.environmentName ??
+                    '名称当前不可读取',
+                },
+                ...(viewedRequirements?.length
+                  ? [
+                      {
+                        key: 'versions',
+                        label: '关联需求版本',
+                        children: viewedRequirements.map((entry) => (
+                          <div key={entry.id}>
+                            {entry.number && entry.number + ' · '}
+                            {entry.title} · v{entry.versionNo}
+                          </div>
+                        )),
+                      },
+                    ]
+                  : []),
+                ...(viewedPlan.productBuild
+                  ? [
+                      {
+                        key: 'product',
+                        label: '被测版本',
+                        children: viewedPlan.productBuild,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            <h3>用例范围 · {viewedPlan.items.length} 条</h3>
+            <ol className="night-fixed-cases">
+              {(uiScope
+                ? uiScope.scope.items.map((item) => ({
+                    caseId: item.caseId,
+                    title: item.content.title,
+                    scenario: item.scenario?.title,
+                    version: item.directory?.versionNo,
+                  }))
+                : detail.display.cases.map((item) => ({
+                    caseId: item.caseId,
+                    title: item.title,
+                    scenario: undefined,
+                    version: undefined,
+                  }))
+              ).map((item) => (
+                <li key={item.caseId}>
+                  <button
+                    type="button"
+                    className="night-name"
+                    title={item.title ?? undefined}
+                    onClick={() => {
+                      const page =
+                        viewedPlan.kind === 'API' ? 'api-regression' : 'cases';
+                      window.location.hash = `${page}?${new URLSearchParams({ projectId: project.id, kind: viewedPlan.kind, assetId: item.caseId })}`;
+                    }}
+                  >
+                    {item.title ?? '历史用例（名称当前不可读取）'}
+                  </button>
+                  {item.scenario && (
+                    <small className="caption">
+                      {item.scenario}
+                      {item.version ? ' · v' + item.version : ''}
+                    </small>
+                  )}
+                </li>
+              ))}
+            </ol>
+            {!uiScope && (
+              <details className="caption mt">
+                <summary>技术信息</summary>
+                <div>
+                  计划编号{' '}
+                  <Typography.Text copyable code>
+                    {detail.plan.id}
+                  </Typography.Text>
+                </div>
+                <div>
+                  计划修订编号{' '}
+                  <Typography.Text copyable code>
+                    {detail.plan.planRevisionId}
+                  </Typography.Text>
+                </div>
+                <div>
+                  环境编号{' '}
+                  <Typography.Text copyable code>
+                    {detail.plan.environmentId}
+                  </Typography.Text>
+                </div>
+                {detail.display.cases.map((item) => (
+                  <div key={item.caseId}>
+                    {item.title ?? '历史用例'}{' '}
                     <Typography.Text copyable code>
-                      {uiScope.plan.planRevisionId}
+                      {item.caseId}
+                    </Typography.Text>
+                    {item.approvalSnapshotId && (
+                      <>
+                        {' '}
+                        · 批准快照{' '}
+                        <Typography.Text copyable code>
+                          {item.approvalSnapshotId}
+                        </Typography.Text>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </details>
+            )}
+            {uiScope && (
+              <details className="caption mt">
+                <summary>固定范围技术信息</summary>
+                <div>
+                  计划修订编号{' '}
+                  <Typography.Text copyable code>
+                    {uiScope.plan.planRevisionId}
+                  </Typography.Text>
+                </div>
+                {uiScope.scope.items.map((item) => (
+                  <div key={item.caseId}>
+                    {item.content.title}
+                    {' · 批准快照 '}
+                    <Typography.Text copyable code>
+                      {item.approvalSnapshotId}
                     </Typography.Text>
                   </div>
-                  {uiScope.scope.items.map((item) => (
-                    <div key={item.caseId}>
-                      {item.content.title}
-                      {' · 批准快照 '}
-                      <Typography.Text copyable code>
-                        {item.approvalSnapshotId}
-                      </Typography.Text>
-                    </div>
-                  ))}
-                </details>
-                <Button
-                  className="section-alert"
-                  onClick={() => {
-                    const current = uiScope;
-                    void navigator.clipboard
-                      .writeText(
-                        `AITestHub 本地 UI 执行范围\n平台：${window.location.origin}\n项目：${project.id}\n计划：${current.plan.id}\n固定计划修订：${current.plan.planRevisionId}\n请通过官方 MCP 当前权限领取此固定范围，核对环境后由本地 UI 执行 Skill 与 Ego 执行并回传。保留真实观察与证据；未知副作用先核实，不重复提交。`,
-                      )
-                      .then(() => markCopied(current.plan.planRevisionId))
-                      .catch(() =>
-                        message.error('剪贴板不可用，请手动复制修订 ID'),
-                      );
-                  }}
-                >
-                  {copied === uiScope.plan.planRevisionId
-                    ? '已复制'
-                    : '复制本地范围指引'}
-                </Button>
-                <Button
-                  className="section-alert"
-                  type="primary"
-                  disabled={pending}
-                  onClick={() => void exportFixedScope()}
-                >
-                  导出固定范围
-                </Button>
-              </>
+                ))}
+              </details>
             )}
+            {!historyFirst && historyTable}
           </>
         )}
       </DetailDrawer>

@@ -1,4 +1,7 @@
 import { nightTablePagination } from './table-pagination';
+import { DirectoryAccount, DirectoryAccountStatus } from './directory-account';
+import { EditorDrawer } from './editor-drawer';
+import './night-project-members.css';
 import { ManagementIdentityTag } from './management-identity-tag';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -8,7 +11,7 @@ import {
   Checkbox,
   Form,
   Input,
-  Modal,
+  Dropdown,
   Select,
   Space,
   Table,
@@ -17,12 +20,13 @@ import {
 } from 'antd';
 import {
   DeleteOutlined,
-  EditOutlined,
+  EllipsisOutlined,
   PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { z } from 'zod';
 import {
+  adminProjectListSchema,
   membersListSchema,
   memberCandidatesSchema,
   projectDeletionPreviewSchema,
@@ -41,7 +45,9 @@ import { ResultListState } from './result-list';
 import { CommandDialog, useBusinessCommand } from './business-command';
 
 const userSearchSchema = z.object({ users: z.array(userSummarySchema) });
-const projectListSchema = z.object({ projects: z.array(projectSchema) });
+type DirectoryProject = z.infer<
+  typeof adminProjectListSchema
+>['projects'][number];
 type MemberCandidate = z.infer<typeof memberCandidatesSchema>['users'][number];
 
 function UserPicker({
@@ -224,7 +230,9 @@ function MemberEditor({
     }
   }
   return (
-    <Modal
+    <EditorDrawer
+      rootClassName="project-editor"
+      width={590}
       title={member ? `编辑成员：${member.displayName}` : '添加项目成员'}
       open={open}
       onCancel={() => {
@@ -244,6 +252,10 @@ function MemberEditor({
       {error && (
         <Alert type="error" showIcon title={error} className="section-alert" />
       )}
+      <p className="project-member-target">
+        目标项目 <strong>{project.name}</strong>
+        {member && <span>账号 {member.account}</span>}
+      </p>
       <Typography.Paragraph type="secondary">
         项目管理员管理成员与配置。测试审批、计划和执行组织须另有测试角色。
       </Typography.Paragraph>
@@ -276,7 +288,7 @@ function MemberEditor({
           <Checkbox.Group disabled={pending} options={roleOptions} />
         </Form.Item>
       </Form>
-    </Modal>
+    </EditorDrawer>
   );
 }
 
@@ -293,6 +305,7 @@ export function ProjectSettings({
 }) {
   const confirm = useConfirmation();
   const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [memberSearch, setMemberSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<ProjectMember | null>(null);
@@ -327,6 +340,7 @@ export function ProjectSettings({
   useEffect(() => {
     const controller = new AbortController();
     setMembers([]);
+    setMemberSearch('');
     setEditorOpen(false);
     setRemovalNotice(undefined);
     void load(controller.signal);
@@ -386,11 +400,25 @@ export function ProjectSettings({
       添加成员
     </Button>
   );
+  const keyword = memberSearch.trim().toLocaleLowerCase();
+  const matching = members.filter(
+    (member) =>
+      member.displayName.toLocaleLowerCase().includes(keyword) ||
+      member.account.toLocaleLowerCase().includes(keyword),
+  );
   const content = (
     <>
-      <Typography.Paragraph type="secondary">
-        {project.name}
-      </Typography.Paragraph>
+      <div className="project-member-tools">
+        <Input
+          prefix={<SearchOutlined />}
+          aria-label="搜索成员姓名或账号"
+          placeholder="搜索成员姓名或账号"
+          allowClear
+          value={memberSearch}
+          onChange={(event) => setMemberSearch(event.target.value)}
+        />
+        {addMember}
+      </div>
       {error && (
         <Alert
           type="error"
@@ -422,25 +450,38 @@ export function ProjectSettings({
       )}
       {!error && (
         <Table<ProjectMember>
+          key={keyword}
+          className="project-member-list"
+          size="small"
+          tableLayout="fixed"
           rowKey="userId"
-          dataSource={members}
+          dataSource={matching}
           loading={loading}
-          pagination={nightTablePagination(members.length)}
-          scroll={{ x: 720 }}
+          pagination={nightTablePagination(matching.length)}
+          locale={{
+            emptyText: keyword ? '没有匹配的项目成员' : '暂无项目成员',
+          }}
           columns={[
-            { title: '姓名', dataIndex: 'displayName' },
-            { title: '账号', dataIndex: 'account' },
+            {
+              title: '成员',
+              width: '30%',
+              render: (_, member) => (
+                <DirectoryAccount
+                  name={member.displayName}
+                  account={member.account}
+                />
+              ),
+            },
             {
               title: '账号状态',
-              render: (_, member) =>
-                member.active ? (
-                  <Tag color="green">有效</Tag>
-                ) : (
-                  <Tag>已停用</Tag>
-                ),
+              width: '16%',
+              render: (_, member) => (
+                <DirectoryAccountStatus active={member.active} />
+              ),
             },
             {
               title: '管理身份',
+              width: '19%',
               render: (_, member) => (
                 <ManagementIdentityTag admin={member.isAdmin}>
                   {member.isAdmin ? '项目管理员' : '普通成员'}
@@ -463,11 +504,12 @@ export function ProjectSettings({
                   {
                     title: '操作',
                     key: 'actions',
+                    width: 94,
                     render: (_: unknown, member: ProjectMember) => (
-                      <Space>
+                      <Space size={2}>
                         <Button
-                          type="text"
-                          icon={<EditOutlined />}
+                          type="link"
+                          size="small"
                           onClick={() => {
                             setEditing(member);
                             setEditorOpen(true);
@@ -476,9 +518,9 @@ export function ProjectSettings({
                           编辑
                         </Button>
                         <Button
-                          type="text"
+                          type="link"
+                          size="small"
                           danger
-                          icon={<DeleteOutlined />}
                           disabled={loading || Boolean(removalNotice)}
                           onClick={() => remove(member)}
                         >
@@ -492,6 +534,9 @@ export function ProjectSettings({
           ]}
         />
       )}
+      <p className="caption mt">
+        项目管理权限与业务角色分别授予。审批、计划和执行组织需要测试角色。
+      </p>
       {canManage && (
         <MemberEditor
           project={project}
@@ -507,12 +552,11 @@ export function ProjectSettings({
   if (onCloseDialog) {
     const hasNestedDialog = editorOpen || confirmingRemoval;
     return (
-      <Modal
+      <EditorDrawer
         open
         title={`项目成员 · ${project.name}`}
-        width={960}
+        width={850}
         zIndex={uiLayers.dialog}
-        styles={{ body: { maxHeight: '68dvh', overflowY: 'auto' } }}
         closable={!hasNestedDialog}
         keyboard={!hasNestedDialog}
         maskClosable={!hasNestedDialog}
@@ -525,17 +569,12 @@ export function ProjectSettings({
           </Button>
         }
       >
-        {addMember && <div className="section-alert">{addMember}</div>}
         {content}
-      </Modal>
+      </EditorDrawer>
     );
   }
 
-  return (
-    <Card title="项目成员" extra={addMember}>
-      {content}
-    </Card>
-  );
+  return <Card title="项目成员">{content}</Card>;
 }
 
 const createdProjectSchema = z.object({ project: projectSchema });
@@ -611,7 +650,8 @@ export function CreateProjectDialog({
   }
 
   return (
-    <Modal
+    <EditorDrawer
+      width={590}
       title="创建项目"
       open={open}
       onCancel={() => {
@@ -673,7 +713,7 @@ export function CreateProjectDialog({
       <Typography.Paragraph type="secondary">
         被指定账号同时成为项目成员；业务角色在成员管理中另行设置。
       </Typography.Paragraph>
-    </Modal>
+    </EditorDrawer>
   );
 }
 
@@ -721,6 +761,7 @@ function RenameProjectDialog({
   }
   return (
     <CommandDialog
+      drawer
       open={open}
       title="编辑项目名称"
       command={command}
@@ -728,7 +769,7 @@ function RenameProjectDialog({
       onClose={onClose}
       onSave={() => void save()}
       saveLabel="保存名称"
-      width={420}
+      width={590}
     >
       <Form form={form} layout="vertical">
         <Form.Item
@@ -869,7 +910,7 @@ export function PlatformProjects({
   onEnter?: (projectId: string) => void;
   onRefresh: () => Promise<void>;
 }) {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<DirectoryProject[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -881,9 +922,9 @@ export function PlatformProjects({
     setLoading(true);
     try {
       const result = await api(
-        '/projects',
+        '/admin/projects',
         signal ? { signal } : {},
-        projectListSchema,
+        adminProjectListSchema,
       );
       if (!signal?.aborted) {
         setProjects(result.projects);
@@ -906,7 +947,7 @@ export function PlatformProjects({
   }
   async function savedProject(project: Project) {
     setProjects((rows) =>
-      rows.map((row) => (row.id === project.id ? project : row)),
+      rows.map((row) => (row.id === project.id ? { ...row, ...project } : row)),
     );
     await onRefresh();
   }
@@ -927,17 +968,10 @@ export function PlatformProjects({
     : projects;
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card>
-        <div className="toolbar project-management-toolbar">
-          <Input
-            className="list-search"
-            prefix={<SearchOutlined />}
-            aria-label="查询项目"
-            placeholder="按项目名称或 UUID 查询"
-            allowClear
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+      <Card
+        className="night-directory"
+        title="项目列表"
+        extra={
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -945,6 +979,18 @@ export function PlatformProjects({
           >
             创建项目
           </Button>
+        }
+      >
+        <div className="toolbar project-management-toolbar">
+          <Input
+            className="list-search"
+            prefix={<SearchOutlined />}
+            aria-label="查询项目"
+            placeholder="搜索项目名称或编号"
+            allowClear
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
         </div>
         {error && (
           <Alert
@@ -955,10 +1001,10 @@ export function PlatformProjects({
             action={<Button onClick={() => void load()}>重新读取项目</Button>}
           />
         )}
-        <Table<Project>
+        <Table<DirectoryProject>
           rowKey="id"
           tableLayout="fixed"
-          scroll={{ x: 720 }}
+          scroll={{ x: 610 }}
           loading={loading}
           dataSource={matchingProjects}
           locale={{
@@ -986,56 +1032,95 @@ export function PlatformProjects({
           columns={[
             {
               title: '项目名称',
-              dataIndex: 'name',
-              width: '38%',
-              render: (name: string) => (
-                <Typography.Text ellipsis={{ tooltip: name }}>
-                  {name}
-                </Typography.Text>
+              render: (_, p) => (
+                <div className="night-directory-name">
+                  <strong tabIndex={0} title={p.name}>
+                    {p.name}
+                  </strong>
+                  <Typography.Text copyable={{ text: p.id }} title={p.id}>
+                    {p.id.slice(0, 4)}…{p.id.slice(-4)}
+                  </Typography.Text>
+                </div>
               ),
             },
             {
-              title: '技术信息',
-              width: '32%',
-              render: (_, project) => (
-                <Typography.Text
-                  copyable={{ text: project.id }}
-                  ellipsis={{ tooltip: project.id }}
-                  code
-                  style={{ maxWidth: '100%' }}
-                >
-                  {project.id}
-                </Typography.Text>
-              ),
+              title: '项目管理员',
+              width: '21%',
+              render: (_, p) => {
+                const names = p.administrators.join('、') || '—';
+                return (
+                  <span
+                    className="night-person-name"
+                    tabIndex={0}
+                    title={names}
+                  >
+                    {names}
+                  </span>
+                );
+              },
+            },
+            {
+              title: '有效成员',
+              width: 86,
+              render: (_, p) => p.memberCount + ' 人',
             },
             {
               title: '管理',
-              width: '40%',
-              render: (_, project) => (
-                <Space wrap>
-                  {onEnter && (
-                    <Button type="primary" onClick={() => onEnter(project.id)}>
-                      进入项目
-                    </Button>
-                  )}
+              width: 'clamp(225px, 32%, 293px)',
+              render: (_, p) => (
+                <div className="night-project-actions">
+                  <Button type="link" onClick={() => setSelectedId(p.id)}>
+                    管理成员
+                  </Button>
                   <Button
-                    type="text"
-                    icon={<EditOutlined />}
-                    onClick={() => setRenaming(project)}
+                    className="project-rename"
+                    type="link"
+                    onClick={() => setRenaming(p)}
                   >
-                    编辑
-                  </Button>
-                  <Button onClick={() => setSelectedId(project.id)}>
-                    成员
+                    改名
                   </Button>
                   <Button
+                    className="project-delete"
+                    type="text"
                     danger
-                    icon={<DeleteOutlined />}
-                    onClick={() => setDeleting(project)}
+                    onClick={() => setDeleting(p)}
                   >
                     删除
                   </Button>
-                </Space>
+                  <Dropdown
+                    trigger={['click']}
+                    classNames={{ root: 'compact-action-menu' }}
+                    menu={{
+                      items: [
+                        { key: 'rename', label: '改名' },
+                        {
+                          key: 'delete',
+                          label: '删除',
+                          danger: true,
+                          icon: <DeleteOutlined />,
+                        },
+                      ],
+                      onClick: ({ key }) =>
+                        key === 'delete' ? setDeleting(p) : setRenaming(p),
+                    }}
+                  >
+                    <Button
+                      className="project-more"
+                      aria-label={'项目操作 · ' + p.name}
+                      type="text"
+                      icon={<EllipsisOutlined />}
+                    />
+                  </Dropdown>
+                  {onEnter && (
+                    <Button
+                      className="project-enter"
+                      icon={<AppIcon name="arrow" />}
+                      onClick={() => onEnter(p.id)}
+                    >
+                      进入项目
+                    </Button>
+                  )}
+                </div>
               ),
             },
           ]}
@@ -1046,7 +1131,7 @@ export function PlatformProjects({
           key={selected.id}
           project={selected}
           canManage
-          onMembershipChanged={onRefresh}
+          onMembershipChanged={refreshProjects}
           onCloseDialog={() => setSelectedId(undefined)}
         />
       )}

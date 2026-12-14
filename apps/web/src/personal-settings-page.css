@@ -21,17 +21,18 @@
 }
 .personal-settings-page-header h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 28px;
+  font-weight: 600;
 }
 .personal-settings-close.ant-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  color: var(--muted);
-  font-size: 16px;
+  height: 38px;
+  color: var(--accent);
+  font-size: 13px;
+  padding-inline: 16px;
+  background: var(--accent-soft);
 }
 .personal-settings-page-body {
   width: 100%;
@@ -41,12 +42,6 @@
 .personal-settings-page-error {
   margin: 24px 36px 0;
 }
-.personal-settings-page .personal-settings-tabs.ant-tabs-left > .ant-tabs-nav {
-  width: 184px;
-  flex: 0 0 184px;
-  margin-right: 36px;
-}
-.personal-settings-page .personal-settings-tabs > .ant-tabs-content-holder,
 .personal-settings-page .personal-settings-tabs > .ant-tabs-body-holder {
   min-width: 0;
 }
@@ -73,13 +68,6 @@
   .personal-settings-page-error {
     margin: 20px 24px 0;
   }
-  .personal-settings-page
-    .personal-settings-tabs.ant-tabs-left
-    > .ant-tabs-nav {
-    width: 160px;
-    flex-basis: 160px;
-    margin-right: 24px;
-  }
 }
 @media (max-width: 700px) {
   .personal-settings-page-header {
@@ -97,5 +85,217 @@
   }
   .personal-settings-page .personal-settings-tabs > .ant-tabs-nav {
     margin-bottom: 20px;
+  }
+}
+
+.personal-settings-page .personal-settings-tabs > .ant-tabs-nav .ant-tabs-tab {
+  min-height: 37px;
+  transition: background-color 0.15s;
+}
+.personal-settings-page
+  .personal-settings-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab:hover:not(.ant-tabs-tab-active) {
+  background: var(--subtle);
+}
+.personal-settings-page
+  .personal-settings-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.personal-settings-page .personal-settings-tabs .ant-tabs-nav::before {
+  display: none;
+}
+.personal-settings-page .personal-settings-tabs.ant-tabs-left > .ant-tabs-nav {
+  margin-right: 0;
+  align-self: flex-start;
+}
+.personal-settings-page .personal-settings-tabs > .ant-tabs-body-holder {
+  padding: 0;
+}
+.personal-settings-page
+  .personal-settings-tabs.ant-tabs-left
+  > .ant-tabs-body-holder {
+  margin-left: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.personal-settings-page
+  .personal-settings-tabs.ant-tabs-left
+  > .ant-tabs-body-holder
+  > .ant-tabs-content
+  > .ant-tabs-tabpane {
+  padding: 0;
+}
+.preference-owner {
+  display: flex;
+  gap: 10px;
+  padding: 6px 8px 16px;
+  margin-bottom: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  width: calc(var(--night-rail) - 22px);
+}
+.preference-owner > div {
+  min-width: 0;
+}
+.preference-owner .ant-avatar {
+  flex: none;
+}
+.preference-owner b,
+.preference-owner small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preference-owner small {
+  color: var(--muted);
+}
+.preference-heading {
+  font-size: 17px;
+  line-height: 1.4;
+  margin: 0 0 18px;
+}
+.preference-section {
+  min-width: 0;
+  max-width: 100%;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.preference-section .preference-table td {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.preference-section .preference-snippet {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.preference-section .ant-space-vertical,
+.preference-section .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.preference-section .mcp-copy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  background: var(--subtle);
+  padding: 12px 16px;
+  border-radius: 10px;
+}
+.mcp-copy code {
+  flex: 1;
+  min-width: 0;
+}
+.appearance-switch.ant-segmented {
+  display: block;
+  max-width: 100%;
+  width: min(820px, 100%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.appearance-switch .ant-segmented-group {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.appearance-switch .ant-segmented-item {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.appearance-switch .ant-segmented-item-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.appearance-switch .ant-segmented-item .ant-segmented-item-label {
+  width: 100%;
+  padding: 10px;
+}
+.appearance-choice {
+  width: 100%;
+  display: grid;
+  gap: 7px;
+  font-weight: 600;
+}
+.appearance-mock {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  aspect-ratio: 1.45;
+  border-radius: 7px;
+  background: var(--sample);
+  box-shadow: inset 0 0 0 1px #80809633;
+  --sample: #f5f5f8;
+  --tile: white;
+  --hero: #5945d4;
+  --quiet: #dedee9;
+}
+.appearance-mock.dark {
+  --sample: #101114;
+  --tile: #22232b;
+  --hero: #b2a6ff;
+  --quiet: #3f3e50;
+}
+.appearance-mock.system {
+  --sample: linear-gradient(120deg, #f5f5f8 50%, #15161b 50%);
+  --tile: #9596bf40;
+  --hero: #8976e5;
+  --quiet: #9999ac66;
+}
+.appearance-mock i,
+.appearance-mock b,
+.appearance-mock em {
+  position: absolute;
+  display: block;
+  border-radius: 5px;
+}
+.appearance-mock i {
+  inset: 13% 62% 13% 6%;
+  background: var(--tile);
+}
+.appearance-mock b {
+  inset: 13% 6% 13% 42%;
+  background: var(--tile);
+}
+.appearance-mock em {
+  left: 9%;
+  top: 26%;
+  width: 26%;
+  height: 9%;
+  background: var(--hero);
+  box-shadow:
+    0 1.2em var(--quiet),
+    0 2.4em var(--quiet);
+}
+.appearance-mock b::after {
+  content: '';
+  position: absolute;
+  top: 15%;
+  left: 10%;
+  width: 80%;
+  height: 9%;
+  border-radius: 8px;
+  background: var(--quiet);
+  box-shadow:
+    0 1.2em var(--quiet),
+    0 2.4em var(--quiet);
+}
+@media (max-width: 768px) {
+  .preference-section {
+    padding: 14px;
+  }
+  .appearance-switch .ant-segmented-item .ant-segmented-item-label {
+    padding: 4px;
   }
 }

@@ -25,7 +25,9 @@ import {
 import {
   PlusOutlined,
   ThunderboltOutlined,
-  EditOutlined,
+  CalendarOutlined,
+  CheckCircleOutlined,
+  CodeOutlined,
 } from '@ant-design/icons';
 import { z } from 'zod';
 import {
@@ -67,6 +69,8 @@ import {
 import { canEditProjectAssets } from './project-access';
 import { requestNavigation } from './navigation-guard';
 import { ApiAutomationEditor } from './api-automation-editor';
+import { CaseCreateDrawer, type CaseSeed } from './api-case-create';
+import { ApiCoverage, useCaseQualifications } from './api-coverage';
 import { ApiBatchDiagnostics } from './api-batch-diagnostics';
 import { KnownDiagnostic } from './api-draft-debugger';
 import { AssetDirectoryEditor } from './asset-directory-editor';
@@ -92,7 +96,7 @@ const emptyDirectory: List = {
   tags: [],
   occupiedScenarioIds: [],
 };
-type CreateKind = 'single' | 'scenario' | 'debug';
+type CreateKind = 'single' | 'scenario';
 type SceneDialogState = {
   session: string;
   scene?: ApiProjectScenario;
@@ -146,6 +150,7 @@ function routeState(projectId: string) {
     interfaceRevisionId:
       scoped && create === 'debug' ? uuid(url.get('fromRevision')) : undefined,
     history: scoped && url.get('history') === '1',
+    revisions: scoped && url.get('pane') === 'revisions',
     create:
       scoped &&
       (create === 'single' || create === 'scenario' || create === 'debug')
@@ -295,6 +300,12 @@ export function ApiAutomationPage({
   const [endpoint, setEndpoint] =
     useState<z.output<typeof apiCatalogGetResultSchema>>();
   const [reload, setReload] = useState(0);
+  const [creating, setCreating] = useState<{
+    kind: CreateKind;
+    scenarioId: string | undefined;
+  }>();
+  const [seed, setSeed] = useState<CaseSeed>();
+  const [coverage, setCoverage] = useState(false);
   const [sceneDialog, setSceneDialog] = useState<SceneDialogState>();
   const [grouping, setGrouping] = useState<{
     requirement: Navigation[number];
@@ -461,6 +472,21 @@ export function ApiAutomationPage({
     tag: tag ?? undefined,
   };
   const browsing = !route.caseId && !route.create;
+  useEffect(() => {
+    if (browsing) setSeed(undefined);
+    else {
+      setCoverage(false);
+      setCreating(undefined);
+    }
+  }, [browsing]);
+  const qualifications = useCaseQualifications(project.id, browsing, reload);
+  const coverageCases = useLibraryRead(
+    path + '/case-context',
+    { includeArchived, search, tag: tag ?? undefined },
+    contextSchema,
+    reload,
+    browsing && coverage,
+  );
   const paging = useLibraryPaging(
     { ...queryInput, moduleId: route.moduleId },
     browsing,
@@ -616,7 +642,12 @@ export function ApiAutomationPage({
     const hash = `#api-regression?${new URLSearchParams({ projectId: project.id, ...options })}`;
     if (hash !== window.location.hash) onNavigate(hash);
   }
-  function openCase(id: string, revisionId?: string, requirementId = ownerId) {
+  function openCase(
+    id: string,
+    revisionId?: string,
+    requirementId = ownerId,
+    pane?: 'history' | 'revisions',
+  ) {
     if (browsing) {
       lastList.current = location.hash || '#api-regression?folder=all';
       paging.remember(id);
@@ -625,6 +656,8 @@ export function ApiAutomationPage({
       navigate({
         caseId: id,
         view: 'workbench',
+        ...(pane === 'history' && { history: '1' }),
+        ...(pane === 'revisions' && { pane }),
         ...(revisionId && { revisionId }),
         ...(requirementId && { requirementId }),
         ...(pinnedBasis && { versionId: pinnedBasis, basis: 'snapshot' }),
@@ -665,25 +698,38 @@ export function ApiAutomationPage({
       } else navigate({ folder: key });
     });
   }
-  function create(kind: CreateKind, target?: ApiProjectScenario) {
-    const sceneId =
-      kind === 'scenario' ? (target?.id ?? route.sceneId) : undefined;
-    const requirementId = target
-      ? target.requirementBasis?.requirementId
-      : kind === 'scenario'
-        ? ownerId
-        : undefined;
-    if (browsing) lastList.current = location.hash;
-    requestNavigation(() =>
-      navigate({
-        create: kind,
-        ...(sceneId && { sceneId }),
-        ...(requirementId && { requirementId }),
-        ...(!sceneId &&
-          kind === 'scenario' &&
-          route.moduleId && { moduleId: route.moduleId }),
-      }),
+  const candidateScenes = list.scenarios.filter((item) => {
+    if (item.removedAt) return false;
+    if (!item.requirementVersionId) return !route.moduleId;
+    const owner = navigation.find((r) =>
+      r.versionIds.includes(item.requirementVersionId ?? ''),
     );
+    return (
+      !!owner &&
+      !owner.archived &&
+      (!route.moduleId ||
+        (item.module?.id === route.moduleId && owner.id === ownerId))
+    );
+  });
+  function create(kind: CreateKind, target?: ApiProjectScenario) {
+    const scenarioId = target?.id ?? route.sceneId;
+    setCreating({ kind, scenarioId });
+  }
+  function beginCase(value: CaseSeed) {
+    const chosen = candidateScenes.find((item) => item.id === value.scenarioId);
+    if (!writable || (value.scenarioId && !chosen)) return;
+    const owner = navigation.find((item) =>
+      item.versionIds.includes(chosen?.requirementVersionId ?? ''),
+    );
+    lastList.current = location.hash;
+    setCreating(undefined);
+    setSeed(value);
+    navigate({
+      create: chosen ? 'scenario' : 'single',
+      ...(chosen && { sceneId: chosen.id }),
+      ...(owner && { requirementId: owner.id }),
+      ...(chosen && route.moduleId && { moduleId: route.moduleId }),
+    });
   }
   function archive() {
     if (!archiveTarget) return;
@@ -852,6 +898,7 @@ export function ApiAutomationPage({
             diagnosticOnly ? null : (
               <>
                 <Button
+                  icon={<CodeOutlined />}
                   onClick={() =>
                     requestNavigation(() =>
                       onNavigate(
@@ -884,25 +931,6 @@ export function ApiAutomationPage({
                       }
                     />
                   )}
-                <Button
-                  disabled={
-                    !writable ||
-                    missingRequirement ||
-                    missingModule ||
-                    !!owningRequirement?.archived
-                  }
-                  icon={<PlusOutlined />}
-                  onClick={() =>
-                    requestNavigation(() =>
-                      setSceneDialog({
-                        session: crypto.randomUUID(),
-                        moduleId: route.moduleId,
-                      }),
-                    )
-                  }
-                >
-                  新建场景
-                </Button>
                 <Button
                   disabled={
                     !writable ||
@@ -959,6 +987,25 @@ export function ApiAutomationPage({
             }
             onChange={(next) => select(String(next))}
           />
+          <div className="row wrap">
+            {tester && (
+              <Button
+                href={
+                  '#plans?' +
+                  new URLSearchParams({ projectId: project.id, create: 'API' })
+                }
+                icon={<CalendarOutlined />}
+              >
+                创建接口计划
+              </Button>
+            )}
+            <Button
+              icon={<CheckCircleOutlined />}
+              onClick={() => setCoverage(true)}
+            >
+              用例覆盖
+            </Button>
+          </div>
         </div>
       )}
       <div
@@ -981,10 +1028,14 @@ export function ApiAutomationPage({
               !diagnosticOnly && (
                 <Button
                   aria-label="新建场景"
+                  title="新建场景"
                   size="small"
                   icon={<PlusOutlined />}
                   disabled={
-                    !writable || missingModule || !!owningRequirement?.archived
+                    !writable ||
+                    missingModule ||
+                    missingRequirement ||
+                    !!owningRequirement?.archived
                   }
                   onClick={() =>
                     requestNavigation(() =>
@@ -1113,6 +1164,14 @@ export function ApiAutomationPage({
               }
               restoration={route.restore}
               openHistory={route.history}
+              openRevisions={route.revisions}
+              initialTitle={
+                route.create &&
+                !diagnosticOnly &&
+                (seed?.scenarioId ?? undefined) === route.sceneId
+                  ? seed?.title
+                  : undefined
+              }
               saveCase={saveCase}
               onSaved={saved}
               onClone={
@@ -1187,6 +1246,18 @@ export function ApiAutomationPage({
                   projectId={project.id}
                   basis={scene.requirementBasis}
                   showLinks
+                />
+              )}
+              {qualifications.error && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title={'回归资格未获取 · ' + qualifications.error}
+                  action={
+                    <Button onClick={() => setReload((v) => v + 1)}>
+                      重新读取
+                    </Button>
+                  }
                 />
               )}
               <ResultFilters
@@ -1280,7 +1351,7 @@ export function ApiAutomationPage({
                     },
                     {
                       title: '标签',
-                      width: '23%',
+                      width: '17%',
                       render: (_value, row) => {
                         const tags = row.content.tags ?? [];
                         return tags.length ? (
@@ -1313,25 +1384,76 @@ export function ApiAutomationPage({
                         />
                       ),
                     },
-                    ...(writable
-                      ? [
-                          {
-                            title: '操作',
-                            width: 51,
-                            render: (_value: unknown, row: ApiProjectCase) =>
-                              row.removedAt ? null : (
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  title="编辑用例"
-                                  icon={<EditOutlined />}
-                                  aria-label={`编辑用例：${row.title}`}
-                                  onClick={() => openCase(row.id)}
-                                />
-                              ),
-                          },
-                        ]
-                      : []),
+                    {
+                      title: '当前修订资格',
+                      width: 124,
+                      render: (_, row) => {
+                        if (row.removedAt) return <Tag>已归档</Tag>;
+                        const current = qualifications.byCase?.get(row.id);
+                        if (!qualifications.byCase)
+                          return (
+                            <Tag>
+                              {qualifications.error
+                                ? '资格未获取'
+                                : '读取资格中'}
+                            </Tag>
+                          );
+                        if (!current) return <Tag color="gold">未取得资格</Tag>;
+                        if (current.revisionId !== row.revisionId)
+                          return (
+                            <Tag title="最新回归资格来自其他修订" color="gold">
+                              资格在 r{current.revisionNo}
+                            </Tag>
+                          );
+                        return (
+                          <Tag
+                            color="green"
+                            title={
+                              current.source === 'debugPassed'
+                                ? '调试通过，已保存回归资格'
+                                : '已保存回归资格'
+                            }
+                          >
+                            可回归 r{current.revisionNo}
+                          </Tag>
+                        );
+                      },
+                    },
+                    {
+                      title: '操作',
+                      width: 48,
+                      render: (_, row) => (
+                        <ApiDirectoryActions
+                          title={row.title}
+                          menu={[
+                            {
+                              label: '修订与资格',
+                              run: () =>
+                                openCase(
+                                  row.id,
+                                  undefined,
+                                  ownerId,
+                                  'revisions',
+                                ),
+                            },
+                            {
+                              label: '诊断记录',
+                              run: () =>
+                                openCase(row.id, undefined, ownerId, 'history'),
+                            },
+                            ...(tester && writable && !row.removedAt
+                              ? [
+                                  {
+                                    label: '归档用例',
+                                    danger: true,
+                                    run: () => setArchiveTarget(row),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      ),
+                    },
                   ]}
                 />
               )}
@@ -1359,6 +1481,40 @@ export function ApiAutomationPage({
             title="链接项目与当前项目不同，请先选择原项目。"
           />
         ) : null)}
+      {creating && writable && browsing && (
+        <CaseCreateDrawer
+          initial={creating}
+          scenes={candidateScenes}
+          ownerName={(item) =>
+            [
+              navigation.find((r) =>
+                r.versionIds.includes(item.requirementVersionId ?? ''),
+              )?.title ?? '项目场景',
+              item.module?.title,
+              item.title,
+            ]
+              .filter(Boolean)
+              .join(' / ')
+          }
+          onClose={() => setCreating(undefined)}
+          onCreate={beginCase}
+        />
+      )}
+      {coverage && browsing && (
+        <ApiCoverage
+          projectId={project.id}
+          cases={coverageCases.data?.cases ?? []}
+          owners={navigation}
+          qualifications={qualifications}
+          pending={coverageCases.pending || directory.pending}
+          contextError={coverageCases.error ?? directory.error}
+          onShow={(key) => {
+            setCoverage(false);
+            select(key);
+          }}
+          onClose={() => setCoverage(false)}
+        />
+      )}
       {grouping && writable && (
         <AssetDirectoryEditor
           key={project.id + ':' + grouping.requirement.currentVersionId}

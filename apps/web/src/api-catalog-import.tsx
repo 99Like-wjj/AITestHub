@@ -124,6 +124,7 @@ export function ApiCatalogImportDialog({
   }
   return (
     <CommandDialog
+      drawer
       open
       title="导入接口定义"
       command={command}

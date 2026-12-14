@@ -1,10 +1,10 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useState } from 'react';
 import {
   Alert,
   Button,
   Form,
   Input,
-  Modal,
   Space,
   Switch,
   Table,
@@ -19,6 +19,7 @@ import {
 import type { z } from 'zod';
 
 export function AgentMemoryPanel() {
+  const [changed, setChanged] = useState(false);
   const confirm = useConfirmation();
   const [data, setData] = useState<z.infer<typeof agentMemoryListSchema>>();
   const [error, setError] = useState<string>();
@@ -151,15 +152,37 @@ export function AgentMemoryPanel() {
         </Space>
       ))}
       <Table<AgentMemoryEntry>
+        className="preference-table"
+        tableLayout="fixed"
         rowKey="id"
         loading={!data && !error}
         dataSource={data?.entries ?? []}
         pagination={false}
         columns={[
-          { title: '名称', dataIndex: 'title' },
-          { title: '内容', dataIndex: 'content' },
+          {
+            title: '名称',
+            width: '22%',
+            render: (_, r) => (
+              <span className="night-person-name" tabIndex={0} title={r.title}>
+                {r.title}
+              </span>
+            ),
+          },
+          {
+            title: '内容',
+            render: (_, r) => (
+              <span
+                className="preference-snippet"
+                tabIndex={0}
+                title={r.content}
+              >
+                {r.content}
+              </span>
+            ),
+          },
           {
             title: '状态',
+            width: 98,
             render: (_, entry) =>
               entry.availability === 'restoredNeedsReview'
                 ? '待复核，保存后可用于对话'
@@ -169,6 +192,7 @@ export function AgentMemoryPanel() {
           },
           {
             title: '操作',
+            width: 152,
             render: (_, entry) => (
               <Space>
                 <Button
@@ -211,19 +235,32 @@ export function AgentMemoryPanel() {
           },
         ]}
       />
-      <Modal
+      <EditorDrawer
+        width={560}
         open={Boolean(editing)}
         title={editing === 'new' ? '新增个人记忆' : '编辑个人记忆'}
         okText="保存"
         cancelText="取消"
         confirmLoading={pending}
         onCancel={() => {
-          if (!pending) setEditing(undefined);
+          if (pending) return;
+          if (changed)
+            confirm({
+              title: '放弃未保存的修改？',
+              content: '个人记忆尚未保存。',
+              okText: '放弃',
+              cancelText: '继续编辑',
+              onOk: () => setEditing(undefined),
+            });
+          else setEditing(undefined);
         }}
         onOk={() => form.submit()}
+        afterClose={() => setChanged(false)}
         destroyOnHidden
       >
+        {error && <Alert type="error" showIcon title={error} />}
         <Form
+          onValuesChange={() => setChanged(true)}
           form={form}
           layout="vertical"
           onFinish={async (values) => {
@@ -263,7 +300,7 @@ export function AgentMemoryPanel() {
             <Switch />
           </Form.Item>
         </Form>
-      </Modal>
+      </EditorDrawer>
     </Space>
   );
 }

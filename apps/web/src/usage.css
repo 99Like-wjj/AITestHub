@@ -1,45 +1,154 @@
-.usage-number {
+.usage-number,
+.usage-map,
+.annual-totals {
   font-variant-numeric: tabular-nums;
 }
-
-.platform-usage-tabs .ant-table-content {
+.platform-usage-tabs .ant-table-content,
+.usage-calendar-scroll {
   overflow-x: auto;
 }
-/* The heatmap uses only recorded Token levels. Focus outlines remain accessibility affordances. */
-:root[data-theme='light'] .usage-cell.level-0 {
-  background: #e5e8e7;
+.annual-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
 }
-:root[data-theme='light'] .usage-cell.level-1 {
-  background: #70cda1;
+.annual-totals > div {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 15px 17px;
+  background: var(--subtle);
+  border-radius: 12px;
 }
-:root[data-theme='light'] .usage-cell.level-2 {
-  background: #39a978;
+.annual-totals small {
+  color: var(--muted);
+  font-size: 13px;
 }
-:root[data-theme='light'] .usage-cell.level-3 {
-  background: #147c51;
+.annual-totals strong {
+  font-size: clamp(16px, 1.5vw, 24px);
+  overflow-wrap: anywhere;
+  font-weight: 600;
 }
-:root[data-theme='light'] .usage-cell.level-4 {
-  background: #064b31;
+.usage-map {
+  position: relative;
 }
-:root[data-theme='dark'] .usage-cell.level-0 {
-  background: #303433;
+.usage-map .skip-calendar:not(:focus-visible) {
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  width: 1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
-:root[data-theme='dark'] .usage-cell.level-1 {
-  background: #348a5e;
+.usage-calendar {
+  min-width: 735px;
+  display: flex;
+  gap: 4px;
+  padding: 10px 4px 14px;
+  max-width: 1250px;
 }
-:root[data-theme='dark'] .usage-cell.level-2 {
-  background: #4bb67e;
+.usage-day-labels,
+.usage-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 20px repeat(7, 1fr);
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
 }
-:root[data-theme='dark'] .usage-cell.level-3 {
-  background: #7bd6a2;
+.usage-month {
+  white-space: nowrap;
+  min-width: 0;
+  line-height: 20px;
 }
-:root[data-theme='dark'] .usage-cell.level-4 {
-  background: #b8f0d1;
+.usage-month,
+.usage-day-labels {
+  font-size: 11px;
+  color: var(--muted);
 }
-.usage-cell.outside {
-  background: transparent;
+.usage-day-labels {
+  flex: 0 0 20px;
 }
-.usage-calendar .usage-cell:focus-visible {
-  outline: 2px solid var(--text);
+.usage-cell {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 3px;
+  transition: box-shadow 0.12s;
+  padding: 0;
+}
+.usage-cell.level-0 {
+  background: var(--heat0);
+}
+.usage-cell.level-1 {
+  background: var(--heat1);
+}
+.usage-cell.level-2 {
+  background: var(--heat2);
+}
+.usage-cell.level-3 {
+  background: var(--heat3);
+}
+.usage-cell.level-4 {
+  background: var(--heat4);
+}
+.usage-levels {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+}
+.usage-levels .usage-cell {
+  width: 13px;
+}
+.usage-calendar button.usage-cell {
+  cursor: pointer;
+}
+.usage-map
+  .usage-cell:is(:focus-visible, :hover, [aria-pressed='true']):not(.outside) {
+  box-shadow: 0 0 0 2px var(--accent);
+  outline: none;
+}
+.usage-map .usage-cell[aria-pressed='true'] {
+  outline: 1px solid var(--surface);
+  outline-offset: -1px;
+}
+.usage-map .usage-cell:focus-visible:not(.outside) {
+  outline: 1px solid var(--text);
   outline-offset: 2px;
+}
+.usage-key,
+.usage-detail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.usage-detail {
+  margin-top: 14px;
+  border-radius: 10px;
+  padding: 12px 16px;
+  background: var(--subtle);
+  color: var(--text);
+}
+.usage-detail strong {
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+@media (max-width: 1120px) {
+  .annual-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (forced-colors: active) {
+  .usage-cell {
+    border: 1px solid CanvasText;
+  }
 }

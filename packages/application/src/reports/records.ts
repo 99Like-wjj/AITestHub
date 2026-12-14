@@ -2,10 +2,14 @@ import type { ActorContext } from '../../../contracts/src/identity.js';
 import {
   executionRecordQuerySchema,
   executionRecordListSchema,
+  executionRecordSearchResultSchema,
+  executionRecordSearchSchema,
 } from '../../../contracts/src/ui-results.js';
 import type { Database } from '../../../persistence/src/database.js';
 import { requireProject } from '../access/policy.js';
 import {
+  uiDeliveryGateSelect,
+  uiDeliveryReady,
   uiDeliveryGates,
   projectUiDelivery,
 } from '../results/delivery-state.js';
@@ -23,6 +27,7 @@ interface RecordRow {
   run_id: string;
   total: string;
   report_id: string | null;
+  plan_id: string | null;
   report_revision_id: string | null;
   name: string;
   kind: string;
@@ -64,19 +69,57 @@ export async function executionRecords(
   actor: ActorContext,
   projectId: string,
   raw: unknown = {},
+  webSearch = false,
 ) {
-  const input = executionRecordQuerySchema.parse(raw);
+  const input = webSearch
+    ? executionRecordSearchSchema.parse(raw)
+    : {
+        ...executionRecordQuerySchema.parse(raw),
+        attention: undefined,
+        executionSource: undefined,
+        pendingRunIds: undefined,
+      };
   return db.transaction(async (tx) => {
     await requireProject(tx, actor, projectId, 'project.read');
+    // The directory includes unreported runs. A fully reported UI run can still be awaiting files or a final seal.
+    const gate =
+      input.attention === 'pending' && (await uiDeliveryReady(tx))
+        ? `OR (r.kind='UI' AND EXISTS (
+          SELECT 1 FROM (${uiDeliveryGateSelect} WHERE h.run_id=r.id) gate
+          WHERE gate.sealed IS NOT TRUE OR gate.current_ended IS NOT TRUE
+            OR gate.missing_sources>0 OR gate.pending_descriptors>0))`
+        : '';
     const rows = (
       await tx.query<RecordRow>(
         `WITH filtered AS MATERIALIZED(
    SELECT r.id,r.created_at FROM app.runs r LEFT JOIN app.plan_revisions p ON p.id=r.source_revision_id
    LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id
    WHERE r.project_id=$1 AND (($7='archive' AND r.source='uiArchive') OR ($7='formal' AND r.source NOT IN('debug','uiArchive'))) AND ($2='all' OR r.kind=$2) AND ($3::text IS NULL OR r.state=$3)
-    AND ($4='' OR position(lower($4) in lower(COALESCE(p.name,prep.name,r.scope_snapshot->>'title','')||' '||r.id::text))>0)
+    AND ($4='' OR position(lower($4) in lower(COALESCE(p.name,prep.name,r.scope_snapshot->>'title','')||' '||r.id::text))>0 OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(r.scope_snapshot->'items') item
+      JOIN app.requirement_versions v ON v.id=(item->>'requirementVersionId')::uuid AND v.project_id=$1
+      JOIN app.requirements req ON req.id=v.requirement_id AND req.project_id=$1
+      WHERE strpos(lower(req.title||' '||coalesce(req.business_number,'')),lower($4))>0))
+    AND ($8::text IS NULL OR r.source=$8)
+    AND ($9::text IS NULL OR
+      ($9='pending' AND (
+        NOT EXISTS (SELECT 1 FROM app.reports t WHERE t.run_id=r.id)
+        OR (SELECT count(*) FROM app.results t WHERE t.run_id=r.id) < jsonb_array_length(r.scope_snapshot->'items')
+        OR EXISTS (SELECT 1 FROM app.run_evidence e JOIN app.file_resources f ON f.id=e.file_id WHERE e.run_id=r.id AND (f.status<>'verified' OR f.deleted_at IS NOT NULL))
+        ${gate}
+      )) OR ($9='check' AND (
+        r.id=ANY($10::uuid[]) OR r.state='recoveryRequired' OR EXISTS (
+          SELECT 1 FROM app.results res JOIN app.result_revisions cv ON cv.id=res.current_revision_id
+          JOIN app.result_revisions iv ON iv.result_id=res.id AND iv.revision_no=1
+          LEFT JOIN app.result_assessments a ON a.id=res.current_assessment_revision_id
+          WHERE res.run_id=r.id AND (a.result_revision_id<>res.current_revision_id
+            OR coalesce(cv.content->>'originalOutcome','')<>ALL($11::text[])
+            OR coalesce(iv.content->>'originalOutcome','')<>ALL($11::text[]))
+        )
+      ))
+    )
   ),total AS(SELECT count(*)::text total FROM filtered),page AS(SELECT id FROM filtered ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6)
-  SELECT r.id run_id,total.total,rep.id report_id,rep.current_revision_id report_revision_id,
+  SELECT r.id run_id,pr.plan_id,total.total,rep.id report_id,rep.current_revision_id report_revision_id,
    COALESCE(pr.name,prep.name,r.scope_snapshot->>'title',CASE WHEN r.kind='UI' THEN '本地 UI 执行' ELSE '接口回归' END) name,r.kind,r.source,r.state,r.environment_id,er.content->>'name' environment_name,r.product_build,
    r.created_by,u.display_name creator_name,COALESCE(u.active AND m.active,false) creator_active,r.created_at,r.started_at,r.ended_at,
    jsonb_array_length(r.scope_snapshot->'items') total_items,
@@ -112,6 +155,10 @@ export async function executionRecords(
           input.pageSize,
           (input.page - 1) * input.pageSize,
           input.source,
+          input.executionSource ?? null,
+          input.attention ?? null,
+          input.pendingRunIds ?? [],
+          outcomes,
         ],
       )
     ).rows;
@@ -120,11 +167,14 @@ export async function executionRecords(
       tx,
       rows.filter((r) => r.run_id && r.kind === 'UI').map((r) => r.run_id),
     );
-    return executionRecordListSchema.parse({
+    return (
+      webSearch ? executionRecordSearchResultSchema : executionRecordListSchema
+    ).parse({
       records: rows
         .filter((r) => r.run_id !== null)
         .map((r) => ({
           runId: r.run_id,
+          ...(webSearch ? { planId: r.plan_id } : {}),
           reportId: r.report_id,
           reportRevisionId: r.report_revision_id,
           name: r.name,

@@ -200,7 +200,7 @@ export function UiCaseReviewPane({
             </span>
             <Button
               size="small"
-              type="link"
+              className="night-case-secondary"
               title="Ctrl + Enter 保存建议"
               disabled={!draft?.body.trim() || approving}
               loading={saving}

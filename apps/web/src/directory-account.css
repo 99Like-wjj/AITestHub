@@ -1,0 +1,120 @@
+.directory-account {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+}
+.directory-account > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+  border-radius: 50%;
+}
+.directory-account > div {
+  min-width: 0;
+}
+.directory-account strong,
+.directory-account small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.directory-account small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.directory-account :focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.ant-tag.directory-account-active {
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 12%, transparent);
+  border-color: transparent;
+}
+:is(.night-directory, .project-member-list) .management-identity-tag {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding-inline: 0;
+  height: auto;
+  font-weight: 400;
+}
+:is(.night-directory, .project-member-list) .management-identity-tag.admin {
+  color: var(--text);
+  background: transparent;
+  font-weight: 600;
+}
+.night-directory.ant-card .ant-table-thead > tr > th.ant-table-cell {
+  font-size: 12px;
+  padding: 9px 10px;
+  line-height: 20px;
+}
+.night-directory.ant-card .ant-table-tbody > tr > td.ant-table-cell {
+  padding: 9px 10px;
+}
+.night-directory.ant-card .list-search {
+  width: min(251px, 100%);
+  min-height: 38px;
+  flex: none;
+}
+.night-directory .platform-user-filters .ant-segmented-item-selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.platform-user-actions .ant-btn {
+  padding-inline: 5px;
+  height: 32px;
+}
+.night-directory .night-project-actions .ant-btn {
+  padding-inline: 5px;
+  min-width: 0;
+  height: 32px;
+  flex: none;
+}
+.night-directory .night-project-actions .project-enter.ant-btn {
+  min-width: 98px;
+  height: 33px;
+}
+.night-directory .night-project-actions .project-delete.ant-btn,
+.platform-user-actions .ant-btn-dangerous:not(:disabled),
+.project-member-list .ant-btn-dangerous:not(:disabled) {
+  color: var(--danger);
+}
+.night-directory .night-project-actions .ant-btn-link,
+.platform-user-actions .ant-btn:not(.ant-btn-dangerous):not(:disabled),
+.project-member-list .ant-btn-link:not(.ant-btn-dangerous) {
+  color: var(--accent);
+}
+.night-directory .night-project-actions .project-enter.ant-btn:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.platform-user-filters .ant-segmented-item-label {
+  line-height: 28px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.night-directory .ant-table-wrapper {
+  container-type: inline-size;
+}
+.night-directory .night-project-actions > .project-more.ant-btn {
+  display: none;
+}
+@container (max-width:875px) {
+  .night-directory .night-project-actions > .project-delete.ant-btn,
+  .night-directory .night-project-actions > .project-rename.ant-btn {
+    display: none;
+  }
+  .night-directory .night-project-actions > .project-more.ant-btn {
+    display: inline-flex;
+  }
+}

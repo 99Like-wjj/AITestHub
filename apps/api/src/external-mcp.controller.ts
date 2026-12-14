@@ -142,6 +142,11 @@ export class ExternalMcpController {
               ...(req.query.conversationId === undefined
                 ? {}
                 : { conversationId: idSchema.parse(req.query.conversationId) }),
+              ...(req.query.group === undefined
+                ? {}
+                : {
+                    group: z.enum(['todo', 'history']).parse(req.query.group),
+                  }),
               pendingOnly: booleanQueryValue(false).parse(
                 req.query.pendingOnly,
               ),

@@ -209,18 +209,71 @@
 .night-spark {
   display: flex;
   gap: 2px;
-  width: 92px;
-  height: 7px;
+  width: 68px;
+  height: 6px;
 }
 .night-spark i {
   border-radius: 9px;
   min-width: 3px;
 }
 .night-rate {
-  min-width: 148px;
-  justify-content: flex-end;
+  width: 127px;
+  flex: none;
+  display: grid;
+  grid-template-columns: 68px 48px;
+  gap: 11px;
+  text-align: right;
   color: var(--muted);
   font-size: 13px;
+}
+.night-recent .night-entry .night-entry-text {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  white-space: nowrap;
+}
+.night-recent .night-entry .night-entry-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.night-recent .night-entry .night-entry-text small {
+  min-width: 0;
+  max-width: 53%;
+  flex: 0 1 auto;
+}
+.night-overview .night-recent .night-entry {
+  min-height: 54px;
+  padding: 9px 0;
+  gap: 11px;
+}
+.night-provenance-note {
+  color: var(--warning);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.night-scope {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  padding: 10px 14px;
+  background: var(--subtle);
+  border-radius: 9px;
+}
+.night-task-tools {
+  display: flex;
+  gap: 4px;
+}
+.night-task-tools .ico {
+  width: 17px;
+  height: 17px;
+}
+.night-donut circle {
+  transition:
+    opacity 0.16s ease,
+    stroke-width 0.16s ease;
 }
 .night-chart {
   container-type: inline-size;
@@ -390,6 +443,10 @@
   color: var(--muted);
 }
 @media (max-height: 830px) {
+  .night-overview .night-recent .night-entry {
+    min-height: 44px;
+    padding: 8px 0;
+  }
   .night-chart {
     --plotH: 198px;
   }
@@ -429,11 +486,8 @@
   .night-overview-grid {
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   }
-  .night-entry .night-spark {
+  .night-recent .night-entry .night-entry-text small {
     display: none;
-  }
-  .night-rate {
-    min-width: 48px;
   }
 }
 @media (max-width: 920px) {
@@ -457,6 +511,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .night-donut circle,
   .night-donut svg {
     transition: none;
   }

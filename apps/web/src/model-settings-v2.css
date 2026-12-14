@@ -114,42 +114,86 @@
   table-layout: fixed;
 }
 .model-service-table col:nth-child(1) {
-  width: 21%;
+  width: 32%;
 }
 .model-service-table col:nth-child(2) {
   width: 24%;
 }
 .model-service-table col:nth-child(3) {
-  width: 25%;
+  width: 44%;
 }
-.model-service-table col:nth-child(4) {
-  width: 30%;
-}
-.model-service-table :is(th, td) {
-  vertical-align: top;
+.model-settings-v2 .model-service-table :is(th, td) {
+  padding: 10px 12px;
+  vertical-align: middle;
   overflow-wrap: anywhere;
 }
-.model-connection-control {
-  display: grid;
-  gap: 4px;
+.model-summary-label,
+.model-connection-actions {
+  display: flex;
+  gap: 4px 8px;
+  align-items: center;
 }
-.model-connection-summary {
-  min-height: 24px;
-}
+.model-summary-label strong,
+.model-summary-id,
 .model-connection-time {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.model-connection-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+.model-summary-label span {
+  flex: none;
 }
-.model-connection-details-link {
+.model-summary-id {
+  display: block;
+  max-width: 100%;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.model-connection-control {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+}
+.model-connection-summary {
+  min-width: 0;
+}
+.model-connection-summary .badge {
+  white-space: normal;
+}
+.model-connection-time {
+  grid-column: 2;
+  grid-row: 2;
+}
+.model-connection-actions {
+  grid-column: 1;
+  grid-row: 2;
+  flex-wrap: wrap;
+}
+.model-connection-details-link,
+.model-parameter-link {
   color: var(--accent);
   font-size: 12px;
+  cursor: pointer;
+}
+.model-parameter-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 29px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.model-parameter-link .anticon {
+  font-size: 10px;
+}
+.model-connection-details-link:hover,
+.model-parameter-link:hover {
+  text-decoration: underline;
 }
 .model-connection-dialog .ant-modal-title,
 .model-connection-dialog .ant-modal-body {
@@ -171,6 +215,22 @@
 }
 .model-service-list .card > .between {
   flex-wrap: wrap;
+}
+.model-service-list .card > .between > div:first-child {
+  flex: 1 1 225px;
+}
+.model-service-list .card > .between h2 {
+  margin: 0;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.model-service-tags {
+  margin-top: 6px;
+}
+.model-service-list .card > .mt {
+  margin-top: 12px;
 }
 .model-service-list .card > .caption {
   overflow-wrap: anywhere;
@@ -203,16 +263,6 @@
   font-size: 12px;
   color: var(--danger);
 }
-.model-config-modal .ant-modal-body {
-  max-height: calc(90dvh - 130px);
-  overflow: auto;
-}
-.model-config-modal .ant-modal-title {
-  font-size: 17px;
-}
-.model-config-modal .ant-modal-container {
-  padding: 22px 24px;
-}
 .model-settings-v2 :disabled {
   cursor: not-allowed;
 }
@@ -230,10 +280,107 @@
   .model-settings-v2 .model-span {
     grid-column: auto;
   }
-  .model-config-modal .ant-modal-container {
-    padding: 18px;
-  }
+
   .model-settings-v2 .model-entry-card {
     padding: 14px;
   }
+}
+
+.model-parameters {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.model-parameters summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.model-scope-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  background: var(--subtle);
+  padding: 12px;
+  border-radius: 10px;
+}
+.night-model-editor .model-formgrid {
+  gap: 10px 14px;
+}
+.night-model-editor .model-fieldset > .mt,
+.night-model-editor .model-entry-card > .mt {
+  margin-top: 10px;
+}
+.night-model-editor .model-entry-list {
+  margin-top: 9px;
+  gap: 9px;
+}
+.night-model-editor .model-entry-list > .caption,
+.night-model-editor .model-fieldset h2 {
+  margin: 0;
+}
+.night-model-editor .model-entry-card .checkrow {
+  margin: 0;
+  padding: 4px;
+  align-items: center;
+  border: 0;
+}
+.night-model-editor .model-entry-card .checkrow input {
+  margin: 0;
+}
+
+.night-model-editor .field-label {
+  gap: 5px;
+}
+.night-model-editor .model-entry-card {
+  padding: 12px;
+}
+.night-model-editor textarea.field {
+  min-height: 40px;
+  resize: vertical;
+}
+.night-model-editor details summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.model-config-modal .ant-modal-title {
+  overflow-wrap: anywhere;
+}
+.model-settings-v2 .model-sections > .ant-tabs-nav::before {
+  display: none;
+}
+.model-settings-v2 .model-sections > .ant-tabs-nav .ant-tabs-nav-list {
+  align-self: center;
+  height: 34px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  gap: 2px;
+  align-items: center;
+}
+.model-settings-v2 .model-sections > .ant-tabs-nav .ant-tabs-tab {
+  font-size: 12px;
+  line-height: 1.55;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 12px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.model-settings-v2
+  .model-sections
+  > .ant-tabs-nav
+  .ant-tabs-tab.ant-tabs-tab-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.model-sections > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: var(--hover);
+}
+.model-sections > .ant-tabs-nav .ant-tabs-ink-bar {
+  display: none;
 }

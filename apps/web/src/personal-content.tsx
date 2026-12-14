@@ -1,3 +1,5 @@
+import { PersonalResourceView } from './personal-resource-view';
+import { fileKindLabels, FileStatusTag } from './file-display-status';
 import { QueryPagination, ResultListState } from './result-list';
 import { BeijingListTime } from './beijing-time';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,7 +12,6 @@ import {
   Select,
   Space,
   Table,
-  Tag,
   Typography,
 } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
@@ -27,7 +28,7 @@ import {
 } from '../../../packages/contracts/src/conversations';
 import type {
   Conversation,
-  PersonalResource,
+  PersonalResourcePageItem,
 } from '../../../packages/contracts/src/conversations';
 import { api, ApiError, describeError, isUncertainMutationError } from './api';
 import { currentIdentityOwner, identityContextEpoch } from './identity-context';
@@ -726,6 +727,8 @@ export function ArchivedConversationsPanel() {
 export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
   const [request, setRequest] = useState({
     query: '',
+    source: 'all',
+    type: 'all',
     projectId: 'all',
     page: 1,
     pageSize: 10,
@@ -738,17 +741,28 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [target, setTarget] = useState<DeleteTarget | null>(null);
-  const { query, projectId, page, pageSize } = request;
-  const resources: PersonalResource[] =
+  const [view, setView] = useState<{
+    id: string;
+    mode: 'versions' | 'preview';
+  }>();
+  const closeView = useCallback(() => setView(undefined), []);
+  const { query, projectId, page, pageSize, source, type } = request;
+  const resources: PersonalResourcePageItem[] =
     read?.request === request ? read.result.resources : [];
+  const selectedResource = resources.find(
+    (resource) => resource.id === view?.id,
+  );
   const total =
-    read?.request.query === query && read.request.projectId === projectId
+    read?.request.query === query &&
+    read.request.projectId === projectId &&
+    read.request.source === source &&
+    read.request.type === type
       ? read.result.total
       : 0;
 
   useEffect(() => {
     const controller = new AbortController();
-    const { query, projectId, page, pageSize } = request;
+    const { query, projectId, page, pageSize, source, type } = request;
     setLoading(true);
     setError(undefined);
     const timer = window.setTimeout(() => {
@@ -757,6 +771,8 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
         page: String(page),
         pageSize: String(pageSize),
       });
+      if (source !== 'all') params.set('source', source);
+      if (type !== 'all') params.set('type', type);
       if (projectId === 'unassigned') params.set('scope', 'unassigned');
       else if (projectId !== 'all') params.set('projectId', projectId);
       void api(
@@ -806,7 +822,15 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           onSelect={setTarget}
         />
       )}
-      <Space wrap>
+      {view && selectedResource && (
+        <PersonalResourceView
+          key={view.id + view.mode}
+          mode={view.mode}
+          resource={selectedResource}
+          onClose={closeView}
+        />
+      )}
+      <div className="personal-resource-filters">
         <Input
           aria-label="搜索个人资源"
           value={query}
@@ -823,7 +847,6 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           onChange={(projectId) =>
             setRequest((current) => ({ ...current, projectId, page: 1 }))
           }
-          style={{ minWidth: 210 }}
           options={[
             { value: 'all', label: '本人全部资源' },
             { value: 'unassigned', label: '尚未关联' },
@@ -833,7 +856,39 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
             })),
           ]}
         />
-      </Space>
+        <Select
+          aria-label="资源来源"
+          value={source}
+          onChange={(source) =>
+            setRequest((current) => ({ ...current, source, page: 1 }))
+          }
+          options={[
+            { value: 'all', label: '全部来源' },
+            ...Object.entries(fileKindLabels).map(([value, label]) => ({
+              value,
+              label,
+            })),
+            { value: 'unlinked', label: '无可见工作区关联' },
+          ]}
+        />
+        <Select
+          aria-label="资源类型"
+          value={type}
+          onChange={(type) =>
+            setRequest((current) => ({ ...current, type, page: 1 }))
+          }
+          options={[
+            { value: 'all', label: '全部类型' },
+            { value: 'text', label: '文本与代码' },
+            { value: 'document', label: '文档与演示' },
+            { value: 'table', label: '表格' },
+            { value: 'image', label: '图片' },
+            { value: 'media', label: '音视频' },
+            { value: 'archive', label: '压缩包' },
+            { value: 'other', label: '其他格式' },
+          ]}
+        />
+      </div>
       {error && (
         <Alert
           type="error"
@@ -849,6 +904,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
       <Table
         rowKey="id"
         size="small"
+        className="personal-resource-table"
         dataSource={resources}
         loading={loading}
         pagination={false}
@@ -862,7 +918,10 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
                 state="empty"
                 size="compact"
                 title={
-                  query || projectId !== 'all'
+                  query ||
+                  projectId !== 'all' ||
+                  source !== 'all' ||
+                  type !== 'all'
                     ? '没有匹配的本人资源'
                     : '暂无个人资源'
                 }
@@ -870,21 +929,29 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
             ),
         }}
         columns={[
-          { title: '原件', dataIndex: 'originalName' },
           {
-            title: '校验/解析',
+            title: '原件',
             render: (_, resource) => (
-              <Space direction="vertical" size={0}>
-                <Tag>
-                  {resource.status === 'verified'
-                    ? '字节已校验'
-                    : resource.status}
-                </Tag>
-                <Typography.Text type="secondary">
-                  {resource.textExtractionSupported
-                    ? '可尝试预览文本'
-                    : '当前未支持文本解析'}
-                </Typography.Text>
+              <div>
+                {resource.originalName}
+                <div className="caption">{resource.mediaType}</div>
+              </div>
+            ),
+          },
+          {
+            title: '来源与校验',
+            render: (_, resource) => (
+              <Space direction="vertical" size={2}>
+                <span>
+                  {[
+                    ...new Set(
+                      resource.workspaceLinks.map(
+                        (link) => fileKindLabels[link.kind],
+                      ),
+                    ),
+                  ].join('、') || '无可见工作区关联'}
+                </span>
+                <FileStatusTag status={resource.status} />
               </Space>
             ),
           },
@@ -903,8 +970,22 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           {
             title: '操作',
             render: (_, resource) => (
-              <Space>
+              <Space wrap size={4}>
                 <Button
+                  type="link"
+                  disabled={resource.status !== 'verified'}
+                  onClick={() => setView({ id: resource.id, mode: 'preview' })}
+                >
+                  预览
+                </Button>
+                <Button
+                  type="link"
+                  onClick={() => setView({ id: resource.id, mode: 'versions' })}
+                >
+                  版本
+                </Button>
+                <Button
+                  type="link"
                   disabled={resource.status !== 'verified'}
                   onClick={() =>
                     void downloadPrivateFile(
@@ -918,6 +999,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
                   下载原件
                 </Button>
                 <Button
+                  type="link"
                   danger
                   icon={<DeleteOutlined />}
                   onClick={() =>

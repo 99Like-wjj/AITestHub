@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -5,7 +6,6 @@ import {
   Empty,
   Form,
   Input,
-  Modal,
   Select,
   Skeleton,
   Space,
@@ -240,7 +240,7 @@ export function UiCoverageCheck({
   }
   const editorScenario = Form.useWatch('scenarioId', form);
   return (
-    <Modal
+    <EditorDrawer
       title={
         edit
           ? edit === 'new'
@@ -248,7 +248,7 @@ export function UiCoverageCheck({
             : '维护验收点关联'
           : '用例覆盖检查'
       }
-      width={680}
+      width={850}
       open={open}
       closable={!uncertain && !submitting}
       maskClosable={!uncertain && !submitting}
@@ -457,6 +457,6 @@ export function UiCoverageCheck({
           )}
         </div>
       )}
-    </Modal>
+    </EditorDrawer>
   );
 }

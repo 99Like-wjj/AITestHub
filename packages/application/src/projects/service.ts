@@ -101,6 +101,40 @@ export class ProjectService {
     });
   }
 
+  async adminDirectory(actor: ActorContext) {
+    return this.db.transaction(async (tx) => {
+      if (actor.entrypoint !== 'web')
+        throw new DomainError('FORBIDDEN', '仅平台管理页面可用。', 403);
+      await requirePlatformAdmin(tx, actor);
+      const visible = await listProjectAccess(tx, actor);
+      const { rows } = await tx.query<{
+        project_id: string;
+        member_count: number;
+        administrators: string[];
+      }>(
+        `SELECT m.project_id, count(*)::int AS member_count,
+         COALESCE(array_agg(u.display_name::text ORDER BY u.display_name,u.id) FILTER(WHERE m.is_admin),ARRAY[]::text[]) AS administrators
+       FROM app.project_members m JOIN app.users u ON u.id=m.user_id
+       WHERE m.active AND u.active AND m.project_id=ANY($1::uuid[]) GROUP BY m.project_id`,
+        [visible.map((p) => p.id)],
+      );
+      const aggregate = new Map(rows.map((r) => [r.project_id, r]));
+      return {
+        projects: visible.map(({ id, name, isAdmin, roles, rowVersion }) => {
+          const summary = aggregate.get(id);
+          return {
+            id,
+            name,
+            isAdmin,
+            roles,
+            rowVersion,
+            memberCount: summary?.member_count ?? 0,
+            administrators: summary?.administrators ?? [],
+          };
+        }),
+      };
+    });
+  }
   async create(actor: ActorContext, raw: unknown) {
     const input = createProjectInputSchema.parse(raw);
     return this.db.transaction(async (tx) => {

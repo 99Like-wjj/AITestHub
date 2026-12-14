@@ -255,6 +255,16 @@ export class ResultsController {
       ),
     );
   }
+  @Post('execution-records/search')
+  async searchExecutionRecords(@Req() req: Request, @Res() res: Response) {
+    return res.json(
+      await this.reports.searchRecords(
+        await this.actor(req, res),
+        this.project(req),
+        req.body,
+      ),
+    );
+  }
   @Get('reports/:reportId')
   async report(@Req() req: Request, @Res() res: Response) {
     return res.json(

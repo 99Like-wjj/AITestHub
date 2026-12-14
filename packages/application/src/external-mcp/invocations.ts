@@ -953,7 +953,11 @@ export class ExternalMcpInvocations {
   async list(
     actor: ActorContext,
     taskId?: string,
-    options: { conversationId?: string; pendingOnly?: boolean } = {},
+    options: {
+      conversationId?: string;
+      pendingOnly?: boolean;
+      group?: 'todo' | 'history';
+    } = {},
   ) {
     if (actor.entrypoint === 'official-mcp') forbidden();
     const conversationId = options.conversationId;
@@ -971,13 +975,15 @@ export class ExternalMcpInvocations {
       const rows = await tx.query<InvocationRow>(
         `SELECT v.* FROM app.external_mcp_invocations v WHERE v.actor_id=$1 AND ($2::uuid IS NULL OR v.task_id=$2)
          AND ($3::uuid IS NULL OR (v.conversation_id=$3 AND EXISTS(SELECT 1 FROM app.ai_tasks t WHERE t.id=v.task_id AND t.owner_id=$1 AND t.conversation_id=$3)))
-         AND (NOT $4 OR v.state=ANY($5::text[])) ORDER BY v.created_at DESC,v.id DESC${options.conversationId ? '' : ' LIMIT 100'}`,
+         AND (NOT $4 OR v.state=ANY($5::text[]))
+         AND ($6::text IS NULL OR (($6='todo') = (v.state IN ('waitingConsent','dispatching','unknown')))) ORDER BY v.created_at DESC,v.id DESC${options.conversationId ? '' : ' LIMIT 100'}`,
         [
           actor.userId,
           taskId ?? null,
           options.conversationId ?? null,
           options.pendingOnly ?? false,
           ['waitingConsent', 'dispatching', 'failed', 'unknown'],
+          options.group ?? null,
         ],
       );
       const invocations = [];

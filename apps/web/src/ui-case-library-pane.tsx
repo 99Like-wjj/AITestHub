@@ -1,6 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppIcon } from './app-icon';
+import { EditorDrawer } from './editor-drawer';
+import { UiCaseReader } from './ui-case-reader';
+import { AssetReviewPanel } from './asset-review-panel';
+import { api, describeError } from './api';
 import type { UiLibraryPage } from '../../../packages/contracts/src/ui-library';
-import { Button, Dropdown, Select, Skeleton } from 'antd';
+import { Alert, Button, Dropdown, Select, Skeleton } from 'antd';
 import {
   EllipsisOutlined,
   PlusOutlined,
@@ -10,6 +15,7 @@ import {
 import { z } from 'zod';
 import {
   assetNavigationSchema,
+  assetDetailSchema,
   type Asset,
 } from '../../../packages/contracts/src/assets';
 import type { CaseScope } from './requirements';
@@ -30,6 +36,95 @@ type Requirement = z.infer<
   typeof assetNavigationSchema
 >['requirements'][number];
 
+function CasePreview({
+  asset,
+  onClose,
+  onReview,
+}: {
+  asset: Asset;
+  onClose: () => void;
+  onReview: () => void;
+}) {
+  const [detail, setDetail] = useState<z.infer<typeof assetDetailSchema>>();
+  const [revisionId, setRevisionId] = useState(asset.revisionId);
+  const [error, setError] = useState<string>();
+  const [tab, setTab] = useState('body');
+  useEffect(() => {
+    const controller = new AbortController();
+    void api(
+      '/projects/' + asset.projectId + '/assets/' + asset.id,
+      { signal: controller.signal },
+      assetDetailSchema,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const row = result.asset;
+        if (
+          row.id !== asset.id ||
+          row.projectId !== asset.projectId ||
+          row.targetType !== 'case' ||
+          row.kind !== 'UI' ||
+          row.requirementVersionId !== asset.requirementVersionId
+        )
+          throw Error('当前用例范围已变化，请刷新列表。');
+        setDetail(result);
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setError(describeError(failure));
+      });
+    return () => controller.abort();
+  }, [asset.id, asset.projectId, asset.requirementVersionId]);
+  const revision = detail?.revisions.find((item) => item.id === revisionId);
+  return (
+    <EditorDrawer
+      open
+      title="用例详情"
+      width={850}
+      onCancel={onClose}
+      cancelText="关闭"
+      okText="进入评审"
+      onOk={onReview}
+      okButtonProps={{ disabled: !detail }}
+    >
+      {error ? (
+        <Alert type="error" title={error} />
+      ) : detail ? (
+        <div className="ui-case-reader-content night-case-preview">
+          <UiCaseReader
+            tab={tab}
+            onTab={setTab}
+            revisions={[...detail.revisions].sort(
+              (a, b) => b.revisionNo - a.revisionNo,
+            )}
+            currentRevisionId={detail.asset.revisionId}
+            revisionId={revisionId}
+            onRevision={setRevisionId}
+            heading={
+              <>
+                <p className="caption">
+                  用例编号 · {asset.id}
+                  {detail.asset.removedAt && ' · 已移除，历史保留'}
+                </p>
+                <h2>{revision?.content.title}</h2>
+              </>
+            }
+            timeline={
+              <AssetReviewPanel
+                key={revisionId}
+                projectId={asset.projectId}
+                asset={detail.asset}
+                revisionId={revisionId}
+                tester={false}
+              />
+            }
+          />
+        </div>
+      ) : (
+        <Skeleton active />
+      )}
+    </EditorDrawer>
+  );
+}
 export function UiCaseLibraryPane({
   scope,
   requirement,
@@ -97,6 +192,7 @@ export function UiCaseLibraryPane({
   onEdit: (asset: Asset) => void;
   onRemove: (asset: Asset) => void;
 }) {
+  const [previewId, setPreviewId] = useState<string>();
   const groupPage = JSON.stringify([pageData?.page, pageSize, search, review]);
   const [folding, setFolding] = useState(() => {
     try {
@@ -116,6 +212,7 @@ export function UiCaseLibraryPane({
   );
   const currentScene = scenarios.find((scene) => scene.id === sceneId);
   const items = pageData?.items ?? [];
+  const preview = items.find((item) => item.asset.id === previewId)?.asset;
   const groups = new Map<string, UiLibraryPage['items']>();
   for (const item of items) {
     const id = item.asset.parentId ?? item.asset.id;
@@ -165,7 +262,7 @@ export function UiCaseLibraryPane({
         <button
           className="ui-case-library-row-detail"
           type="button"
-          onClick={() => onOpenCase(asset)}
+          onClick={() => setPreviewId(asset.id)}
         >
           <strong title={asset.title}>{asset.title}</strong>
           {'testPoint' in asset.content &&
@@ -206,13 +303,23 @@ export function UiCaseLibraryPane({
         </button>
         <UiCaseStageBadge stage={item.stage} />
         <div className="row">
+          {canEdit(asset) && (
+            <Button
+              size="small"
+              type="text"
+              icon={<AppIcon name="edit" />}
+              aria-label={'编辑用例 · ' + asset.title}
+              title="编辑用例"
+              onClick={() => onEdit(asset)}
+            />
+          )}
           <Button
             size="small"
             type="text"
             aria-label={
               (asset.removedAt ? '查看历史 · ' : '打开用例 · ') + asset.title
             }
-            title={asset.removedAt ? '查看历史' : '打开用例'}
+            title={asset.removedAt ? '查看历史' : '进入评审'}
             onClick={() => onOpenCase(asset)}
           >
             <RightOutlined />
@@ -252,6 +359,17 @@ export function UiCaseLibraryPane({
   }
   return (
     <section className="ui-case-library-pane" aria-label="用例列表">
+      {preview && (
+        <CasePreview
+          key={preview.id + ':' + preview.revisionId}
+          asset={preview}
+          onClose={() => setPreviewId(undefined)}
+          onReview={() => {
+            setPreviewId(undefined);
+            onOpenCase(preview);
+          }}
+        />
+      )}
       <div className="ui-case-library-scope">
         <div>
           <div className="row wrap">
@@ -300,11 +418,17 @@ export function UiCaseLibraryPane({
                 返回需求用例
               </Button>
             )}
-            <Button size="small" disabled={!canUseScope} onClick={onCoverage}>
+            <Button
+              className="night-case-scope-action"
+              icon={<AppIcon name="check" />}
+              disabled={!canUseScope}
+              onClick={onCoverage}
+            >
               用例覆盖检查
             </Button>
             <Button
-              size="small"
+              className="night-case-scope-action"
+              icon={<AppIcon name="panel" />}
               type="primary"
               disabled={
                 !canUseScope ||

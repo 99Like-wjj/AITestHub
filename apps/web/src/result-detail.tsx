@@ -60,6 +60,12 @@ import {
 
 type Result = z.infer<typeof resultDetailSchema>['result'];
 export { outcomeLabels } from './result-steps';
+const certaintyLabels = {
+  known: '已确认',
+  unknown: '未知',
+  notApplicable: '不适用',
+} as const;
+
 const errors = (failure: unknown) =>
   failure instanceof z.ZodError
     ? failure.issues
@@ -293,7 +299,8 @@ export function ResultDetailPanel({
   archivedAssessment?: { outcome: string | null; reason: string | null };
   reportReview?: ReportProblemReviewScope;
   reportWorkbench?: boolean;
-  reportSummary?: React.ReactNode;
+  reportSummary?:
+    ((onAssess: (() => void) | undefined) => React.ReactNode) | undefined;
   readOnly?: boolean;
   onRevisionSelect?: (id: string) => void;
   onStepSelect?: (ordinal: number) => void;
@@ -635,7 +642,11 @@ export function ResultDetailPanel({
                 </Button>
               </div>
             )}
-          {reportSummary}
+          {reportSummary?.(
+            canAssess && viewingCurrent && !recovery.commandId
+              ? () => openEditor('assess')
+              : undefined,
+          )}
           {inline && content && resolvedKind === 'UI' && (
             <div className="result-reading-summary">
               <div className="result-review-comparison">
@@ -858,7 +869,8 @@ export function ResultDetailPanel({
                           {
                             key: 'certainty',
                             label: '所选修订副作用确定性',
-                            children: content.sideEffectCertainty,
+                            children:
+                              certaintyLabels[content.sideEffectCertainty],
                           },
                           {
                             key: 'times',
@@ -1104,8 +1116,8 @@ export function ResultDetailPanel({
               <Form.Item name="sideEffectCertainty" label="副作用确定性">
                 <Select
                   disabled={pending}
-                  options={['known', 'unknown', 'notApplicable'].map(
-                    (value) => ({ value, label: value }),
+                  options={Object.entries(certaintyLabels).map(
+                    ([value, label]) => ({ value, label }),
                   )}
                 />
               </Form.Item>

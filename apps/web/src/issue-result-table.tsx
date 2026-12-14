@@ -6,6 +6,17 @@ type RecordRow = {
   responsibilityModule?: { id: string; title: string } | undefined;
 };
 type Col<T> = { title: string; render: (row: T) => ReactNode };
+export function issueGroups<T extends RecordRow>(rows: T[], grouped: boolean) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const id = grouped ? (row.responsibilityModule?.id ?? '') : '';
+    const group = groups.get(id) ?? [];
+    group.push(row);
+    groups.set(id, group);
+  }
+  return groups;
+}
+
 export function IssueResultTable<T extends RecordRow>({
   rows,
   columns,
@@ -33,13 +44,7 @@ export function IssueResultTable<T extends RecordRow>({
     ids = eligible.map((r) => r.id),
     chosen = ids.filter((id) => selection.includes(id)),
     any = chosen.length > 0;
-  const groups = new Map<string, T[]>();
-  for (const r of rows) {
-    const id = grouped ? (r.responsibilityModule?.id ?? '') : '';
-    const group = groups.get(id) ?? [];
-    group.push(r);
-    groups.set(id, group);
-  }
+  const groups = issueGroups(rows, grouped);
   return (
     <div className="issue-table-scroll">
       <table className="issue-query-table">
@@ -98,7 +103,12 @@ export function IssueResultTable<T extends RecordRow>({
               )}
               {(!grouped || !closed.includes(id)) &&
                 items.map((r) => (
-                  <tr key={r.id}>
+                  <tr
+                    key={r.id}
+                    className={
+                      chosen.includes(r.id) ? 'issue-chosen' : undefined
+                    }
+                  >
                     <td className="issue-select">
                       <Checkbox
                         aria-label={'选择' + r.title}

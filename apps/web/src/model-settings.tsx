@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Empty, Input, Modal, Select, Spin, Tabs } from 'antd';
 import {
@@ -6,6 +7,7 @@ import {
   KeyOutlined,
   PlusOutlined,
   ReloadOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
 import { z } from 'zod';
 import {
@@ -36,7 +38,7 @@ import {
   subscribeIdentityChanges,
 } from './identity-context';
 import { ExternalMcpAdminSettings } from './external-mcp-settings';
-import { PageHeading } from './page-heading';
+
 import { uiLayers } from './ui-layers';
 import { RecoveryBlock } from './recovery-block';
 import { registerNavigationBlocker } from './navigation-guard';
@@ -213,36 +215,39 @@ export function AvailableModelList() {
                   {model.available ? '凭据已配置' : '缺少凭据'}
                 </span>
               </div>
-              <dl className="model-facts">
-                <div>
-                  <dt>实际模型</dt>
-                  <dd>{model.modelId}</dd>
-                </div>
-                <div>
-                  <dt>服务地址</dt>
-                  <dd>{model.baseUrl}</dd>
-                </div>
-                <div>
-                  <dt>服务修订</dt>
-                  <dd>r{model.serviceRevision}</dd>
-                </div>
-                <div>
-                  <dt>资料范围</dt>
-                  <dd>{scopesText(model.allowedDataScopes)}</dd>
-                </div>
-                <div>
-                  <dt>上下文 / 最大输出</dt>
-                  <dd>
-                    {model.contextLimit ?? '未指定'} /{' '}
-                    {model.maxOutput ?? '未指定'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>强度</dt>
-                  <dd>{model.effortValues.join('、') || '未配置'}</dd>
-                </div>
-              </dl>
-              <Verification model={model} />
+              <p className="caption mt">
+                资料范围 · {scopesText(model.allowedDataScopes)}
+              </p>
+              <details className="model-parameters">
+                <summary>模型参数与能力</summary>
+                <dl className="model-facts">
+                  <div>
+                    <dt>实际模型</dt>
+                    <dd>{model.modelId}</dd>
+                  </div>
+                  <div>
+                    <dt>服务地址</dt>
+                    <dd>{model.baseUrl}</dd>
+                  </div>
+                  <div>
+                    <dt>服务修订</dt>
+                    <dd>r{model.serviceRevision}</dd>
+                  </div>
+
+                  <div>
+                    <dt>上下文 / 最大输出</dt>
+                    <dd>
+                      {model.contextLimit ?? '未指定'} /{' '}
+                      {model.maxOutput ?? '未指定'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>强度</dt>
+                    <dd>{model.effortValues.join('、') || '未配置'}</dd>
+                  </div>
+                </dl>
+                <Verification model={model} />
+              </details>
             </article>
           ))}
         </div>
@@ -609,17 +614,16 @@ function ServiceEditor({
     );
   }
   return (
-    <Modal
+    <EditorDrawer
       open
       title={baseline ? `编辑模型服务 · ${baseline.name}` : '添加模型服务'}
-      centered
-      width={1030}
+      width={860}
       zIndex={uiLayers.dialog}
       onCancel={close}
       destroyOnHidden
       closable={!commands.pending && !discovering}
       maskClosable={false}
-      className="model-config-modal"
+      rootClassName="night-model-editor"
       footer={
         <div className="row model-dialog-actions">
           <button
@@ -695,12 +699,13 @@ function ServiceEditor({
                 maxLength={2048}
                 onChange={(event) => patch('baseUrl', event.target.value)}
               />
-              <span className="caption">
+              <details className="caption">
+                <summary>地址格式说明</summary>
                 可填写 https://example.invalid/v1 或所选协议的
                 /chat/completions、/responses、/messages
                 完整地址。保留部署前缀；模型发现读取同基础地址的
                 /models，不会重复追加终点。
-              </span>
+              </details>
               {modelEndpointConfigurationIssue(
                 draft.baseUrl,
                 draft.protocol,
@@ -717,7 +722,7 @@ function ServiceEditor({
               备注
               <textarea
                 className="field"
-                rows={2}
+                rows={1}
                 value={draft.note}
                 maxLength={2000}
                 onChange={(event) => patch('note', event.target.value)}
@@ -1040,15 +1045,17 @@ function ServiceEditor({
           )}
         </fieldset>
       </div>
-    </Modal>
+    </EditorDrawer>
   );
 }
 function AuxiliarySettings({
+  editService,
   services,
   commands,
   recovered,
   onDirty,
 }: {
+  editService: (service: ModelServiceV2) => void;
   services: ModelServiceV2[];
   commands: ConfigurationCommands;
   recovered: Auxiliary | null;
@@ -1257,6 +1264,20 @@ function AuxiliarySettings({
             />
           </label>
         </div>
+        {service && !service.removedAt && (
+          <div className="model-scope-line">
+            <span>
+              服务资料范围 · {scopesText(service.allowedDataScopes) || '未开放'}
+            </span>
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => editService(service)}
+            >
+              配置服务
+            </button>
+          </div>
+        )}
         {unavailable && (
           <Alert
             className="section-alert"
@@ -1282,6 +1303,11 @@ function AuxiliarySettings({
   );
 }
 export function PlatformModelSettings() {
+  const [tab, setTab] = useState('services');
+  const [viewEntry, setViewEntry] = useState<{
+    serviceId: string;
+    entryId: string;
+  }>();
   const confirm = useConfirmation();
   const [services, setServices] = useState<ModelServiceV2[]>([]),
     [loading, setLoading] = useState(true),
@@ -1362,6 +1388,7 @@ export function PlatformModelSettings() {
     () =>
       subscribeIdentityChanges(() => {
         setEditor(null);
+        setViewEntry(undefined);
         setCredential(null);
         setCredentialValue('');
         setServices([]);
@@ -1432,6 +1459,12 @@ export function PlatformModelSettings() {
       setCredentialError(errorText(failure));
     }
   }
+  const inspectedService = services.find(
+      (v) => v.id === viewEntry?.serviceId && !v.removedAt,
+    ),
+    inspectedModel = inspectedService?.models.find(
+      (v) => v.id === viewEntry?.entryId && !v.removedAt,
+    );
   async function action(service: ModelServiceV2, kind: 'remove' | 'revoke') {
     await commands.run(
       kind === 'remove'
@@ -1449,21 +1482,6 @@ export function PlatformModelSettings() {
   }
   return (
     <div className="model-settings-v2">
-      <PageHeading
-        primaryLayout
-        title="模型服务"
-        actions={
-          <button
-            className="btn primary"
-            disabled={commands.blocked || loading}
-            onClick={() =>
-              setEditor({ key: crypto.randomUUID(), service: null })
-            }
-          >
-            <PlusOutlined /> 添加服务
-          </button>
-        }
-      />
       {(error || commands.error || commands.storageError) && (
         <Alert
           className="section-alert"
@@ -1506,6 +1524,22 @@ export function PlatformModelSettings() {
         </RecoveryBlock>
       )}
       <Tabs
+        className="model-sections"
+        activeKey={tab}
+        onChange={setTab}
+        tabBarExtraContent={
+          tab === 'services' ? (
+            <button
+              className="btn primary"
+              disabled={commands.blocked || loading}
+              onClick={() =>
+                setEditor({ key: crypto.randomUUID(), service: null })
+              }
+            >
+              <PlusOutlined /> 添加模型服务
+            </button>
+          ) : null
+        }
         items={[
           {
             key: 'services',
@@ -1526,8 +1560,8 @@ export function PlatformModelSettings() {
                         <section className="card pad" key={service.id}>
                           <div className="between">
                             <div>
-                              <h2>{service.name}</h2>
-                              <div className="row wrap mt">
+                              <h2 title={service.name}>{service.name}</h2>
+                              <div className="row wrap model-service-tags">
                                 <span className="badge">
                                   {protocolLabels[service.protocol]}
                                 </span>
@@ -1620,13 +1654,11 @@ export function PlatformModelSettings() {
                                 <col />
                                 <col />
                                 <col />
-                                <col />
                               </colgroup>
                               <thead>
                                 <tr>
-                                  <th>菜单显示名</th>
-                                  <th>实际模型标识</th>
-                                  <th>配置</th>
+                                  <th>模型与标识</th>
+                                  <th>Token 上限</th>
                                   <th>连接与能力</th>
                                 </tr>
                               </thead>
@@ -1635,7 +1667,7 @@ export function PlatformModelSettings() {
                                   (row) => !row.removedAt,
                                 ) && (
                                   <tr>
-                                    <td colSpan={4}>
+                                    <td colSpan={3}>
                                       <span className="caption">
                                         尚未配置模型。保存连接与 Key
                                         后，可编辑服务并获取列表或手动添加。
@@ -1648,25 +1680,43 @@ export function PlatformModelSettings() {
                                   .map((row) => (
                                     <tr key={row.id}>
                                       <td>
-                                        <strong>
-                                          {row.displayName || row.modelId}
-                                        </strong>
-                                        <div className="caption">
-                                          {row.enabled ? '已启用' : '已停用'}
+                                        <div className="model-summary-label">
+                                          <strong
+                                            title={
+                                              row.displayName || row.modelId
+                                            }
+                                          >
+                                            {row.displayName || row.modelId}
+                                          </strong>
+                                          <span className="caption">
+                                            {row.enabled ? '已启用' : '已停用'}
+                                          </span>
                                         </div>
+                                        <code
+                                          className="model-summary-id"
+                                          title={row.modelId}
+                                        >
+                                          {row.modelId}
+                                        </code>
                                       </td>
                                       <td>
-                                        <code>{row.modelId}</code>
-                                      </td>
-                                      <td>
-                                        <span className="caption">
+                                        <div className="caption">
                                           上下文 {row.contextLimit ?? '未指定'}{' '}
                                           · 输出 {row.maxOutput ?? '未指定'}
-                                          <br />
-                                          强度{' '}
-                                          {row.effortValues.join(' / ') ||
-                                            '未配置'}
-                                        </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          className="model-parameter-link"
+                                          title={`查看 ${row.displayName || row.modelId} 的完整参数`}
+                                          onClick={() =>
+                                            setViewEntry({
+                                              serviceId: service.id,
+                                              entryId: row.id,
+                                            })
+                                          }
+                                        >
+                                          参数详情 <RightOutlined />
+                                        </button>
                                       </td>
                                       <td>
                                         <ModelConnectionControl
@@ -1725,12 +1775,20 @@ export function PlatformModelSettings() {
             label: '系统辅助模型',
             children: (
               <AuxiliarySettings
+                editService={(service) =>
+                  setEditor({ key: crypto.randomUUID(), service })
+                }
                 services={services}
                 commands={commands}
                 recovered={auxiliary}
                 onDirty={setAuxiliaryDirty}
               />
             ),
+          },
+          {
+            key: 'external',
+            label: '外部 MCP 服务',
+            children: <ExternalMcpAdminSettings />,
           },
         ]}
       />
@@ -1814,7 +1872,68 @@ export function PlatformModelSettings() {
           </label>
         </div>
       </Modal>
-      <ExternalMcpAdminSettings />
+      <EditorDrawer
+        open={!!inspectedModel}
+        width={580}
+        onCancel={() => setViewEntry(undefined)}
+        footer={null}
+        title="模型参数"
+      >
+        {inspectedModel && inspectedService && (
+          <div className="model-settings-v2">
+            <h2>{inspectedModel.displayName || inspectedModel.modelId}</h2>
+            <dl className="model-facts">
+              <div>
+                <dt>模型标识</dt>
+                <dd>{inspectedModel.modelId}</dd>
+              </div>
+              <div>
+                <dt>服务</dt>
+                <dd>
+                  {inspectedService.name} · r{inspectedService.serviceRevision}
+                </dd>
+              </div>
+              <div>
+                <dt>服务地址</dt>
+                <dd>{inspectedService.baseUrl}</dd>
+              </div>
+              <div>
+                <dt>协议</dt>
+                <dd>{protocolLabels[inspectedService.protocol]}</dd>
+              </div>
+              <div>
+                <dt>鉴权方式</dt>
+                <dd>
+                  {inspectedService.authScheme === 'bearer'
+                    ? 'Authorization: Bearer'
+                    : 'x-api-key'}
+                </dd>
+              </div>
+              <div>
+                <dt>默认强度</dt>
+                <dd>{inspectedModel.defaultEffort ?? '未指定'}</dd>
+              </div>
+              <div>
+                <dt>资料范围</dt>
+                <dd>{scopesText(inspectedService.allowedDataScopes)}</dd>
+              </div>
+              <div>
+                <dt>上下文</dt>
+                <dd>{inspectedModel.contextLimit ?? '未指定'}</dd>
+              </div>
+              <div>
+                <dt>最大输出</dt>
+                <dd>{inspectedModel.maxOutput ?? '未指定'}</dd>
+              </div>
+              <div>
+                <dt>强度</dt>
+                <dd>{inspectedModel.effortValues.join(' / ') || '未配置'}</dd>
+              </div>
+            </dl>
+            <Verification model={inspectedModel} />
+          </div>
+        )}
+      </EditorDrawer>
     </div>
   );
 }

@@ -178,6 +178,7 @@ const personalSettingsTabs = new Set([
   'profile',
   'security',
   'appearance',
+  'chat-defaults',
   'usage',
   'archive',
   'resources',
@@ -423,7 +424,7 @@ function SignedIn({
       'platform-users': '平台账号管理',
       'platform-models': '平台模型设置',
       usage: 'AI 使用监控',
-      'business-confirmations': '旧确认链接已失效',
+      'business-confirmations': '个人空间',
       'external-mcp': '外部工具调用',
       'personal-settings': '个人设置',
     }[page] ??
@@ -755,7 +756,15 @@ function SignedIn({
         status="404"
         title="此页面不可用"
         extra={
-          <Button onClick={() => navigate('workspace')}>返回 AI 工作台</Button>
+          <Button
+            type="primary"
+            icon={
+              <AppIcon name="arrow" style={{ transform: 'rotate(180deg)' }} />
+            }
+            onClick={() => navigate('workspace')}
+          >
+            返回 AI 工作台
+          </Button>
         }
       />
     );
@@ -896,14 +905,26 @@ function SignedIn({
     content = <PlatformUsagePanel />;
   else if (page === 'business-confirmations')
     content = (
-      <Result
-        status="info"
-        title="此确认链接已失效"
-        subTitle="请回到对应对话，在原AI回复下的操作卡查看当前结果。此页面不提供执行或取消入口。"
-        extra={
-          <Button onClick={() => navigate('workspace')}>返回 AI 工作台</Button>
-        }
-      />
+      <section className="night-expired">
+        <h1>业务确认</h1>
+        <Result
+          className="card"
+          icon={<AppIcon name="folder-closed" />}
+          title="此确认链接已失效"
+          subTitle="请回到对应对话，在原AI回复下的操作卡查看当前结果。此页面不提供执行或取消入口。"
+          extra={
+            <Button
+              type="primary"
+              icon={
+                <AppIcon name="arrow" style={{ transform: 'rotate(180deg)' }} />
+              }
+              onClick={() => navigate('workspace')}
+            >
+              返回 AI 工作台
+            </Button>
+          }
+        />
+      </section>
     );
   else if (page === 'external-mcp') content = <ExternalMcpDecisionsPage />;
   else if (isPlatformPage && !me.user.isPlatformAdmin)
@@ -917,6 +938,7 @@ function SignedIn({
   else if (page === 'overview' && selectedProject)
     content = (
       <OverviewPage
+        onNotifications={() => setNotificationsOpen(true)}
         key={selectedProject?.id ?? 'none'}
         project={selectedProject}
       />
@@ -1091,20 +1113,20 @@ function SignedIn({
                 </Suspense>
               </div>
             )}
-            {isPlatformPage &&
-              me.user.isPlatformAdmin &&
-              page !== 'platform-models' && (
-                <header className="night-platform-title">
-                  <h1>{currentLabel}</h1>
-                  <p>
-                    {page === 'platform-projects'
-                      ? '管理平台内的项目、项目管理员和成员。'
-                      : page === 'platform-users'
-                        ? '查看已注册的 ATH 账号，管理平台权限和账号状态。'
+            {isPlatformPage && me.user.isPlatformAdmin && (
+              <header className="night-platform-title">
+                <h1>{currentLabel}</h1>
+                <p>
+                  {page === 'platform-projects'
+                    ? '管理平台内的项目、项目管理员和成员。'
+                    : page === 'platform-users'
+                      ? '查看已注册的 ATH 账号，管理平台权限和账号状态。'
+                      : page === 'platform-models'
+                        ? '管理模型服务、系统辅助模型和外部 MCP 服务。'
                         : '按模型、账号及调用用途查看全平台用量。'}
-                  </p>
-                </header>
-              )}
+                </p>
+              </header>
+            )}
             {!isWorkspace && (
               <Suspense fallback={<Skeleton active />}>{content}</Suspense>
             )}

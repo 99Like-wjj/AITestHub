@@ -2,6 +2,7 @@ import { agentContextBudgetSnapshotSchema } from './agent-context.js';
 import { modelDataScopeSchema } from './configuration.js';
 import { z } from 'zod';
 import { newWorkspaceDraftKeySchema } from './workspace-draft-key.js';
+import { workspaceFileKindSchema } from './agent-workspace.js';
 import { queryPageSizeSchema } from './query-pagination.js';
 import { workspaceAccessModeSchema } from './workspace-access.js';
 import { aiContextResetReasonSchema } from './ai-context.js';
@@ -620,15 +621,27 @@ export const personalResourceListSchema = z.strictObject({
   resources: z.array(personalResourceSchema),
   nextCursor: idSchema.nullable(),
 });
+export const personalResourceSourceSchema = z.union([workspaceFileKindSchema,z.literal('unlinked')]);
+export const personalResourceTypeSchema = z.enum(['text','document','table','image','media','archive','other']);
 export const personalResourcePageQuerySchema = z.strictObject({
+  source: personalResourceSourceSchema.optional(),
+  type: personalResourceTypeSchema.optional(),
   query: z.string().max(500).default(''),
   projectId: idSchema.optional(),
   scope: z.literal('unassigned').optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().pipe(queryPageSizeSchema).default(20),
 });
+export const personalResourcePageItemSchema = personalResourceSchema.extend({
+  workspaceLinks: z.array(z.strictObject({
+    entryId:idSchema,
+    kind:workspaceFileKindSchema,
+    revision:persistedRowVersionSchema,
+  })),
+});
+export type PersonalResourcePageItem = z.infer<typeof personalResourcePageItemSchema>;
 export const personalResourcePageSchema = z.strictObject({
-  resources: z.array(personalResourceSchema),
+  resources: z.array(personalResourcePageItemSchema),
   page: z.number().int().positive(),
   pageSize: queryPageSizeSchema,
   total: z.number().int().nonnegative(),
@@ -690,6 +703,9 @@ export const personalUsageSchema = z.strictObject({
   heatmap: z
     .array(
       z.strictObject({
+        calls:decimalCountSchema,
+        unknown:decimalCountSchema,
+        sources:z.array(sourceSchema),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         tokens: decimalCountSchema.nullable(),
       }),
@@ -707,6 +723,7 @@ export const personalUsageSchema = z.strictObject({
   ),
 });
 export const platformUsageSchema = z.strictObject({
+ activity:z.strictObject({ active_days:decimalCountSchema,longest_task_ms:decimalCountSchema.nullable(), known_task_durations:decimalCountSchema,unknown_task_durations:decimalCountSchema,not_started_tasks:decimalCountSchema }),
   ...usageBase,
   heatmap: personalUsageSchema.shape.heatmap,
   byModel: personalUsageSchema.shape.models,

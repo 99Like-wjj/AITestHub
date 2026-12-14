@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Alert,
   Button,
@@ -32,13 +33,18 @@ export function AssetReviewPanel({
   revisionId,
   tester,
   onChanged,
+  footer,
+  onBusy,
 }: {
   projectId: string;
   asset: Asset;
   revisionId: string;
   tester: boolean;
-  onChanged: () => Promise<void>;
+  onChanged?: () => Promise<void>;
+  footer?: HTMLElement | null;
+  onBusy?: (pending: boolean) => void;
 }) {
+  const opinionId = useId();
   const [data, setData] = useState<Opinions | null>(null);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
@@ -80,7 +86,9 @@ export function AssetReviewPanel({
     body: unknown,
     created = false,
   ) {
+    if (!tester || !onChanged || pending) return false;
     setPending(true);
+    onBusy?.(true);
     setError(undefined);
     try {
       await api(
@@ -100,6 +108,7 @@ export function AssetReviewPanel({
       return false;
     } finally {
       setPending(false);
+      onBusy?.(false);
     }
   }
   return (
@@ -187,6 +196,7 @@ export function AssetReviewPanel({
           {tester && data.isCurrentRevision && (
             <>
               <Form
+                id={opinionId}
                 form={opinionForm}
                 layout="vertical"
                 className="section-alert"
@@ -223,13 +233,28 @@ export function AssetReviewPanel({
                     disabled={pending}
                   />
                 </Form.Item>
-                <Button
-                  htmlType="submit"
-                  icon={<PlusOutlined />}
-                  loading={pending}
-                >
-                  保存意见
-                </Button>
+                {footer ? (
+                  createPortal(
+                    <Button
+                      form={opinionId}
+                      htmlType="submit"
+                      type="primary"
+                      loading={pending}
+                      icon={<PlusOutlined />}
+                    >
+                      保存意见
+                    </Button>,
+                    footer,
+                  )
+                ) : (
+                  <Button
+                    htmlType="submit"
+                    icon={<PlusOutlined />}
+                    loading={pending}
+                  >
+                    保存意见
+                  </Button>
+                )}
               </Form>
               {data.opinions.some((opinion) => !opinion.removedAt) && (
                 <Form

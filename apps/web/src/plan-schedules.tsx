@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal } from 'antd';
 import { z } from 'zod';
-import { planReceiptSchema } from '../../../packages/contracts/src/plans';
+import {
+  planDetailSchema,
+  planReceiptSchema,
+} from '../../../packages/contracts/src/plans';
 import { testConfigurationListSchema } from '../../../packages/contracts/src/test-configuration';
 import {
   createScheduleInputSchema,
@@ -133,6 +136,22 @@ function Point({ point }: { point: Preview['points'][number] }) {
     </span>
   );
 }
+type Environments = z.infer<
+  typeof testConfigurationListSchema
+>['configurations'];
+function scheduleSummary(schedule: Schedule, environments: Environments) {
+  const environment =
+    environments.find((entry) => entry.id === schedule.environmentId)?.content
+      .name ?? '环境名称不可读取';
+  const next = schedule.nextPoint;
+  const timing =
+    schedule.status === 'paused'
+      ? '恢复时只考虑未来时点'
+      : schedule.status === 'active' && next
+        ? `下一${next.resolution === 'gap' ? '记录时点（时间不存在，不执行）' : '触发时点'} ${next.wallDate} ${next.wallTime} (${next.timeZone})`
+        : '无待触发时点';
+  return `${environment} · ${schedule.status === 'active' ? '已启用' : schedule.status === 'paused' ? '已暂停' : '周期已结束'} · ${timing}`;
+}
 function Occurrences({ items }: { items: Timeline['occurrences'] }) {
   return (
     <div className="timeline">
@@ -149,8 +168,13 @@ function Occurrences({ items }: { items: Timeline['occurrences'] }) {
           <br />
           <span className="caption">
             {item.reasonCode}
-            {item.runId ? ` · 执行 ${item.runId}` : ''}
-            {item.requestId ? ` · 请求 ${item.requestId}` : ''}
+            {(item.runId || item.requestId) && (
+              <details>
+                <summary>执行与请求编号</summary>
+                {item.runId && <div>执行 {item.runId}</div>}
+                {item.requestId && <div>请求 {item.requestId}</div>}
+              </details>
+            )}
           </span>
         </span>
       ))}
@@ -160,18 +184,41 @@ function Occurrences({ items }: { items: Timeline['occurrences'] }) {
 function ScheduleHistory({
   projectId,
   schedule,
+  environments,
+  actions,
   onClose,
 }: {
   projectId: string;
+  environments: Environments;
+  actions: ReactNode;
   schedule: Schedule;
   onClose: () => void;
 }) {
+  const [revisions, setRevisions] = useState<
+    z.infer<typeof planDetailSchema>['revisions']
+  >([]);
+  const [planError, setPlanError] = useState('');
+  const revisionName = (id: string) => {
+    const revision = revisions.find((entry) => entry.id === id);
+    return revision ? '计划 r' + revision.revisionNo : '固定计划修订';
+  };
   const [detail, setDetail] = useState<Detail>(),
     [timeline, setTimeline] = useState<Timeline>(),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true);
   useEffect(() => {
     const abort = new AbortController();
+    void api(
+      `/projects/${projectId}/plans/${schedule.planId}`,
+      { signal: abort.signal },
+      planDetailSchema,
+    )
+      .then((response) => {
+        if (!abort.signal.aborted) setRevisions(response.revisions);
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setPlanError(describeError(error));
+      });
     void Promise.all([
       api(
         `/projects/${projectId}/schedules/${schedule.id}`,
@@ -197,7 +244,7 @@ function ScheduleHistory({
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, [projectId, schedule.id]);
+  }, [projectId, schedule.id, schedule.planId]);
   async function more() {
     if (!timeline?.nextBefore) return;
     setLoading(true);
@@ -218,10 +265,33 @@ function ScheduleHistory({
     }
   }
   return (
-    <ModalFrame title="定时修订与触发时间线" wide onClose={onClose}>
-      <p className="caption">
-        {schedule.planName} · 定时 {schedule.id}
-      </p>
+    <ModalFrame
+      title="定时修订与触发时间线"
+      wide
+      onClose={onClose}
+      footer={
+        <div className="row wrap">
+          {actions}
+          <button className="btn" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      }
+    >
+      <h3>
+        {schedule.planName} · {revisionName(schedule.planRevisionId)} · 定时 r
+        {schedule.revisionNo}
+      </h3>
+      <p>{scheduleSummary(schedule, environments)}</p>
+      <details className="caption">
+        <summary>定时与绑定编号</summary>定时 {schedule.id} · 计划修订{' '}
+        {schedule.planRevisionId} · 环境 {schedule.environmentId}
+      </details>
+      {planError && (
+        <p className="caption" role="status">
+          计划版本读取失败，{planError}
+        </p>
+      )}
       {error && (
         <div className="notice red mt" role="alert">
           {error}
@@ -243,10 +313,18 @@ function ScheduleHistory({
                   {revision.rule.time} · {revision.rule.timeZone}
                 </b>
                 <p className="caption">
-                  起始 {revision.rule.date} · 计划修订 {revision.planRevisionId}
-                  <br />
-                  环境 {revision.environmentId} · {date(revision.createdAt)}
+                  起始 {revision.rule.date} ·{' '}
+                  {revisionName(revision.planRevisionId)} ·{' '}
+                  {environments.find(
+                    (entry) => entry.id === revision.environmentId,
+                  )?.content.name ?? '环境名称不可读取'}{' '}
+                  · {date(revision.createdAt)}
                 </p>
+                <details className="caption">
+                  <summary>修订与环境编号</summary>定时修订 {revision.id} ·
+                  计划修订 {revision.planRevisionId} · 环境{' '}
+                  {revision.environmentId}
+                </details>
               </div>
             </div>
           ))}
@@ -702,6 +780,7 @@ export function PlanScheduleSection({
   plan,
   schedule,
   tester,
+  environments,
   locked = false,
   onSaved,
 }: {
@@ -709,6 +788,7 @@ export function PlanScheduleSection({
   plan: Plan;
   schedule: Schedule | null;
   tester: boolean;
+  environments: Environments;
   locked?: boolean;
   onSaved: () => Promise<void>;
 }) {
@@ -759,6 +839,60 @@ export function PlanScheduleSection({
     );
     if (receipt) await onSaved();
   }
+  const actions =
+    tester &&
+    (schedule ? (
+      <>
+        <button
+          className="btn small"
+          disabled={
+            locked ||
+            command.pending ||
+            command.uncertain ||
+            (schedule.status !== 'active' &&
+              schedule.pauseReason === 'creatorUnavailable')
+          }
+          onClick={() => {
+            setHistory(false);
+            void toggle();
+          }}
+        >
+          {command.pending
+            ? '处理中…'
+            : schedule.status === 'active'
+              ? '暂停定时'
+              : '恢复定时'}
+        </button>
+        <button
+          className="btn small"
+          disabled={locked || command.pending || command.uncertain}
+          onClick={() => {
+            setHistory(false);
+            setMode('revise');
+          }}
+        >
+          编辑定时
+        </button>
+        <button
+          className="btn small"
+          disabled={locked || command.pending || command.uncertain}
+          onClick={() => {
+            setHistory(false);
+            setMode('copy');
+          }}
+        >
+          复制为我的计划
+        </button>
+      </>
+    ) : (
+      <button
+        className="btn small"
+        disabled={locked}
+        onClick={() => setMode('create')}
+      >
+        配置定时
+      </button>
+    ));
   return (
     <>
       <div className="divider" />
@@ -780,61 +914,11 @@ export function PlanScheduleSection({
               时间线
             </button>
           )}
-          {tester &&
-            (schedule ? (
-              <>
-                <button
-                  className="btn small"
-                  disabled={
-                    locked ||
-                    command.pending ||
-                    command.uncertain ||
-                    (schedule.status !== 'active' &&
-                      schedule.pauseReason === 'creatorUnavailable')
-                  }
-                  onClick={() => void toggle()}
-                >
-                  {command.pending
-                    ? '处理中…'
-                    : schedule.status === 'active'
-                      ? '暂停定时'
-                      : '恢复定时'}
-                </button>
-                <button
-                  className="btn small"
-                  disabled={locked || command.pending || command.uncertain}
-                  onClick={() => setMode('revise')}
-                >
-                  编辑定时
-                </button>
-                <button
-                  className="btn small"
-                  disabled={locked || command.pending || command.uncertain}
-                  onClick={() => setMode('copy')}
-                >
-                  复制为我的计划
-                </button>
-              </>
-            ) : (
-              <button
-                className="btn small"
-                disabled={locked}
-                onClick={() => setMode('create')}
-              >
-                配置定时
-              </button>
-            ))}
+          {actions}
         </div>
       </div>
       {schedule && (
-        <p className="caption">
-          固定计划修订 {schedule.planRevisionId} · 环境 {schedule.environmentId}
-          {schedule.status === 'paused'
-            ? ' · 暂停中，恢复时只考虑未来时点'
-            : schedule.status === 'active' && schedule.nextPoint
-              ? ` · 下一${schedule.nextPoint.resolution === 'gap' ? '记录时点（时间不存在，不执行）' : '时点'} ${schedule.nextPoint.wallDate} ${schedule.nextPoint.wallTime} (${schedule.nextPoint.timeZone})`
-              : ' · 无待触发时点'}
-        </p>
+        <p className="caption">{scheduleSummary(schedule, environments)}</p>
       )}
       {schedule && schedule.planRevisionId !== plan.planRevisionId && (
         <div className="notice amber mt">
@@ -868,6 +952,8 @@ export function PlanScheduleSection({
       )}
       {history && schedule && (
         <ScheduleHistory
+          actions={actions}
+          environments={environments}
           projectId={projectId}
           schedule={schedule}
           onClose={() => setHistory(false)}

@@ -18,6 +18,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Dropdown,
   Input,
   Modal,
   Select,
@@ -30,6 +31,10 @@ import {
 import {
   DownloadOutlined,
   EditOutlined,
+  ClockCircleOutlined,
+  ThunderboltOutlined,
+  MoreOutlined,
+  ReloadOutlined,
   PlusOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
@@ -55,6 +60,7 @@ import {
 import { idSchema } from '../../../packages/contracts/src/base';
 import { z } from 'zod';
 import { api, describeError } from './api';
+import { EditorDrawer } from './editor-drawer';
 import { useConfirmation } from './confirmation';
 import {
   ApiCatalogDefinitionEditor,
@@ -266,7 +272,7 @@ export function ApiCatalogPage({
         className="night-api-catalog-tabs"
         tabBarExtraContent={
           <Button
-            type="link"
+            icon={<ThunderboltOutlined />}
             onClick={() =>
               requestNavigation(() =>
                 onNavigate(
@@ -402,14 +408,22 @@ function ApiCatalogView({
   );
   const browsing =
     !route.id || Boolean(selected && selected.kind !== 'interface');
-  const queryInput = { ...filters, directoryId: route.id ?? undefined };
-  const paging = useLibraryPaging(queryInput, browsing);
+  const preview =
+    selected?.kind === 'interface' &&
+    route.tab === 'document' &&
+    !route.revisionId &&
+    !dirty;
+  const showResults = browsing || preview;
+  const directoryId = preview ? lastDirectory.current : route.id;
+  const directoryNode = directoryId ? byId.get(directoryId) : undefined;
+  const queryInput = { ...filters, directoryId: directoryId ?? undefined };
+  const paging = useLibraryPaging(queryInput, showResults);
   const result = useLibraryRead(
     base + '/query',
     { ...queryInput, page: paging.page, pageSize: paging.size },
     catalogPageSchema,
     reload,
-    browsing,
+    showResults,
   );
   const resultsScope = JSON.stringify([
     paging.signature,
@@ -417,11 +431,11 @@ function ApiCatalogView({
     paging.size,
   ]);
   useEffect(() => {
-    if (browsing && selectionScope.current !== resultsScope) {
+    if (showResults && selectionScope.current !== resultsScope) {
       selectionScope.current = resultsScope;
       setChecked([]);
     }
-  }, [browsing, resultsScope]);
+  }, [showResults, resultsScope]);
   const crumbs = findExplorerPath(tree, route.id);
 
   useEffect(() => {
@@ -726,7 +740,10 @@ function ApiCatalogView({
       {toolbarHost &&
         createPortal(
           <div className="toolbar api-asset-toolbar">
-            <Button type="text" onClick={() => setHistory(true)}>
+            <Button
+              icon={<ClockCircleOutlined />}
+              onClick={() => setHistory(true)}
+            >
               请求历史
             </Button>
             <Button
@@ -762,6 +779,7 @@ function ApiCatalogView({
             <Button
               size="small"
               aria-label="新建产品模块"
+              title="新建产品模块"
               icon={<PlusOutlined />}
               disabled={!allowed}
               onClick={() => create('module')}
@@ -784,7 +802,7 @@ function ApiCatalogView({
           )}
         </RequirementDirectory>
         <div className="explorer-workspace-main api-catalog-stack">
-          {isInterface && (
+          {isInterface && !preview && (
             <div>
               <Button
                 size="small"
@@ -855,14 +873,233 @@ function ApiCatalogView({
                   : '请先创建目标功能目录。'}
               </p>
             )}
-          {isInterface ? (
-            details && revision ? (
+          {showResults && (
+            <section
+              className="card api-catalog-detail night-api-query"
+              data-preview={preview || undefined}
+            >
+              <header className="api-catalog-section-head">
+                <div>
+                  <h2 title={directoryNode?.title}>
+                    {directoryNode?.title ?? '全部接口'}
+                  </h2>
+                </div>
+                <Space wrap>
+                  {directoryNode && (
+                    <Button
+                      disabled={!allowed || !!organizing}
+                      onClick={() => setOrganizing(directoryNode.id)}
+                    >
+                      管理{nodeTitle(directoryNode.kind)}
+                    </Button>
+                  )}
+                  {directoryNode && !directoryNode.archivedAt && (
+                    <Button
+                      icon={<PlusOutlined />}
+                      disabled={!allowed}
+                      onClick={() =>
+                        create(
+                          directoryNode.kind === 'module'
+                            ? 'folder'
+                            : 'interface',
+                          directoryNode.id,
+                        )
+                      }
+                    >
+                      新建
+                      {nodeTitle(
+                        directoryNode.kind === 'module'
+                          ? 'folder'
+                          : 'interface',
+                      )}
+                    </Button>
+                  )}
+                  <Button
+                    icon={<ReloadOutlined />}
+                    loading={result.pending}
+                    onClick={() => setReload((count) => count + 1)}
+                  >
+                    刷新
+                  </Button>
+                </Space>
+              </header>
+              <div className="api-catalog-stack">
+                <ResultFilters
+                  onReset={() => {
+                    setMethod(undefined);
+                    setStatus(undefined);
+                    setTag(undefined);
+                  }}
+                  summary={
+                    result.data ? `共 ${result.data.total} 个接口` : undefined
+                  }
+                >
+                  <Select
+                    allowClear
+                    aria-label="按 HTTP 方法筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={140}
+                    popupAlign={compactSelectAlign}
+                    placeholder="HTTP 方法"
+                    value={method}
+                    onChange={setMethod}
+                    options={apiInterfaceMethodSchema.options.map((value) => ({
+                      value,
+                      label: value,
+                    }))}
+                  />
+                  <Select
+                    allowClear
+                    aria-label="按接口状态筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={148}
+                    popupAlign={compactSelectAlign}
+                    placeholder="状态"
+                    value={status}
+                    onChange={setStatus}
+                    options={Object.entries(statusLabels).map(
+                      ([value, label]) => ({ value, label }),
+                    )}
+                  />
+                  <Select
+                    allowClear
+                    aria-label="按接口标签筛选"
+                    classNames={{ popup: { root: 'compact-filter-options' } }}
+                    popupMatchSelectWidth={178}
+                    popupAlign={compactSelectAlign}
+                    placeholder="标签"
+                    value={tag}
+                    onChange={setTag}
+                    options={[...(index?.tags ?? [])].map((value) => ({
+                      value,
+                      label: value,
+                    }))}
+                  />
+                  {checked.length > 0 && (
+                    <Button type="link" onClick={() => setChecked([])}>
+                      清空已选 {checked.length} 项
+                    </Button>
+                  )}
+                </ResultFilters>
+                <ApiLibraryResults<ApiCatalogNode>
+                  activeId={preview ? route.id : null}
+                  reply={result}
+                  paging={paging}
+                  unit="个接口"
+                  groupOf={
+                    directoryNode?.kind === 'module'
+                      ? (row) => row.parentId
+                      : undefined
+                  }
+                  groupTitle={(id) => nodes.find((n) => n.id === id)?.title}
+                  checked={checked}
+                  onChecked={setChecked}
+                  emptyTitle={filtered ? '没有匹配的接口' : '暂无接口'}
+                  emptyDescription={
+                    filtered
+                      ? noMatchingResultsHint
+                      : !nodes.length && allowed
+                        ? '点击接口目录旁的加号新建产品模块。'
+                        : undefined
+                  }
+                  columns={[
+                    {
+                      title: '接口',
+                      render: (_value, row) => (
+                        <div className="night-api-record">
+                          <span
+                            className="night-api-method"
+                            data-method={row.method}
+                          >
+                            {row.method}
+                          </span>
+                          <div className="night-api-name">
+                            <Button
+                              type="link"
+                              size="small"
+                              title={row.title}
+                              onClick={() => select(row.id)}
+                            >
+                              {row.title}
+                            </Button>
+                            {row.archivedAt && <Tag>已归档</Tag>}
+                            <small title={selectedPath(row)}>
+                              {selectedPath(row)}
+                            </small>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      title: '路径',
+                      width: '35%',
+                      render: (_value, row) => (
+                        <code
+                          className="night-api-trim"
+                          title={row.path ?? undefined}
+                        >
+                          {row.path}
+                        </code>
+                      ),
+                    },
+                    {
+                      title: '修订',
+                      width: 70,
+                      className: 'api-library-revision',
+                      render: (_value, row) => (
+                        <ApiRevisionDetails
+                          title={row.title}
+                          revision={row.revisionNumber}
+                          origin={selectedPath(row)}
+                          request={[row.method, row.path]
+                            .filter(Boolean)
+                            .join(' ')}
+                          updated={row.updatedAt}
+                          tags={row.tags}
+                          archived={!!row.archivedAt}
+                        />
+                      ),
+                    },
+                    ...(allowed
+                      ? [
+                          {
+                            title: '操作',
+                            width: 51,
+                            render: (_value: unknown, row: ApiCatalogNode) =>
+                              row.archivedAt ? null : (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  title="编辑接口"
+                                  icon={<EditOutlined />}
+                                  aria-label={`编辑接口：${row.title}`}
+                                  onClick={() =>
+                                    select(row.id, undefined, 'edit')
+                                  }
+                                />
+                              ),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </div>
+            </section>
+          )}
+          {isInterface &&
+            (details && details.node.id === route.id && revision ? (
               <section className="card api-catalog-detail">
                 <header className="api-catalog-section-head">
                   <div>
-                    <h2>
-                      <code>{revision.definition.method}</code>{' '}
-                      {isCurrent ? details.node.title : revision.title}
+                    <h2>{isCurrent ? details.node.title : revision.title}</h2>
+                    <div className="row wrap caption">
+                      <span
+                        className="night-api-method"
+                        data-method={revision.definition.method}
+                      >
+                        {revision.definition.method}
+                      </span>
+                      <code>{revision.definition.path}</code>
                       <Tag
                         color={
                           revision.definition.status === 'active'
@@ -872,12 +1109,10 @@ function ApiCatalogView({
                       >
                         {statusLabels[revision.definition.status]}
                       </Tag>
-                    </h2>
-                    <p className="caption">
-                      <code>{revision.definition.path}</code> · r
-                      {revision.revisionNumber} ·{' '}
+                      r{revision.revisionNumber} ·{' '}
                       {revision.definition.serviceKey}
-                    </p>
+                      {dirty && <Tag color="gold">草稿未保存</Tag>}
+                    </div>
                     {savedRevision?.id === details.node.id &&
                       savedRevision.currentRevisionId === revision.id &&
                       !dirty && (
@@ -887,38 +1122,71 @@ function ApiCatalogView({
                       )}
                   </div>
                   <Space wrap>
-                    <Button
-                      disabled={
-                        !allowed ||
-                        !folders.length ||
-                        save.pending ||
-                        save.uncertain
-                      }
-                      loading={cloning}
-                      onClick={() =>
-                        requestNavigation(() => void cloneRevision())
-                      }
-                    >
-                      复制此修订为接口草稿
-                    </Button>
-                    <Button
-                      disabled={
-                        !allowed || !isCurrent || save.pending || save.uncertain
-                      }
-                      onClick={() =>
-                        requestNavigation(() => {
-                          setDraft(savedDraft);
-                          setRestoredFrom(undefined);
-                          setDialog({
-                            session: crypto.randomUUID(),
-                            kind: 'organize',
-                            node: details.node,
-                          });
-                        })
-                      }
-                    >
-                      名称与归属
-                    </Button>
+                    {preview && (
+                      <Button
+                        type="text"
+                        onClick={() => select(lastDirectory.current)}
+                      >
+                        收起文档
+                      </Button>
+                    )}
+                    {allowed && (
+                      <Dropdown
+                        trigger={['click']}
+                        menu={{
+                          items: [
+                            {
+                              key: 'copy',
+                              label: '复制此修订为接口草稿',
+                              disabled:
+                                !folders.length ||
+                                save.pending ||
+                                save.uncertain ||
+                                cloning,
+                              onClick: () =>
+                                requestNavigation(() => void cloneRevision()),
+                            },
+                            {
+                              key: 'rename',
+                              label: '名称与归属',
+                              disabled:
+                                !isCurrent || save.pending || save.uncertain,
+                              onClick: () =>
+                                requestNavigation(() => {
+                                  setDraft(savedDraft);
+                                  setRestoredFrom(undefined);
+                                  setDialog({
+                                    session: crypto.randomUUID(),
+                                    kind: 'organize',
+                                    node: details.node,
+                                  });
+                                }),
+                            },
+                          ],
+                        }}
+                      >
+                        <Button
+                          icon={<MoreOutlined />}
+                          loading={cloning}
+                          aria-label="更多接口操作"
+                        />
+                      </Dropdown>
+                    )}
+                    {allowed &&
+                      isCurrent &&
+                      !details.node.archivedAt &&
+                      tab !== 'edit' && (
+                        <Button
+                          type={dirty ? 'default' : 'primary'}
+                          icon={<EditOutlined />}
+                          onClick={() => {
+                            if (preview) paging.remember(details.node.id);
+                            changeTab('edit');
+                          }}
+                        >
+                          编辑
+                        </Button>
+                      )}
                     {tab === 'edit' &&
                       allowed &&
                       !details.node.archivedAt &&
@@ -936,20 +1204,25 @@ function ApiCatalogView({
                           取消编辑
                         </Button>
                       )}
-                    <Button
-                      type="primary"
-                      disabled={
-                        !allowed ||
-                        details.node.archivedAt !== null ||
-                        (!isCurrent && !restoredFrom) ||
-                        !dirty ||
-                        save.uncertain
-                      }
-                      loading={save.pending}
-                      onClick={() => void saveRevision()}
-                    >
-                      保存接口
-                    </Button>
+                    {(tab === 'edit' || dirty) &&
+                      allowed &&
+                      !details.node.archivedAt &&
+                      (isCurrent || restoredFrom) && (
+                        <Button
+                          type="primary"
+                          disabled={
+                            !allowed ||
+                            details.node.archivedAt !== null ||
+                            (!isCurrent && !restoredFrom) ||
+                            !dirty ||
+                            save.uncertain
+                          }
+                          loading={save.pending}
+                          onClick={() => void saveRevision()}
+                        >
+                          保存接口
+                        </Button>
+                      )}
                   </Space>
                 </header>
                 <Tabs
@@ -970,6 +1243,11 @@ function ApiCatalogView({
                             projectId={project.id}
                           />
                           <UsageList details={details} />
+                          <CatalogExport
+                            base={base}
+                            nodeId={details.node.id}
+                            revisionId={revision.id}
+                          />
                         </div>
                       ),
                     },
@@ -1112,212 +1390,7 @@ function ApiCatalogView({
                   <Skeleton active />
                 </Card>
               )
-            )
-          ) : (
-            <section className="card api-catalog-detail">
-              <header className="api-catalog-section-head">
-                <div>
-                  <h2 title={selected?.title}>
-                    {selected?.title ?? '全部接口'}
-                  </h2>
-                </div>
-                <Space wrap>
-                  {selected && (
-                    <Button
-                      disabled={!allowed}
-                      onClick={() =>
-                        setDialog({
-                          session: crypto.randomUUID(),
-                          kind: 'organize',
-                          node: selected,
-                          directoryStages: details?.directoryStages,
-                          directoryProviders: details?.directoryProviders,
-                        })
-                      }
-                    >
-                      管理{nodeTitle(selected.kind)}
-                    </Button>
-                  )}
-                  <Button
-                    icon={<PlusOutlined />}
-                    disabled={!allowed}
-                    onClick={() =>
-                      selected?.kind === 'module'
-                        ? create('folder', selected.id)
-                        : selected?.kind === 'folder'
-                          ? create('interface', selected.id)
-                          : create('module')
-                    }
-                  >
-                    新建
-                    {nodeTitle(
-                      selected?.kind === 'module'
-                        ? 'folder'
-                        : selected?.kind === 'folder'
-                          ? 'interface'
-                          : 'module',
-                    )}
-                  </Button>
-                </Space>
-              </header>
-              <div className="api-catalog-stack">
-                <ResultFilters
-                  onReset={() => {
-                    setMethod(undefined);
-                    setStatus(undefined);
-                    setTag(undefined);
-                  }}
-                  summary={
-                    result.data ? `共 ${result.data.total} 个接口` : undefined
-                  }
-                >
-                  <Select
-                    allowClear
-                    aria-label="按 HTTP 方法筛选"
-                    classNames={{ popup: { root: 'compact-filter-options' } }}
-                    popupMatchSelectWidth={140}
-                    popupAlign={compactSelectAlign}
-                    placeholder="HTTP 方法"
-                    value={method}
-                    onChange={setMethod}
-                    options={apiInterfaceMethodSchema.options.map((value) => ({
-                      value,
-                      label: value,
-                    }))}
-                  />
-                  <Select
-                    allowClear
-                    aria-label="按接口状态筛选"
-                    classNames={{ popup: { root: 'compact-filter-options' } }}
-                    popupMatchSelectWidth={148}
-                    popupAlign={compactSelectAlign}
-                    placeholder="状态"
-                    value={status}
-                    onChange={setStatus}
-                    options={Object.entries(statusLabels).map(
-                      ([value, label]) => ({ value, label }),
-                    )}
-                  />
-                  <Select
-                    allowClear
-                    aria-label="按接口标签筛选"
-                    classNames={{ popup: { root: 'compact-filter-options' } }}
-                    popupMatchSelectWidth={178}
-                    popupAlign={compactSelectAlign}
-                    placeholder="标签"
-                    value={tag}
-                    onChange={setTag}
-                    options={[...(index?.tags ?? [])].map((value) => ({
-                      value,
-                      label: value,
-                    }))}
-                  />
-                  {checked.length > 0 && (
-                    <Button type="link" onClick={() => setChecked([])}>
-                      清空已选 {checked.length} 项
-                    </Button>
-                  )}
-                </ResultFilters>
-                <ApiLibraryResults<ApiCatalogNode>
-                  reply={result}
-                  paging={paging}
-                  unit="个接口"
-                  groupOf={
-                    selected?.kind === 'module'
-                      ? (row) => row.parentId
-                      : undefined
-                  }
-                  groupTitle={(id) => nodes.find((n) => n.id === id)?.title}
-                  checked={checked}
-                  onChecked={setChecked}
-                  emptyTitle={filtered ? '没有匹配的接口' : '暂无接口'}
-                  emptyDescription={
-                    filtered ? noMatchingResultsHint : undefined
-                  }
-                  columns={[
-                    {
-                      title: '接口',
-                      render: (_value, row) => (
-                        <div className="night-api-record">
-                          <span
-                            className="night-api-method"
-                            data-method={row.method}
-                          >
-                            {row.method}
-                          </span>
-                          <div className="night-api-name">
-                            <Button
-                              type="link"
-                              size="small"
-                              title={row.title}
-                              onClick={() => select(row.id)}
-                            >
-                              {row.title}
-                            </Button>
-                            {row.archivedAt && <Tag>已归档</Tag>}
-                            <small title={selectedPath(row)}>
-                              {selectedPath(row)}
-                            </small>
-                          </div>
-                        </div>
-                      ),
-                    },
-                    {
-                      title: '路径',
-                      width: '35%',
-                      render: (_value, row) => (
-                        <code
-                          className="night-api-trim"
-                          title={row.path ?? undefined}
-                        >
-                          {row.path}
-                        </code>
-                      ),
-                    },
-                    {
-                      title: '修订',
-                      width: 70,
-                      className: 'api-library-revision',
-                      render: (_value, row) => (
-                        <ApiRevisionDetails
-                          title={row.title}
-                          revision={row.revisionNumber}
-                          origin={selectedPath(row)}
-                          request={[row.method, row.path]
-                            .filter(Boolean)
-                            .join(' ')}
-                          updated={row.updatedAt}
-                          tags={row.tags}
-                          archived={!!row.archivedAt}
-                        />
-                      ),
-                    },
-                    ...(allowed
-                      ? [
-                          {
-                            title: '操作',
-                            width: 51,
-                            render: (_value: unknown, row: ApiCatalogNode) =>
-                              row.archivedAt ? null : (
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  title="编辑接口"
-                                  icon={<EditOutlined />}
-                                  aria-label={`编辑接口：${row.title}`}
-                                  onClick={() =>
-                                    select(row.id, undefined, 'edit')
-                                  }
-                                />
-                              ),
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-              </div>
-            </section>
-          )}
+            ))}
         </div>
       </div>
       {dialog?.kind === 'import' && (
@@ -1364,10 +1437,10 @@ function ApiCatalogView({
         />
       )}
       {history && (
-        <Modal
+        <EditorDrawer
           open
           title="请求历史"
-          width={820}
+          width={850}
           onCancel={() => setHistory(false)}
           footer={<Button onClick={() => setHistory(false)}>关闭</Button>}
         >
@@ -1404,7 +1477,7 @@ function ApiCatalogView({
               )
             }
           />
-        </Modal>
+        </EditorDrawer>
       )}
     </>
   );
@@ -1605,8 +1678,6 @@ function DefinitionDocument({
         <div className="api-catalog-stack">
           <h3>请求定义</h3>
           <div className="row wrap">
-            <Tag>{definition.method}</Tag>
-            <code>{definition.path}</code>
             <span className="caption">
               {definition.auth.mode === 'inherit'
                 ? '继承待配置（不选取环境中的其他账号）'
@@ -1920,6 +1991,7 @@ function CatalogNodeDialog({
   }
   return (
     <CommandDialog
+      drawer
       open
       title={
         source
@@ -1930,7 +2002,7 @@ function CatalogNodeDialog({
       }
       command={command}
       dirty={edited}
-      width={nodeKind === 'interface' ? 860 : 580}
+      width={nodeKind === 'interface' ? 850 : 590}
       onClose={onClose}
       onSave={() => void submit()}
       allowSave={Boolean(

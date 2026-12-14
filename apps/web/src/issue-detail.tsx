@@ -21,6 +21,7 @@ import { api, describeError } from './api';
 import {
   useRequirementMetadata,
   issueSourceLabels,
+  problemExecutionProvenanceLabels,
   type IssueMember,
   type IssueNavigation,
 } from './issue-context';
@@ -66,6 +67,7 @@ export function IssueDetailPanel({
   project,
   userId,
   selection,
+  adjacent,
   members,
   requirements,
   onClose,
@@ -84,6 +86,7 @@ export function IssueDetailPanel({
   project: Project;
   userId: string;
   selection: IssueSelection | null;
+  adjacent?: React.ReactNode;
   members: IssueMember[];
   requirements: IssueNavigation;
   onClose: () => void;
@@ -203,7 +206,16 @@ export function IssueDetailPanel({
       <div className="issue-standalone">
         <StandaloneWorkbenchHeader
           title="缺陷详情"
-          projectName={project.name}
+          projectName={
+            activeIssue
+              ? [
+                  project.name,
+                  activeIssue.number,
+                  requirementTitle,
+                  versionLabel,
+                ].join(' · ')
+              : project.name
+          }
           backLabel="返回缺陷列表"
           onBack={onClose}
         />
@@ -235,6 +247,7 @@ export function IssueDetailPanel({
           {activeIssue && issue && (
             <IssueWorkbench
               key={activeIssue.id}
+              adjacent={adjacent}
               data={issue}
               project={project}
               userId={userId}
@@ -318,13 +331,14 @@ export function IssueDetailPanel({
           <>
             <Space wrap size={10} className="row wrap mt">
               <ProblemStateTag state={problem.problem.state} />
-              <Tag>{problem.problem.source}</Tag>
+
               <IssueSeverityTag severity={problem.problem.suggestedSeverity} />
               <Tag>
-                {problem.problem.sourceExecutionProvenance ===
-                'protocol-synthetic'
-                  ? '合成协议来源，非真实UI执行'
-                  : problem.problem.sourceExecutionProvenance}
+                {
+                  problemExecutionProvenanceLabels[
+                    problem.problem.sourceExecutionProvenance
+                  ]
+                }
               </Tag>
             </Space>
             <div className="divider" />

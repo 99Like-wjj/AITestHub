@@ -1,0 +1,49 @@
+.project-member-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.project-member-tools .ant-input-affix-wrapper {
+  width: min(100%, 251px);
+}
+.project-member-target {
+  overflow-wrap: anywhere;
+}
+.project-member-target > span {
+  display: block;
+  color: var(--muted);
+}
+.project-member-list.ant-table-wrapper .ant-table-cell {
+  padding: 10px 6px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.project-member-list .ant-btn.ant-btn-link {
+  padding-inline: 2px;
+}
+.project-member-list .ant-tag {
+  margin-inline-end: 2px;
+  max-width: 100%;
+  white-space: normal;
+  padding-inline: 5px;
+}
+.project-editor
+  .night-editor
+  .ant-form-item-control-input-content
+  > :is(input.ant-input, .ant-input-affix-wrapper, .ant-select) {
+  min-height: 44px;
+  border-radius: 11px;
+}
+.project-editor .night-editor .ant-drawer-footer .ant-btn {
+  height: 38px;
+}
+.project-editor
+  .night-editor
+  .ant-drawer-footer
+  .ant-btn-primary:not(:disabled):not(.ant-btn-loading) {
+  background: var(--accent);
+  border-color: var(--accent);
+}

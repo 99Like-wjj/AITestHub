@@ -1,0 +1,29 @@
+.personal-resource-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.25fr) repeat(3, minmax(130px, 1fr));
+  gap: 10px;
+}
+.personal-resource-filters .ant-select {
+  min-width: 0;
+  width: 100%;
+}
+.personal-resource-table .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.personal-resource-table .ant-btn-link {
+  padding-inline: 3px;
+  font-size: 13px;
+}
+.personal-version-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 14px;
+  border-block-start: 1px solid var(--line);
+}
+@media (max-width: 1150px) {
+  .personal-resource-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

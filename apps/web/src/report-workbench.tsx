@@ -21,6 +21,7 @@ import {
   Drawer,
   Empty,
   Pagination,
+  Table,
   Select,
   Typography,
 } from 'antd';
@@ -33,6 +34,7 @@ import type { EvidenceGalleryItem } from './evidence-gallery';
 import {
   ReportResultReview,
   savedReportRetestDraft,
+  retestOptions,
 } from './report-result-review';
 import { ReportBatchActions } from './report-batch';
 import { ResultDetailPanel } from './result-detail';
@@ -43,6 +45,7 @@ import {
 } from './result-steps';
 import { UI_BLOCKAGE_POLICY } from '../../../packages/contracts/src/ui-blockage-rules';
 import { ReportReviewPanel, reportProblemLabel } from './report-review';
+import { issueStateLabels } from './issue-context';
 import type { Project } from './types';
 import { BeijingTime } from './beijing-time';
 import { DeliveryStatusTag, StatusTag } from './semantic-status';
@@ -53,7 +56,7 @@ type Report = z.infer<typeof reportDetailSchema>['report'];
 type Facts = Report['facts'];
 type Item = Facts['items'][number];
 type Candidate = ReportHandling['problems'][number];
-type Filter = 'all' | keyof Facts['statistics']['reported'];
+type Filter = 'all' | 'exceptional' | keyof Facts['statistics']['reported'];
 type ReviewFilter = 'all' | 'pending' | 'retest' | 'confirmed' | 'dismissed';
 type ReportSelection = {
   id: string;
@@ -73,7 +76,7 @@ const statusKeys = [
   'notReported',
 ] as const;
 const readingSchema = z.object({
-  filter: z.enum(['all', ...statusKeys]).default('all'),
+  filter: z.enum(['all', 'exceptional', ...statusKeys]).default('all'),
   reviewFilter: z
     .enum(['all', 'pending', 'retest', 'confirmed', 'dismissed'])
     .default('all'),
@@ -123,6 +126,26 @@ function scenarioKey(item: Item) {
         scope.requirementVersionId,
         scope.scenario.title,
       ]);
+}
+function requirementKey(item: Item) {
+  const directory = frozenDirectory(item);
+  return directory
+    ? (item.scopeItem.requirementVersionId ?? directory.requirementId)
+    : '';
+}
+function moduleKey(item: Item) {
+  return JSON.stringify([
+    'module',
+    requirementKey(item),
+    frozenDirectory(item)?.module?.id,
+  ]);
+}
+function revealPath(previous: Set<string>, item: Item) {
+  const next = new Set(previous);
+  next.delete('requirement:' + requirementKey(item));
+  next.delete(moduleKey(item));
+  next.delete(scenarioKey(item));
+  return next;
 }
 function itemNumber(item: Item) {
   return `#${item.scopeItem.ordinal + 1}`;
@@ -281,6 +304,8 @@ export function ReportWorkbench({
   report,
   facts,
   toolbar,
+  originalOutcome,
+  snapshotActions,
   archived,
   handling,
   selection,
@@ -293,6 +318,8 @@ export function ReportWorkbench({
   report: Report;
   facts: Facts;
   toolbar: ReactNode;
+  originalOutcome: string | null;
+  snapshotActions: ReactNode;
   archived: boolean;
   handling: ReportHandling | null;
   selection: ReportSelection | null;
@@ -324,11 +351,26 @@ export function ReportWorkbench({
   );
   const [locateRequest, setLocateRequest] = useState(0);
   const [directoryClosed, setDirectoryClosed] = useState(false);
-  const [showMetrics, setShowMetrics] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(
+    () =>
+      new URLSearchParams(window.location.hash.split('?')[1]).get(
+        'snapshot',
+      ) === '1',
+  );
   const [showFilters, setShowFilters] = useState(false);
   const [locked, setLocked] = useState(false);
   const [advance, setAdvance] = useState(false);
-  const [submitted, setSubmitted] = useState<Set<string>>(() => new Set());
+  const [submitted, setSubmitted] = useState<
+    Map<string, keyof typeof retestOptions>
+  >(() => new Map());
+  const registered = useMemo(() => {
+    const map = new Map<string, keyof typeof retestOptions>();
+    if (!archived)
+      for (const entry of report.humanRetests ?? [])
+        map.set(entry.revisionId, entry.outcome);
+    for (const [key, value] of submitted) map.set(key, value);
+    return map;
+  }, [submitted, report.humanRetests, archived]);
   const resultPane = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
@@ -423,7 +465,10 @@ export function ReportWorkbench({
   const matched = facts.items.filter(
     (item) =>
       (!scenario || scenarioKey(item) === scenario) &&
-      (filter === 'all' || resultStatus(item) === filter) &&
+      (filter === 'all' ||
+        (filter === 'exceptional'
+          ? resultStatus(item) !== 'passed'
+          : resultStatus(item) === filter)) &&
       matchesReview(
         item.result ? (byResult.get(item.result.id) ?? []) : [],
         reviewFilter,
@@ -454,10 +499,28 @@ export function ReportWorkbench({
   const linked = selection
     ? facts.items.find((item) => item.result?.id === selection.id)
     : undefined;
-  const focused =
-    linked ??
-    facts.items.find((item) => item.scopeItem.runItemId === unreportedItemId) ??
-    facts.items[0];
+  const requestedOriginal = originalOutcome !== null && !selection;
+  const focused = requestedOriginal
+    ? facts.items.find(
+        (item) =>
+          (item.result?.initialOutcome ?? 'notReported') === originalOutcome,
+      )
+    : (linked ??
+      facts.items.find(
+        (item) => item.scopeItem.runItemId === unreportedItemId,
+      ) ??
+      facts.items[0]);
+  const originalLabel = statusKeys.find((key) => key === originalOutcome);
+  useLayoutEffect(() => {
+    if (!requestedOriginal || !focused) return;
+    setFilter('all');
+    setReviewFilter('all');
+    setScenario(null);
+    setSearch('');
+    setPage(1 + Math.floor(facts.items.indexOf(focused) / pageSize));
+    setClosed((previous) => revealPath(previous, focused));
+    setLocateRequest((value) => value + 1);
+  }, [requestedOriginal, originalOutcome, focused?.scopeItem.runItemId]);
   const focusedRevision = linked ? selection?.revisionId : undefined;
   const previousRevision =
     focusedRevision && focused?.result?.revisionId !== focusedRevision;
@@ -475,11 +538,7 @@ export function ReportWorkbench({
     }
     const destination = index < 0 ? facts.items.indexOf(focused) : index;
     setPage(Math.floor(destination / pageSize) + 1);
-    setClosed((previous) => {
-      const next = new Set(previous);
-      next.delete(scenarioKey(focused));
-      return next;
-    });
+    setClosed((previous) => revealPath(previous, focused));
     setLocateRequest((value) => value + 1);
   }
   function toggleScene(id: string) {
@@ -499,6 +558,8 @@ export function ReportWorkbench({
   }
   function setHash(update: (query: URLSearchParams) => void) {
     const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    query.delete('originalOutcome');
+    query.delete('snapshot');
     update(query);
     window.location.hash = `reports?${query}`;
   }
@@ -517,11 +578,7 @@ export function ReportWorkbench({
     const item = matched[destination];
     if (!item) return;
     setPage(1 + Math.floor(destination / pageSize));
-    setClosed((previous) => {
-      const next = new Set(previous);
-      next.delete(scenarioKey(item));
-      return next;
-    });
+    setClosed((previous) => revealPath(previous, item));
     focus(item);
     setLocateRequest((n) => n + 1);
   }
@@ -579,6 +636,8 @@ export function ReportWorkbench({
     current.delete('returnTo');
     current.delete('fromIssueId');
     current.delete('reportsBack');
+    current.delete('originalOutcome');
+    current.delete('snapshot');
     if (focused?.result) current.set('resultId', focused.result.id);
     return (
       '#issues?' +
@@ -634,8 +693,39 @@ export function ReportWorkbench({
       </div>
     );
   }
+  function linkedIssues(resultId: string) {
+    const candidates = byResult.get(resultId) ?? [];
+    return (
+      handling?.issues.filter(
+        (issue) =>
+          issue.resultIds.includes(resultId) ||
+          candidates.some((candidate) => candidate.issueIds.includes(issue.id)),
+      ) ?? []
+    );
+  }
   function detail(item: Item | undefined) {
-    if (!item) return null;
+    if (!item)
+      return requestedOriginal ? (
+        <Alert
+          showIcon
+          type="warning"
+          title={
+            originalLabel
+              ? `本报告当前可读范围内没有原判为“${reportOutcomeLabel(originalLabel, usesBlockagePolicy)}”的执行项。`
+              : '链接中的原判状态无效。'
+          }
+          action={
+            <Button
+              onClick={() => {
+                setUnreportedItemId(null);
+                setHash(() => {});
+              }}
+            >
+              查看全部结果
+            </Button>
+          }
+        />
+      ) : null;
     const result = item.result;
     if (!result)
       return (
@@ -654,6 +744,8 @@ export function ReportWorkbench({
         </Card>
       );
     const scope = item.scopeItem;
+    const retest = registered.get(result.revisionId);
+    const issues = linkedIssues(result.id);
     return (
       <>
         <div className="night-result-path">
@@ -691,27 +783,69 @@ export function ReportWorkbench({
           reportWorkbench
           reportBasisRevisionId={focusedRevision ?? result.revisionId}
           reportSummary={
-            !previousRevision ? (
-              <div className="report-review-status night-result-summary">
-                {(
-                  [
-                    ['执行原判', result.initialOutcome],
-                    ['当前上报', result.reportedOutcome],
-                    ['人工最终结论', result.finalOutcome],
-                    ['当前有效', result.effectiveOutcome],
-                  ] as const
-                ).map(([label, value]) => (
-                  <div key={label}>
-                    <span>{label}</span>
-                    {value ? (
-                      <ResultOutcomeTag outcome={value} />
-                    ) : (
-                      <StatusTag>未登记</StatusTag>
-                    )}
+            !previousRevision
+              ? (onAssess) => (
+                  <div className="report-review-status night-result-summary">
+                    {(
+                      [
+                        ['执行原判', result.initialOutcome],
+                        ['当前上报', result.reportedOutcome],
+                        ['人工最终结论', result.finalOutcome],
+                        ['当前有效', result.effectiveOutcome],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <span>
+                          {label}
+                          {label === '人工最终结论' && onAssess && (
+                            <button
+                              type="button"
+                              className="night-assess"
+                              onClick={onAssess}
+                            >
+                              登记
+                            </button>
+                          )}
+                        </span>
+                        {value ? (
+                          <ResultOutcomeTag outcome={value} />
+                        ) : (
+                          <StatusTag>未登记</StatusTag>
+                        )}
+                      </div>
+                    ))}
+                    <div>
+                      <span>人工复测</span>
+                      <StatusTag>
+                        {retest
+                          ? retestOptions[retest]
+                          : archived
+                            ? '查看复测记录'
+                            : '未登记'}
+                      </StatusTag>
+                    </div>
+                    <div>
+                      <span>关联缺陷</span>
+                      {issues.length ? (
+                        issues.map((issue) => (
+                          <a
+                            key={issue.id}
+                            href={issueLink(issue.id)}
+                            title={issue.number + ' · ' + issue.title}
+                          >
+                            {issue.number} ·{' '}
+                            {issue.mergedIntoId
+                              ? '已合并'
+                              : issueStateLabels[issue.state]}
+                          </a>
+                        ))
+                      ) : (
+                        <StatusTag>{handling ? '未关联' : '未保存'}</StatusTag>
+                      )}
+                    </div>
                   </div>
-                ))}
-              </div>
-            ) : undefined
+                )
+              : undefined
           }
           {...(selection?.initialStep
             ? { initialStep: selection.initialStep }
@@ -757,7 +891,8 @@ export function ReportWorkbench({
     );
   }
   function review(item: Item | undefined) {
-    if (!item?.result)
+    if (!item) return null;
+    if (!item.result)
       return <p className="caption">未回传的执行项无法复核。</p>;
     const result = item.result;
     const candidates = byResult.get(result.id) ?? [];
@@ -788,12 +923,7 @@ export function ReportWorkbench({
             ? '仅有项目测试角色可登记复测、提单和指派。'
             : undefined;
     const draftKey = `${userId}:${project.id}:${scope.resultRevisionId}`;
-    const issues =
-      handling?.issues.filter(
-        (issue) =>
-          issue.resultIds.includes(result.id) ||
-          candidates.some((candidate) => candidate.issueIds.includes(issue.id)),
-      ) ?? [];
+    const issues = linkedIssues(result.id);
     return (
       <>
         <ReportResultReview
@@ -824,21 +954,16 @@ export function ReportWorkbench({
           onDraftChanged={() => setDraftChanged((value) => value + 1)}
           advance={advance}
           setAdvance={setAdvance}
-          onRecorded={(recorded) =>
+          onRecorded={(revision, outcome) =>
             setSubmitted((previous) =>
-              previous.has(recorded)
+              previous.get(revision) === outcome
                 ? previous
-                : new Set(previous).add(recorded),
+                : new Map(previous).set(revision, outcome),
             )
           }
-          advanceLabel={
-            pendingFailures.length ? '下一条待复核' : '下一条失败项'
-          }
+          advanceLabel="下一条未登记"
           onBusy={setLocked}
           onSubmitted={(advance) => {
-            setSubmitted((previous) =>
-              new Set(previous).add(result.revisionId),
-            );
             if (advance) nextFailure(result.id);
           }}
           canAdvance={targets.some((row) => row.result?.id !== result.id)}
@@ -879,6 +1004,26 @@ export function ReportWorkbench({
       visible: pageItems.filter((row) => scenarioKey(row) === id),
     }))
     .filter((group) => group.visible.length > 0);
+  const directoryCounts = new Map<string, number>();
+  for (const item of matched) {
+    for (const key of ['requirement:' + requirementKey(item), moduleKey(item)])
+      directoryCounts.set(key, (directoryCounts.get(key) ?? 0) + 1);
+  }
+  function directoryButton(key: string, title: string, className: string) {
+    return (
+      <button
+        type="button"
+        className={className + ' night-directory-toggle'}
+        title={title}
+        aria-expanded={!closed.has(key)}
+        onClick={() => toggleScene(key)}
+      >
+        <DownOutlined rotate={closed.has(key) ? -90 : 0} />
+        <span>{title}</span>
+        <small>{directoryCounts.get(key) ?? 0}</small>
+      </button>
+    );
+  }
   const coverage = [...groups.values()].filter((group) =>
     group.rows.some(observed),
   ).length;
@@ -888,10 +1033,15 @@ export function ReportWorkbench({
   );
   const remaining = failures.filter((item) => {
     const r = item.result;
-    if (!r || r.finalOutcome || submitted.has(r.revisionId)) return false;
+    if (
+      !r ||
+      (r.finalOutcome && !r.assessmentBasisChanged) ||
+      registered.has(r.revisionId)
+    )
+      return false;
     const candidates = byResult.get(r.id) ?? [];
     return (
-      !handling?.issues.some((issue) => issue.resultIds.includes(r.id)) &&
+      !linkedIssues(r.id).length &&
       !candidates.some(
         (p) =>
           p.state !== 'pendingConfirmation' ||
@@ -904,9 +1054,17 @@ export function ReportWorkbench({
     (row) =>
       row.result && matchesReview(byResult.get(row.result.id) ?? [], 'pending'),
   );
-  const targets = pendingFailures.length ? pendingFailures : remaining;
+  const targets = remaining;
+  const reviewedCount = failures.length - remaining.length;
+  const reviewedPercent = failures.length
+    ? (100 * reviewedCount) / failures.length
+    : 0;
   function nextFailure(exclude?: string) {
-    const available = targets.filter((item) => item.result?.id !== exclude);
+    const others = targets.filter(
+      (item) => item.result?.id !== (exclude ?? focused?.result?.id),
+    );
+    const priority = pendingFailures.filter((item) => others.includes(item));
+    const available = priority.length ? priority : others;
     const target =
       available.find(
         (item) => item.scopeItem.ordinal > (focused?.scopeItem.ordinal ?? -1),
@@ -917,11 +1075,7 @@ export function ReportWorkbench({
     setSearch('');
     setReviewFilter('all');
     setPage(Math.floor(failures.indexOf(target) / pageSize) + 1);
-    setClosed((prev) => {
-      const next = new Set(prev);
-      next.delete(scenarioKey(target));
-      return next;
-    });
+    setClosed((previous) => revealPath(previous, target));
     focus(target, !!exclude);
     setLocateRequest((n) => n + 1);
   }
@@ -976,11 +1130,27 @@ export function ReportWorkbench({
             <DeliveryStatusTag status={facts.deliveryStatus} />
           </span>
         </div>
-        <div className="night-failed-count">
-          <span>失败项</span>
-          <b>{failures.length}</b>
+        <div
+          className="night-failed-count"
+          title="按当前上报失败项统计。有复测记录（含待复测）、有效人工结论、关联缺陷或已处理的候选问题时计入已登记。登记不代表问题已解决。"
+        >
+          <span>
+            失败项 <b>{failures.length}</b>
+          </span>
+          {!archived && (
+            <>
+              <progress
+                aria-label="失败项登记进度"
+                value={reviewedPercent}
+                max={100}
+              />
+              <span>
+                已登记 {reviewedCount} / {failures.length}
+              </span>
+            </>
+          )}
           {pendingFailures.length > 0 && (
-            <span>待复核 {pendingFailures.length}</span>
+            <span>待确认 {pendingFailures.length}</span>
           )}
         </div>
         <div className="report-workbench-controls">
@@ -1004,11 +1174,11 @@ export function ReportWorkbench({
           />
           {!archived && handling && (
             <Button
-              type="primary"
-              disabled={locked || !targets.length}
+              className="night-next-review"
+              disabled={locked || !targets.some((row) => row !== focused)}
               onClick={() => nextFailure()}
             >
-              {pendingFailures.length ? '下一条待复核' : '下一条失败项'}
+              下一条未登记
             </Button>
           )}
           <div className="night-review-nav">
@@ -1061,7 +1231,9 @@ export function ReportWorkbench({
           aria-label="场景与用例"
         >
           <div className="report-pane-heading">
-            <h2>执行结果 · {matched.length}</h2>
+            <h2>
+              执行结果 · {matched.length} / {facts.items.length}
+            </h2>
             <Button
               aria-label="定位当前结果"
               title="定位当前结果"
@@ -1074,22 +1246,31 @@ export function ReportWorkbench({
             </Button>
           </div>
           <div className="night-status-filter segmented" aria-label="上报状态">
-            {(['all', 'failed', 'passed'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={filter === key ? 'tab active' : 'tab'}
-                aria-pressed={filter === key}
-                onClick={() => {
-                  setPage(1);
-                  setFilter(key);
-                }}
-              >
-                {key === 'all'
-                  ? '全部'
-                  : reportOutcomeLabel(key, usesBlockagePolicy)}
-              </button>
-            ))}
+            {(['all', 'failed', 'exceptional', 'passed'] as const).map(
+              (key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={filter === key ? 'tab active' : 'tab'}
+                  aria-pressed={filter === key}
+                  title={
+                    key === 'exceptional'
+                      ? '包括失败、阻塞、证据不足、未执行及未回传'
+                      : undefined
+                  }
+                  onClick={() => {
+                    setPage(1);
+                    setFilter(key);
+                  }}
+                >
+                  {key === 'all'
+                    ? '全部'
+                    : key === 'exceptional'
+                      ? '异常'
+                      : reportOutcomeLabel(key, usesBlockagePolicy)}
+                </button>
+              ),
+            )}
             <Button
               type="text"
               size="small"
@@ -1104,7 +1285,7 @@ export function ReportWorkbench({
               showFilters ||
               scenario ||
               reviewFilter !== 'all' ||
-              !['all', 'failed', 'passed'].includes(filter)
+              !['all', 'failed', 'exceptional', 'passed'].includes(filter)
                 ? 'night-filter-expanded'
                 : 'night-filter-condensed'
             }
@@ -1133,6 +1314,7 @@ export function ReportWorkbench({
                 value={filter}
                 options={[
                   { value: 'all', label: '全部上报状态' },
+                  { value: 'exceptional', label: '异常（含全部非通过项）' },
                   ...statusKeys.map((key) => ({
                     value: key,
                     label: reportOutcomeLabel(key, usesBlockagePolicy),
@@ -1197,52 +1379,59 @@ export function ReportWorkbench({
                 : undefined;
             }).map((requirement) => (
               <div key={requirement.key} className="report-requirement-group">
-                {requirement.title && (
-                  <h3
-                    className="report-directory-requirement"
-                    title={requirement.title}
-                  >
-                    {requirement.title}
-                  </h3>
-                )}
-                {groupDirectory(
-                  requirement.rows,
-                  (group) =>
-                    group.visible[0] &&
-                    frozenDirectory(group.visible[0])?.module,
-                ).map((module) => (
-                  <div
-                    key={module.key}
-                    className={module.title ? 'report-module-group' : undefined}
-                  >
-                    {module.title && (
-                      <h4
-                        className="report-directory-module"
-                        title={module.title}
-                      >
-                        {module.title}
-                      </h4>
-                    )}
-                    {module.rows.map((group) => (
-                      <section key={group.id}>
-                        <button
-                          type="button"
-                          className="report-scene-label"
-                          title={group.label}
-                          aria-expanded={!closed.has(group.id)}
-                          onClick={() => toggleScene(group.id)}
-                        >
-                          <DownOutlined
-                            rotate={closed.has(group.id) ? -90 : 0}
-                          />
-                          <span>{group.label}</span>
-                          <small>{displayCoverage(group.total)}</small>
-                        </button>
-                        {!closed.has(group.id) && group.visible.map(renderRow)}
-                      </section>
-                    ))}
-                  </div>
-                ))}
+                {requirement.title &&
+                  directoryButton(
+                    'requirement:' + requirement.key,
+                    requirement.title,
+                    'report-directory-requirement',
+                  )}
+                {!closed.has('requirement:' + requirement.key) &&
+                  groupDirectory(
+                    requirement.rows,
+                    (group) =>
+                      group.visible[0] &&
+                      frozenDirectory(group.visible[0])?.module,
+                  ).map((module) => (
+                    <div
+                      key={module.key}
+                      className={
+                        module.title ? 'report-module-group' : undefined
+                      }
+                    >
+                      {module.title &&
+                        directoryButton(
+                          JSON.stringify([
+                            'module',
+                            requirement.key,
+                            module.key,
+                          ]),
+                          module.title,
+                          'report-directory-module',
+                        )}
+                      {!closed.has(
+                        JSON.stringify(['module', requirement.key, module.key]),
+                      ) &&
+                        module.rows.map((group) => (
+                          <section key={group.id}>
+                            <button
+                              type="button"
+                              className="report-scene-label"
+                              title={group.label}
+                              aria-expanded={!closed.has(group.id)}
+                              onClick={() => toggleScene(group.id)}
+                            >
+                              <DownOutlined
+                                rotate={closed.has(group.id) ? -90 : 0}
+                              />
+                              <span>{group.label}</span>
+                              <small>{displayCoverage(group.total)}</small>
+                            </button>
+                            {!closed.has(group.id) &&
+                              group.visible.map(renderRow)}
+                          </section>
+                        ))}
+                    </div>
+                  ))}
               </div>
             ))}
           </div>
@@ -1271,6 +1460,32 @@ export function ReportWorkbench({
           aria-label="执行结果"
           ref={resultPane}
         >
+          {focused && !pageItems.includes(focused) && (
+            <Alert
+              className="section-alert"
+              type="info"
+              showIcon
+              title={
+                matched.includes(focused)
+                  ? '当前结果位于其他页。'
+                  : `当前结果不在筛选范围内，已匹配 ${matched.length} / ${facts.items.length} 项。`
+              }
+              action={
+                <Button size="small" onClick={locateFocused}>
+                  定位当前结果
+                </Button>
+              }
+            />
+          )}
+          {requestedOriginal && originalLabel && focused && (
+            <div className="night-original-target" role="status">
+              已定位到第 {focused.scopeItem.ordinal + 1} 项 · 执行原判{' '}
+              <ResultOutcomeTag outcome={originalLabel} />
+              {focused.result &&
+                focused.result.reportedOutcome !== originalLabel &&
+                ' · 当前上报已更正'}
+            </div>
+          )}
           {detail(focused)}
         </section>
         {!railClosed && (
@@ -1291,7 +1506,13 @@ export function ReportWorkbench({
 
       <Drawer
         title="执行快照"
-        width={740}
+        width={780}
+        footer={
+          <div className="row wrap night-execution-footer">
+            {snapshotActions}
+            <Button onClick={() => setShowMetrics(false)}>关闭</Button>
+          </div>
+        }
         open={showMetrics}
         onClose={() => setShowMetrics(false)}
         className="night-execution-drawer"
@@ -1363,6 +1584,83 @@ export function ReportWorkbench({
             </strong>
           </div>
         </div>
+        <section className="night-snapshot-items">
+          <h3>逐项判断 · {facts.items.length} 项</h3>
+          <Table<Item>
+            rowKey={(item) => item.scopeItem.runItemId}
+            pagination={{
+              pageSize: 10,
+              hideOnSinglePage: true,
+              showSizeChanger: false,
+            }}
+            size="small"
+            tableLayout="fixed"
+            dataSource={facts.items}
+            columns={[
+              {
+                title: '用例',
+                render: (_, item) => (
+                  <button
+                    type="button"
+                    className="night-name"
+                    disabled={locked}
+                    onClick={() => {
+                      setShowMetrics(false);
+                      setFilter('all');
+                      setReviewFilter('all');
+                      setScenario(null);
+                      setSearch('');
+                      setPage(
+                        1 + Math.floor(facts.items.indexOf(item) / pageSize),
+                      );
+                      setClosed((previous) => revealPath(previous, item));
+                      setDirectoryClosed(false);
+                      focus(item);
+                      setLocateRequest((value) => value + 1);
+                    }}
+                  >
+                    {itemNumber(item)} {item.scopeItem.content.title}
+                  </button>
+                ),
+              },
+              {
+                title: '执行原判',
+                width: 94,
+                render: (_, item) => (
+                  <ResultOutcomeTag
+                    outcome={item.result?.initialOutcome ?? 'notReported'}
+                  />
+                ),
+              },
+              {
+                title: '当前上报',
+                width: 94,
+                render: (_, item) => (
+                  <ResultOutcomeTag outcome={resultStatus(item)} />
+                ),
+              },
+              {
+                title: '人工最终结论',
+                width: 110,
+                render: (_, item) =>
+                  item.result?.finalOutcome ? (
+                    <ResultOutcomeTag outcome={item.result.finalOutcome} />
+                  ) : (
+                    '未登记'
+                  ),
+              },
+              {
+                title: '当前有效',
+                width: 94,
+                render: (_, item) => (
+                  <ResultOutcomeTag
+                    outcome={item.result?.effectiveOutcome ?? 'notReported'}
+                  />
+                ),
+              },
+            ]}
+          />
+        </section>
         <Collapse
           items={[
             {

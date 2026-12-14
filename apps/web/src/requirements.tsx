@@ -21,14 +21,13 @@ import {
 } from '@ant-design/icons';
 import { z } from 'zod';
 import { idSchema } from '../../../packages/contracts/src/base';
-import { assetNavigationSchema } from '../../../packages/contracts/src/assets';
+import { EditorDrawer } from './editor-drawer';
 import {
   materialSchema,
   requirementLifecycleSchema,
 } from '../../../packages/contracts/src/domain';
 import {
   requirementDetailSchema,
-  requirementHistorySchema,
   requirementPageSchema,
   requirementPageQuerySchema,
   requirementMutationReceiptSchema,
@@ -169,10 +168,9 @@ export function RequirementsPage({
 }) {
   const { message } = App.useApp();
   const [requirements, setRequirements] = useState<RequirementListItem[]>([]);
-  const [directory, setDirectory] = useState<
-    z.infer<typeof assetNavigationSchema>['requirements']
-  >([]);
-  const [directoryError, setDirectoryError] = useState<string>();
+  const [panel, setPanel] = useState<'detail' | 'people' | 'history' | 'edit'>(
+    'detail',
+  );
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [participation, setParticipation] = useState<'all' | 'mine'>('all');
@@ -224,7 +222,11 @@ export function RequirementsPage({
     archived: boolean;
     refreshed: boolean;
   }>();
-  const [archiveUncertain, setArchiveUncertain] = useState<string>();
+  const [archiveUncertain, setArchiveUncertain] = useState<string[]>([]);
+  const selection = useRef(selectedId);
+  selection.current = selectedId;
+  const reloadList = useRef(load);
+  reloadList.current = load;
   const [requirementFeedback, setRequirementFeedback] = useState<{
     id: string;
     text: string;
@@ -232,8 +234,7 @@ export function RequirementsPage({
     area: 'participants' | 'materials';
   }>();
   const [historicalVersionId, setHistoricalVersionId] = useState<string>();
-  const [historicalMaterials, setHistoricalMaterials] =
-    useState<RequirementDetail['currentVersion']>();
+
   const [preview, setPreview] = useState<Material | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerRequirement, setComposerRequirement] = useState<{
@@ -290,8 +291,45 @@ export function RequirementsPage({
     Boolean(pendingDeletions.error);
   useEffect(() => setDeletionTarget(null), [me.user.id, project.id, tester]);
   const selectedVersion = historicalVersionId
-    ? historicalMaterials
+    ? detail?.versions.find((version) => version.id === historicalVersionId)
     : detail?.currentVersion;
+  function closeDetail() {
+    setSelectedId(null);
+    setHistoricalVersionId(undefined);
+    setDetail(null);
+    setCollaborationBase(null);
+  }
+  const pendingFor = (id: string) =>
+    pendingDeletions.records.some((record) => record.requirementId === id);
+  const shownDetail =
+    detail?.requirement.projectId === project.id &&
+    detail.requirement.id === selectedId
+      ? detail
+      : null;
+  useEffect(() => {
+    if (panel !== 'edit' || !shownDetail || detailLoading) return;
+    setPanel('detail');
+    if (
+      canEdit &&
+      shownDetail.requirement.lifecycle !== 'archived' &&
+      !deletionPendingForSelected &&
+      !mutating
+    ) {
+      setComposerRequirement({
+        requirement: shownDetail.requirement,
+        currentVersion: shownDetail.currentVersion,
+      });
+      setComposerOpen(true);
+      closeDetail();
+    }
+  }, [
+    panel,
+    shownDetail,
+    detailLoading,
+    canEdit,
+    deletionPendingForSelected,
+    mutating,
+  ]);
 
   async function load(signal?: AbortSignal, afterWrite = false) {
     const epoch = ++listEpoch.current;
@@ -336,39 +374,37 @@ export function RequirementsPage({
     setDetailLoading(true);
     setDetailError(undefined);
     try {
-      const [response, eligible, history] = await Promise.all([
+      const [response, eligible] = await Promise.all([
         api(
           `/projects/${project.id}/requirements/${id}`,
           signal ? { signal } : {},
           requirementDetailSchema,
         ),
-        pinnedVersionId
+        panel !== 'people' || pinnedVersionId
           ? undefined
           : api(
               `/projects/${project.id}/requirements/eligible-participants`,
               signal ? { signal } : {},
               requirementEligibleParticipantsSchema,
             ),
-        pinnedVersionId
-          ? api(
-              `/projects/${project.id}/requirements/${id}/history`,
-              signal ? { signal } : {},
-              requirementHistorySchema,
-            )
-          : undefined,
       ]);
       if (!signal?.aborted && epoch === detailEpoch.current) {
+        if (
+          response.requirement.id !== id ||
+          response.requirement.projectId !== project.id
+        )
+          throw Error('需求范围已变化，请刷新。');
         setDetail(response);
         setMembers(eligible?.users ?? []);
-        const pinned = history?.versions.find(
+        const pinned = response.versions.find(
           (version) => version.id === pinnedVersionId,
         );
-        setHistoricalMaterials(pinned);
         if (pinnedVersionId && !pinned)
           setDetailError('未找到此链接指向的需求资料快照。');
         if (
-          baseRef.current?.id !== id ||
-          (!dirtyRef.current && !uncertainRef.current)
+          panel === 'people' &&
+          (baseRef.current?.id !== id ||
+            (!dirtyRef.current && !uncertainRef.current))
         )
           syncCollaboration(response);
         return !pinnedVersionId || Boolean(pinned);
@@ -390,38 +426,20 @@ export function RequirementsPage({
     setSelectedId(null);
     setHighlighted(undefined);
     setHistoricalVersionId(undefined);
-    setHistoricalMaterials(undefined);
+    setPanel('detail');
     setDetail(null);
     setPreview(null);
     setComposerOpen(false);
     setCollaborationBase(null);
     setError(undefined);
     setArchiveFeedback(undefined);
-    setArchiveUncertain(undefined);
+    setArchiveUncertain([]);
     setRequirementFeedback(undefined);
     setRequirements([]);
     setTotal(0);
     setPage(1);
   }, [project.id]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setDirectory([]);
-    setDirectoryError(undefined);
-    void api(
-      `/projects/${project.id}/assets/navigation?kind=UI&includeArchivedRequirements=${archived}`,
-      { signal: controller.signal },
-      assetNavigationSchema,
-    ).then(
-      ({ requirements }) => {
-        if (!controller.signal.aborted) setDirectory(requirements);
-      },
-      (failure: unknown) => {
-        if (!controller.signal.aborted)
-          setDirectoryError(describeError(failure));
-      },
-    );
-    return () => controller.abort();
-  }, [project.id, archived, requirements]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedSearch(search.trim());
@@ -450,10 +468,10 @@ export function RequirementsPage({
     }
     const controller = new AbortController();
     setDetail(null);
-    setHistoricalMaterials(undefined);
+
     void loadDetail(selectedId, historicalVersionId, controller.signal);
     return () => controller.abort();
-  }, [selectedId, historicalVersionId, project.id]);
+  }, [selectedId, historicalVersionId, project.id, panel]);
   useEffect(() => {
     function followLink() {
       const [page, search] = window.location.hash.split('?');
@@ -462,6 +480,7 @@ export function RequirementsPage({
       if (query.get('projectId') !== project.id) return;
       const selected = idSchema.safeParse(query.get('requirementId'));
       if (selected.success) {
+        setPanel('detail');
         setHistoricalVersionId(
           idSchema.safeParse(query.get('requirementVersionId')).data,
         );
@@ -479,7 +498,8 @@ export function RequirementsPage({
     setStatus('all');
     setPage(1);
   }
-  function openCurrent(id: string) {
+  function openCurrent(id: string, next: typeof panel = 'detail') {
+    setPanel(next);
     setHighlighted(id);
     setArchiveFeedback(undefined);
     const url = new URLSearchParams(window.location.hash.split('?')[1]);
@@ -652,54 +672,71 @@ export function RequirementsPage({
     window.addEventListener(identityCommandSettled, settle);
     return () => window.removeEventListener(identityCommandSettled, settle);
   }, [me.user.id, project.id, selectedId, collaboration.commandId]);
-  async function archiveRequirement() {
+  async function archiveRequirement(
+    target: Requirement | undefined = detail?.requirement,
+  ) {
     if (
-      !detail ||
-      deletionPendingForSelected ||
+      !tester ||
+      !target ||
+      target.projectId !== project.id ||
+      pendingFor(target.id) ||
+      collaborationDirty ||
+      collaboration.pending ||
+      collaboration.uncertain ||
       mutating ||
-      archiveUncertain === detail.requirement.id
+      archiveUncertain.includes(target.id)
     )
       return;
     const origin = deletionContext;
-    const nextArchived = !detail.requirement.archivedAt;
+    const nextArchived = !target.archivedAt;
     setMutating(true);
     setDetailError(undefined);
     setArchiveFeedback(undefined);
     try {
       await api(
-        `/projects/${project.id}/requirements/${detail.requirement.id}/archive`,
+        `/projects/${project.id}/requirements/${target.id}/archive`,
         {
           method: 'PUT',
           body: {
             commandId: crypto.randomUUID(),
-            rowVersion: detail.requirement.rowVersion,
+            rowVersion: target.rowVersion,
             archived: nextArchived,
           },
         },
         requirementMutationReceiptSchema,
       );
       if (deletionContextRef.current !== origin) return;
-      const refreshed = await load(undefined, true);
+      const refreshed = await reloadList.current(undefined, true);
       if (deletionContextRef.current !== origin) return;
+      if (
+        selection.current !== target.id ||
+        dirtyRef.current ||
+        uncertainRef.current
+      ) {
+        if (!refreshed) void message.warning('归档状态已更新，列表暂未刷新。');
+        return;
+      }
       setArchiveFeedback({ archived: nextArchived, refreshed });
       if (nextArchived !== archived) {
         setSelectedId(null);
         setDetail(null);
         setCollaborationBase(null);
         const query = new URLSearchParams(window.location.hash.split('?')[1]);
-        if (query.get('requirementId') === detail.requirement.id) {
+        if (query.get('requirementId') === target.id) {
           query.delete('requirementId');
           query.delete('requirementVersionId');
           window.history.replaceState(null, '', `#requirements?${query}`);
         }
-      } else if (selectedId) {
-        await loadDetail(selectedId);
+      } else {
+        await loadDetail(target.id);
       }
     } catch (err) {
       if (deletionContextRef.current !== origin) return;
       if (isUncertainMutationError(err))
-        setArchiveUncertain(detail.requirement.id);
-      else setDetailError(describeError(err));
+        setArchiveUncertain((old) => [...new Set([...old, target.id])]);
+      else if (selection.current === target.id)
+        setDetailError(describeError(err));
+      else void message.error(describeError(err));
     } finally {
       setMutating(false);
     }
@@ -779,6 +816,10 @@ export function RequirementsPage({
         new URLSearchParams({ projectId: row.projectId, draft }).toString();
     });
   }
+  const archiveTarget =
+    detail && detail.requirement.id === deletionTarget?.requirementId
+      ? detail.requirement
+      : projectRows.find((item) => item.id === deletionTarget?.requirementId);
   const selectedOverview =
     overview?.requirement.id === currentRow?.id &&
     overview?.requirement.projectId === project.id
@@ -902,8 +943,16 @@ export function RequirementsPage({
           </div>
         )}
 
-        {directoryError && (
-          <Alert type="warning" title={directoryError} showIcon />
+        {archiveUncertain.length > 0 && !selectedId && (
+          <Alert
+            type="warning"
+            title="归档操作的结果待核对。"
+            action={
+              <Button onClick={() => openCurrent(archiveUncertain[0]!)}>
+                查看需求并刷新状态
+              </Button>
+            }
+          />
         )}
         <div className="night-requirements">
           <div className="night-asset-filters">
@@ -925,7 +974,7 @@ export function RequirementsPage({
             </div>
             <FilterSearch
               label="搜索需求"
-              placeholder="搜索需求名称或编号"
+              placeholder="搜索需求名称、编号或参与人"
               value={search}
               onChange={setSearch}
             />
@@ -998,7 +1047,40 @@ export function RequirementsPage({
                         menu={{
                           items: [
                             { key: 'open', label: '查看需求详情' },
+                            { key: 'history', label: '版本历史' },
+                            ...(canEdit && row.lifecycle !== 'archived'
+                              ? [
+                                  {
+                                    key: 'edit',
+                                    label: '更新需求资料',
+                                    disabled: mutating || pendingFor(row.id),
+                                  },
+                                ]
+                              : []),
                             { key: 'people', label: '管理参与人' },
+                            ...(tester
+                              ? [
+                                  {
+                                    key: 'archive',
+                                    label: row.archivedAt
+                                      ? '恢复至当前需求'
+                                      : '归档需求',
+                                    disabled:
+                                      deletionBlocked ||
+                                      pendingFor(row.id) ||
+                                      archiveUncertain.includes(row.id),
+                                  },
+                                  {
+                                    key: 'delete',
+                                    label: '永久删除',
+                                    danger: true,
+                                    disabled:
+                                      deletionBlocked ||
+                                      pendingFor(row.id) ||
+                                      archiveUncertain.includes(row.id),
+                                  },
+                                ]
+                              : []),
                             { key: 'ui', label: '查看 UI 用例' },
                             { key: 'api', label: '查看接口用例' },
                             { key: 'issues', label: '查看缺陷' },
@@ -1019,7 +1101,24 @@ export function RequirementsPage({
                                 project.id +
                                 '&requirementId=' +
                                 row.id;
-                            else openCurrent(row.id);
+                            else if (key === 'delete' && tester) {
+                              setHighlighted(row.id);
+                              setDeletionTarget({
+                                requirementId: row.id,
+                                name: row.title,
+                                session: crypto.randomUUID(),
+                              });
+                            } else if (key === 'archive' && tester)
+                              void archiveRequirement(row);
+                            else
+                              openCurrent(
+                                row.id,
+                                key === 'people' ||
+                                  key === 'history' ||
+                                  key === 'edit'
+                                  ? key
+                                  : 'detail',
+                              );
                           },
                         }}
                       >
@@ -1032,9 +1131,6 @@ export function RequirementsPage({
                       </Dropdown>
                     </div>
                   ))
-                )}
-                {!loading && !requirements.length && (
-                  <p className="caption">没有匹配的需求</p>
                 )}
               </div>
               {!error && (
@@ -1092,42 +1188,14 @@ export function RequirementsPage({
                       <RequirementStatus row={currentRow} />
                     </div>
                     <Space size={6}>
-                      {directory.find((entry) => entry.id === currentRow.id)
-                        ?.versions.length ? (
-                        <Dropdown
-                          trigger={['click']}
-                          menu={{
-                            items:
-                              directory
-                                .find((entry) => entry.id === currentRow.id)
-                                ?.versions.map((v) => ({
-                                  key: v.id,
-                                  label:
-                                    '资料 v' +
-                                    v.versionNo +
-                                    (v.id === currentRow.latestVersionId
-                                      ? ' · 当前'
-                                      : ''),
-                                })) ?? [],
-                            onClick: ({ key }) => {
-                              if (key === currentRow.latestVersionId)
-                                openCurrent(currentRow.id);
-                              else {
-                                setHistoricalVersionId(key);
-                                setSelectedId(currentRow.id);
-                              }
-                            },
-                          }}
-                        >
-                          <Button
-                            size="small"
-                            type="link"
-                            icon={<HistoryOutlined />}
-                          >
-                            版本历史
-                          </Button>
-                        </Dropdown>
-                      ) : null}
+                      <Button
+                        size="small"
+                        type="link"
+                        icon={<HistoryOutlined />}
+                        onClick={() => openCurrent(currentRow.id, 'history')}
+                      >
+                        版本历史
+                      </Button>
                       <Button
                         size="small"
                         type="text"
@@ -1154,7 +1222,7 @@ export function RequirementsPage({
                     <Button
                       type="link"
                       size="small"
-                      onClick={() => openCurrent(currentRow.id)}
+                      onClick={() => openCurrent(currentRow.id, 'people')}
                     >
                       管理参与人
                     </Button>
@@ -1322,19 +1390,14 @@ export function RequirementsPage({
         </div>
       </section>
       <CommandDialog
+        drawer
         title={
-          detail?.requirement.projectId === project.id
-            ? detail.requirement.title
-            : '需求详情'
+          '管理参与人' +
+          (shownDetail ? ' · ' + shownDetail.requirement.title : '')
         }
-        open={selectedId !== null}
-        onClose={() => {
-          setSelectedId(null);
-          setHistoricalVersionId(undefined);
-          setDetail(null);
-          setCollaborationBase(null);
-        }}
-        width={1030}
+        open={selectedId !== null && panel === 'people'}
+        onClose={closeDetail}
+        width={590}
         zIndex={uiLayers.detail}
         command={collaboration}
         dirty={collaborationDirty}
@@ -1342,12 +1405,151 @@ export function RequirementsPage({
         saveLabel="保存参与名单"
         busy={detailLoading || mutating}
         allowSave={Boolean(
-          detail &&
-          detail.requirement.projectId === project.id &&
+          shownDetail &&
           !historicalVersionId &&
           !deletionPendingForSelected &&
           collaborationDirty,
         )}
+      >
+        {detailLoading && <Skeleton active />}
+        {detailError && <Alert type="error" showIcon title={detailError} />}
+        {panel === 'people' && shownDetail && detail && (
+          <>
+            {collaboration.uncertain && (
+              <Button
+                className="btn"
+                onClick={() => void recoverCollaboration()}
+              >
+                核对原保存回执
+              </Button>
+            )}
+            {collaborationBase &&
+              detail.requirement.rowVersion !==
+                collaborationBase.rowVersion && (
+                <Alert
+                  type="warning"
+                  className="section-alert"
+                  title="服务器资料已有更新，本地修改已保留"
+                  description={
+                    <>
+                      <p>
+                        服务器：{statusLabel(detail.requirement)}
+                        ；参与人：
+                        {detail.participants
+                          .map((person) => person.displayName)
+                          .join('、') || '无'}
+                        。
+                      </p>
+                      <Space wrap>
+                        <Button
+                          disabled={
+                            collaboration.pending || collaboration.uncertain
+                          }
+                          onClick={() => syncCollaboration(detail)}
+                        >
+                          载入服务器内容
+                        </Button>
+                        <Button
+                          disabled={
+                            collaboration.pending || collaboration.uncertain
+                          }
+                          onClick={() =>
+                            setCollaborationBase({
+                              id: detail.requirement.id,
+                              rowVersion: detail.requirement.rowVersion,
+                              userIds: detail.participants.map(
+                                (person) => person.id,
+                              ),
+                              lifecycle: detail.requirement.lifecycle,
+                            })
+                          }
+                        >
+                          采用当前基准，保留我的修改
+                        </Button>
+                      </Space>
+                    </>
+                  }
+                />
+              )}
+            <div className="row wrap mb">
+              <span
+                className={`badge ${detail.requirement.lifecycle === 'archived' ? '' : detail.requirement.inactive ? 'amber' : 'green'}`}
+              >
+                {statusLabel(detail.requirement)}
+              </span>
+              <span className="badge">
+                {detail.requirement.businessNumber ??
+                  `ID ${detail.requirement.id.slice(0, 8)}`}
+              </span>
+              {collaborationDirty && (
+                <span className="caption">有未保存修改</span>
+              )}
+              <span className="grow" />
+              <Button
+                className="btn small"
+                size="small"
+                icon={<ReloadOutlined />}
+                disabled={collaboration.pending || mutating}
+                loading={detailLoading}
+                onClick={() => {
+                  if (selectedId) void loadDetail(selectedId);
+                }}
+              >
+                刷新详情
+              </Button>
+            </div>
+            <h3>需求参与人 · {draftParticipants.length} 人</h3>
+            {writeFeedback('participants')}
+            <p className="caption">
+              可选择当前项目的有效成员。参与名单不改变项目角色、审批权限或缺陷分配。
+            </p>
+            <div className="row wrap mt requirement-members">
+              {members.map((person) => (
+                <label className="chip" key={person.id} title={person.account}>
+                  <input
+                    type="checkbox"
+                    checked={draftParticipants.includes(person.id)}
+                    disabled={
+                      mutating ||
+                      collaboration.pending ||
+                      collaboration.uncertain ||
+                      deletionPendingForSelected
+                    }
+                    onChange={(e) => {
+                      setRequirementFeedback(undefined);
+                      setDraftParticipants((current) =>
+                        e.target.checked
+                          ? [...current, person.id]
+                          : current.filter((id) => id !== person.id),
+                      );
+                    }}
+                  />
+                  {person.displayName}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+      </CommandDialog>
+      <EditorDrawer
+        title={
+          panel === 'history'
+            ? '版本历史'
+            : (shownDetail?.requirement.title ?? '需求详情')
+        }
+        open={selectedId !== null && panel !== 'people'}
+        onCancel={closeDetail}
+        width={panel === 'history' ? 590 : 850}
+        zIndex={uiLayers.detail}
+        destroyOnHidden
+        closable={!mutating}
+        keyboard={!mutating}
+        maskClosable={!mutating}
+        footer={
+          <Button disabled={mutating} onClick={closeDetail}>
+            关闭
+          </Button>
+        }
       >
         {detailLoading && <Skeleton active />}
         {detailError && (
@@ -1358,7 +1560,7 @@ export function RequirementsPage({
             className="section-alert"
           />
         )}
-        {selectedId && archiveUncertain === selectedId && (
+        {selectedId && archiveUncertain.includes(selectedId) && (
           <Alert
             type="warning"
             showIcon
@@ -1377,7 +1579,7 @@ export function RequirementsPage({
                   ).then((read) => {
                     if (read)
                       setArchiveUncertain((prior) =>
-                        prior === selectedId ? undefined : prior,
+                        prior.filter((id) => id !== selectedId),
                       );
                   });
                 }}
@@ -1387,129 +1589,59 @@ export function RequirementsPage({
             }
           />
         )}
-        {detail && detail.requirement.projectId === project.id && (
+        {shownDetail && detail && panel === 'history' && (
+          <div className="night-requirement-history">
+            <h3>{detail.requirement.title}</h3>
+            {detail.versions.map((version) => (
+              <button
+                type="button"
+                key={version.id}
+                onClick={() => {
+                  setPanel('detail');
+                  setHistoricalVersionId(
+                    version.id === detail.currentVersion.id
+                      ? undefined
+                      : version.id,
+                  );
+                }}
+              >
+                <span className="between">
+                  <strong>
+                    资料 v{version.versionNo}
+                    {version.id === detail.currentVersion.id ? ' · 当前' : ''}
+                  </strong>
+                  <time dateTime={version.createdAt}>
+                    {formatBeijingTime(version.createdAt, true)}
+                  </time>
+                </span>
+                <span>{version.summary || '未填写变更说明'}</span>
+                <small>{version.materials.length} 份材料</small>
+              </button>
+            ))}
+          </div>
+        )}
+        {panel === 'detail' && shownDetail && detail && (
           <>
             {!historicalVersionId && (
-              <>
-                {collaboration.uncertain && (
-                  <Button
-                    className="btn"
-                    onClick={() => void recoverCollaboration()}
-                  >
-                    核对原保存回执
-                  </Button>
-                )}
-                {collaborationBase &&
-                  detail.requirement.rowVersion !==
-                    collaborationBase.rowVersion && (
-                    <Alert
-                      type="warning"
-                      className="section-alert"
-                      title="服务器资料已有更新，本地修改已保留"
-                      description={
-                        <>
-                          <p>
-                            服务器：{statusLabel(detail.requirement)}
-                            ；参与人：
-                            {detail.participants
-                              .map((person) => person.displayName)
-                              .join('、') || '无'}
-                            。
-                          </p>
-                          <Space wrap>
-                            <Button
-                              disabled={
-                                collaboration.pending || collaboration.uncertain
-                              }
-                              onClick={() => syncCollaboration(detail)}
-                            >
-                              载入服务器内容
-                            </Button>
-                            <Button
-                              disabled={
-                                collaboration.pending || collaboration.uncertain
-                              }
-                              onClick={() =>
-                                setCollaborationBase({
-                                  id: detail.requirement.id,
-                                  rowVersion: detail.requirement.rowVersion,
-                                  userIds: detail.participants.map(
-                                    (person) => person.id,
-                                  ),
-                                  lifecycle: detail.requirement.lifecycle,
-                                })
-                              }
-                            >
-                              采用当前基准，保留我的修改
-                            </Button>
-                          </Space>
-                        </>
-                      }
-                    />
-                  )}
-                <div className="row wrap mb">
-                  <span
-                    className={`badge ${detail.requirement.lifecycle === 'archived' ? '' : detail.requirement.inactive ? 'amber' : 'green'}`}
-                  >
-                    {statusLabel(detail.requirement)}
-                  </span>
-                  <span className="badge">
-                    {detail.requirement.businessNumber ??
-                      `ID ${detail.requirement.id.slice(0, 8)}`}
-                  </span>
-                  {collaborationDirty && (
-                    <span className="caption">有未保存修改</span>
-                  )}
-                  <span className="grow" />
-                  <Button
-                    className="btn small"
-                    size="small"
-                    icon={<ReloadOutlined />}
-                    disabled={collaboration.pending || mutating}
-                    loading={detailLoading}
-                    onClick={() => {
-                      if (selectedId) void loadDetail(selectedId);
-                    }}
-                  >
-                    刷新详情
-                  </Button>
-                </div>
-                <h3>需求参与人</h3>
-                {writeFeedback('participants')}
-                {collaborationDirty && (
-                  <p className="caption">参与名单不影响项目角色和缺陷分配。</p>
-                )}
-                <div className="row wrap mt requirement-members">
-                  {members.map((person) => (
-                    <label
-                      className="chip"
-                      key={person.id}
-                      title={person.account}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={draftParticipants.includes(person.id)}
-                        disabled={
-                          collaboration.pending ||
-                          collaboration.uncertain ||
-                          deletionPendingForSelected
-                        }
-                        onChange={(e) => {
-                          setRequirementFeedback(undefined);
-                          setDraftParticipants((current) =>
-                            e.target.checked
-                              ? [...current, person.id]
-                              : current.filter((id) => id !== person.id),
-                          );
-                        }}
-                      />
-                      {person.displayName}
-                    </label>
-                  ))}
-                </div>
-              </>
+              <div className="row wrap mb">
+                <span className="badge">{statusLabel(detail.requirement)}</span>
+                <span className="caption grow">
+                  {detail.participants
+                    .map((person) => person.displayName)
+                    .join('、') || '尚无参与人'}
+                </span>
+                <Button
+                  onClick={() => openCurrent(detail.requirement.id, 'people')}
+                >
+                  管理参与人
+                </Button>
+                <Button
+                  onClick={() => openCurrent(detail.requirement.id, 'history')}
+                >
+                  版本历史
+                </Button>
+              </div>
             )}
-            <div className="divider" />
             <div className="requirement-version-toolbar">
               <Space wrap>
                 <h3>{historicalVersionId ? '资料快照' : '需求资料'}</h3>
@@ -1589,7 +1721,7 @@ export function RequirementsPage({
                     collaboration.pending ||
                     collaboration.uncertain ||
                     deletionPendingForSelected ||
-                    archiveUncertain === detail.requirement.id
+                    archiveUncertain.includes(detail.requirement.id)
                   }
                   onClick={() => void archiveRequirement()}
                 >
@@ -1625,7 +1757,7 @@ export function RequirementsPage({
               <>
                 {historicalVersionId && (
                   <p className="caption">
-                    资料快照 v{selectedVersion.versionNo} ·{' '}
+                    历史资料只读 · 资料快照 v{selectedVersion.versionNo} ·{' '}
                     {formatBeijingTime(selectedVersion.createdAt, true)}
                   </p>
                 )}
@@ -1759,7 +1891,7 @@ export function RequirementsPage({
             )}
           </>
         )}
-      </CommandDialog>
+      </EditorDrawer>
       <RequirementComposer
         projectId={project.id}
         target={composerRequirement}
@@ -1777,12 +1909,17 @@ export function RequirementsPage({
           blocked={deletionBlocked}
           target={deletionTarget}
           onClose={() => setDeletionTarget(null)}
-          {...(detail?.requirement.id === deletionTarget.requirementId &&
-          !detail.requirement.archivedAt
+          onViewHistory={() => {
+            setDeletionTarget(null);
+            openCurrent(deletionTarget.requirementId, 'history');
+          }}
+          {...(archiveTarget &&
+          !archiveTarget.archivedAt &&
+          !archiveUncertain.includes(archiveTarget.id)
             ? {
                 onArchive: () => {
                   setDeletionTarget(null);
-                  void archiveRequirement();
+                  void archiveRequirement(archiveTarget);
                 },
               }
             : {})}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fullDiagnosticBlock } from './api-draft';
-import { Alert, Button, Checkbox, Modal, Select, Space, Tag } from 'antd';
+import { Alert, Button, Checkbox, Select, Space, Tag } from 'antd';
+import { EditorDrawer } from './editor-drawer';
 import type { ApiProjectCase } from '../../../packages/contracts/src/api-automation';
 import {
   debugStartReceiptSchema,
@@ -100,7 +101,12 @@ export function ApiBatchDiagnostics({
   );
 
   async function launch() {
-    if (runningRef.current || !environmentId) return;
+    if (
+      runningRef.current ||
+      !environments.some((entry) => entry.id === environmentId) ||
+      !environmentId
+    )
+      return;
     const generation = epoch.current;
     const chosen = candidates.filter((item) => selected.includes(item.id));
     if (
@@ -224,6 +230,8 @@ export function ApiBatchDiagnostics({
         disabled={!available}
         onClick={() => {
           setOpen(true);
+          setEnvironmentId(undefined);
+          setEnvironments([]);
           setError(undefined);
           setCases([]);
           setSelected([]);
@@ -248,11 +256,18 @@ export function ApiBatchDiagnostics({
       >
         批量诊断
       </Button>
-      <Modal
+      <EditorDrawer
         title="同一环境批量诊断"
         open={open}
-        footer={null}
-        width={740}
+        width={850}
+        onOk={() => void launch()}
+        okText="确认所选范围并诊断"
+        cancelText="关闭"
+        confirmLoading={running}
+        cancelButtonProps={{ disabled: running }}
+        okButtonProps={{
+          disabled: !environmentId || !selected.length || selected.length > 20,
+        }}
         closable={!running}
         keyboard={!running}
         maskClosable={!running}
@@ -301,16 +316,6 @@ export function ApiBatchDiagnostics({
           <div className="caption">
             最多选 20 条。逐个按已选修订和有效数据行发送实际调试请求。
           </div>
-          <Button
-            type="primary"
-            loading={running}
-            disabled={
-              !environmentId || !selected.length || selected.length > 20
-            }
-            onClick={() => void launch()}
-          >
-            确认所选范围并诊断
-          </Button>
           {results.length > 0 && (
             <ul className="api-batch-result-list" aria-live="polite">
               {results.map((row) => (
@@ -357,7 +362,7 @@ export function ApiBatchDiagnostics({
             </ul>
           )}
         </Space>
-      </Modal>
+      </EditorDrawer>
     </>
   );
 }

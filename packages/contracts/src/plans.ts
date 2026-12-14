@@ -171,7 +171,25 @@ export const planListPageQuerySchema = z.strictObject({
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(15),
 });
-export const planListPageSchema = planListSchema.extend({ total: z.number().int().nonnegative() });
+const planPageMetadata = {
+  createdAt: timestampSchema,
+  revisionNo: z.number().int().positive(),
+  requirements: z.array(z.strictObject({
+    id: idSchema,
+    title: z.string(),
+    number: z.string().nullable(),
+    versionNo: z.number().int().positive(),
+  })),
+  environmentName: z.string().nullable(),
+};
+export const planPageEntrySchema = z.discriminatedUnion('kind', [
+  uiPlanSchema.extend(planPageMetadata),
+  apiPlanSchema.extend(planPageMetadata),
+]);
+export const planListPageSchema = z.strictObject({
+  plans: z.array(planPageEntrySchema),
+  total: z.number().int().nonnegative(),
+});
 export type PlanListPageQuery = z.infer<typeof planListPageQuerySchema>;
 export const planReceiptSchema = z.strictObject({ plan: planSchema });
 export const planDetailSchema = z.strictObject({

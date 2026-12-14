@@ -1,6 +1,8 @@
+import type { z } from 'zod';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
 import {
+  requirementDeletionReferencesSchema,
   requirementDeletionPreviewSchema,
   requirementDeletionReceiptSchema,
   requirementDeletionReceiptLookupSchema,
@@ -86,6 +88,7 @@ export function RequirementDeleteDialog({
   blocked,
   target,
   onClose,
+  onViewHistory,
   onArchive,
   onDeleted,
 }: {
@@ -95,6 +98,7 @@ export function RequirementDeleteDialog({
   blocked: boolean;
   target: RequirementDeleteTarget;
   onClose: () => void;
+  onViewHistory: () => void;
   onArchive?: () => void;
   onDeleted: (requirementId: string) => void;
 }) {
@@ -113,6 +117,9 @@ export function RequirementDeleteDialog({
     }
   });
   const command = useRef(original?.commandId ?? crypto.randomUUID());
+  const [references, setReferences] =
+    useState<z.infer<typeof requirementDeletionReferencesSchema>>();
+  const [referenceError, setReferenceError] = useState<string>();
   const [preview, setPreview] = useState<DeletionPreview | null>(null),
     [receipt, setReceipt] = useState<DeletionReceipt | null>(null),
     [uncertain, setUncertain] = useState(!!original),
@@ -144,6 +151,33 @@ export function RequirementDeleteDialog({
       reader.current?.abort();
     };
   }, []);
+  useEffect(() => {
+    setReferences(undefined);
+    setReferenceError(undefined);
+    if (
+      !preview?.protectedHistory ||
+      !tester ||
+      preview.requirementId !== target.requirementId
+    )
+      return;
+    const controller = new AbortController();
+    void api(
+      base + '/deletion-references',
+      { signal: controller.signal },
+      requirementDeletionReferencesSchema,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.requirementId !== preview.requirementId)
+          throw Error('关联记录与需求不匹配，请重新查看。');
+        setReferences(result);
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted)
+          setReferenceError(describeError(failure));
+      });
+    return () => controller.abort();
+  }, [preview, base, tester, target.requirementId]);
   useEffect(() => {
     if (!preview) return;
     const remaining = Date.parse(preview.expiresAt) - Date.now();
@@ -424,10 +458,79 @@ export function RequirementDeleteDialog({
               个资料版本。删除后无法在平台找回。
             </p>
           ) : (
-            <p>
-              此需求有受保护的历史或引用，无法永久删除。
-              {onArchive && '可归档以保留资料和记录。'}
-            </p>
+            <div>
+              <p>
+                此需求有受保护的历史或引用，无法永久删除。
+                {onArchive && '可归档以保留资料和记录。'}
+              </p>
+              <div className="between">
+                <strong>资料版本 · {preview.versionCount} 个</strong>
+                <Button type="link" onClick={onViewHistory}>
+                  查看版本历史
+                </Button>
+              </div>
+              {referenceError ? (
+                <Alert
+                  type="warning"
+                  title="关联记录读取失败"
+                  description={referenceError}
+                />
+              ) : !references ? (
+                <p role="status">正在读取关联记录…</p>
+              ) : (
+                <ul className="night-requirement-protections">
+                  {references.materialLocked && <li>已锁定需求资料</li>}
+                  {(
+                    [
+                      [
+                        'UI 测试资产',
+                        references.uiAssets,
+                        '#cases?projectId=' +
+                          projectId +
+                          '&requirementId=' +
+                          target.requirementId,
+                      ],
+                      [
+                        '接口测试资产',
+                        references.apiAssets,
+                        '#api-regression?projectId=' +
+                          projectId +
+                          '&requirementId=' +
+                          target.requirementId,
+                      ],
+                      ['计划修订', references.planRevisions],
+                      ['测试资产修订', references.assetRevisions],
+                      ['覆盖检查点', references.coverage],
+                      [
+                        '缺陷',
+                        references.issues,
+                        '#issues?projectId=' +
+                          projectId +
+                          '&requirementId=' +
+                          target.requirementId,
+                      ],
+                      ['后续需求', references.successors],
+                      ['知识修订', references.knowledgeRevisions],
+                    ] as const
+                  ).map(
+                    ([label, count, href]) =>
+                      count > 0 && (
+                        <li key={label}>
+                          {label} · {count} 条{' '}
+                          {href && (
+                            <Button type="link" size="small" href={href}>
+                              查看{label}
+                            </Button>
+                          )}
+                        </li>
+                      ),
+                  )}
+                </ul>
+              )}
+              <p className="caption">
+                仅展示有权查看的项目关联项，统计包含历史记录。其他受保护的引用仍会阻止删除。
+              </p>
+            </div>
           )}
           {allowed && Boolean(retained) && (
             <p>仍被引用或共享的 {retained} 个文件原件会保留。</p>
@@ -435,10 +538,11 @@ export function RequirementDeleteDialog({
           {expired && (
             <p className="notice amber mt">删除影响已过期，请重新查看。</p>
           )}
-          {allowed && preview.files.length > 0 && (
+          {preview.files.length > 0 && (
             <details className="mt">
               <summary>
-                查看 {preview.files.length} 个关联文件的处理方式
+                查看 {preview.files.length} 个关联文件
+                {allowed ? '的处理方式' : ''}
               </summary>
               <div className="tablewrap">
                 <table>
@@ -452,7 +556,7 @@ export function RequirementDeleteDialog({
                     {preview.files.map((file) => (
                       <tr key={file.id}>
                         <td>{file.originalName}</td>
-                        <td>{fileActions[file.action]}</td>
+                        <td>{allowed ? fileActions[file.action] : '保留'}</td>
                       </tr>
                     ))}
                   </tbody>

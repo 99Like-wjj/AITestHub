@@ -49,6 +49,15 @@ const centerProjection =
 const access = `e.owner_id=$1 AND c.owner_id=$1 AND c.deleted_at IS NULL AND
  (c.project_id IS NULL OR EXISTS(SELECT 1 FROM app.project_members m JOIN app.projects p ON p.id=m.project_id
    WHERE m.user_id=$1 AND m.project_id=c.project_id AND m.active AND p.active)) AND ${workspaceResourceAccessSql}`;
+// Uses the same actor and current entry access as FileCenterService.detail.
+export const visibleResourceVersionsSql = `
+  SELECT linked.resource_id,e.id entry_id,e.kind,linked.revision
+  FROM app.agent_workspace_versions linked
+  JOIN app.agent_workspace_entries e ON e.id=linked.entry_id
+  JOIN app.ai_conversations c ON c.id=e.conversation_id
+  JOIN app.agent_workspace_versions current_version ON current_version.entry_id=e.id AND current_version.revision=e.revision
+  JOIN app.file_resources f ON f.id=current_version.resource_id
+  WHERE ${access} AND e.deleted_at IS NULL`;
 function centerDto(row: CenterRow) {
   return fileCenterEntrySchema.parse({
     ...workspaceEntryDto(row),

@@ -23,6 +23,7 @@ import {
   archivePlanInputSchema,
   deletePlanInputSchema,
   planImpactPreviewSchema,
+  planListPageSchema,
   uiPlanTemplateSchema,
   planOperationLookupSchema,
   planningOperationStatusSchema,
@@ -209,7 +210,13 @@ export class PlanService {
   ) {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
-      const rows = await tx.query<PlanRow & { total: number }>(
+      const rows = await tx.query<
+        PlanRow & {
+          total: number;
+          requirements: unknown;
+          environment_name: string | null;
+        }
+      >(
         `WITH matching AS (
           ${planSelect}
           WHERE p.project_id=$1 AND p.deleted_at IS NULL AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2)
@@ -238,8 +245,28 @@ export class PlanService {
         ), page_rows AS (
           SELECT * FROM matching ORDER BY created_at DESC,id LIMIT $4 OFFSET $5
         )
-        SELECT page_rows.*, counts.total FROM (SELECT count(*)::integer total FROM matching) counts
-        LEFT JOIN page_rows ON true ORDER BY page_rows.created_at DESC, page_rows.id`,
+        SELECT page_rows.*, counts.total, versions.requirements,
+          CASE WHEN page_rows.kind='UI' THEN page_rows.ui_snapshot#>>'{environment,content,name}' ELSE env.name END environment_name
+        FROM (SELECT count(*)::integer total FROM matching) counts
+        LEFT JOIN page_rows ON true
+        LEFT JOIN app.test_configurations env ON env.project_id=$1 AND env.id=page_rows.environment_id AND env.kind='environment'
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'id',v.id,'title',q.title,'number',q.business_number,'versionNo',v.version_no
+          ) ORDER BY q.title,v.version_no,v.id),'[]'::jsonb) requirements
+          FROM (
+            SELECT page_rows.requirement_version_id id WHERE page_rows.kind='UI'
+            UNION
+            SELECT scenario.requirement_version_id
+            FROM jsonb_array_elements(page_rows.items) item
+            JOIN app.test_assets test_case ON test_case.project_id=$1 AND test_case.id=(item->>'caseId')::uuid
+            JOIN app.test_assets scenario ON scenario.project_id=$1 AND scenario.id=test_case.parent_id
+            WHERE page_rows.kind='API'
+          ) refs
+          JOIN app.requirement_versions v ON v.id=refs.id AND v.project_id=$1
+          JOIN app.requirements q ON q.id=v.requirement_id AND q.project_id=$1
+        ) versions ON true
+        ORDER BY page_rows.created_at DESC, page_rows.id`,
         [
           projectId,
           kind ?? null,
@@ -249,12 +276,17 @@ export class PlanService {
           query.includeArchived,
         ],
       );
-      return {
+      return planListPageSchema.parse({
         plans: rows.rows
           .filter((row) => row.id)
-          .map((row) => this.listEntry(row)),
+          .map((row) => ({
+            ...this.listEntry(row),
+            revisionNo: row.revision_no,
+            requirements: row.requirements,
+            environmentName: row.environment_name,
+          })),
         total: rows.rows[0]?.total ?? 0,
-      };
+      });
     });
   }
   private listEntry(row: PlanRow) {

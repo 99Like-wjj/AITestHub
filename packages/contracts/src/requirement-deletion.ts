@@ -46,6 +46,19 @@ export const requirementDeletionPreviewSchema = z.strictObject({
     }),
   ),
 });
+const referenceCount = z.number().int().nonnegative();
+export const requirementDeletionReferencesSchema = z.strictObject({
+  requirementId: idSchema,
+  uiAssets: referenceCount,
+  apiAssets: referenceCount,
+  planRevisions: referenceCount,
+  assetRevisions: referenceCount,
+  coverage: referenceCount,
+  issues: referenceCount,
+  successors: referenceCount,
+  knowledgeRevisions: referenceCount,
+  materialLocked: z.boolean(),
+});
 export const requirementDeletionReceiptLookupSchema = z.strictObject({
   receipt: requirementDeletionReceiptSchema,
 });

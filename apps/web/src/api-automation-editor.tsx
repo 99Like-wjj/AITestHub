@@ -10,7 +10,7 @@ import {
   Select,
   Space,
 } from 'antd';
-import { PlayCircleOutlined } from '@ant-design/icons';
+import { EditorDrawer } from './editor-drawer';
 import { z } from 'zod';
 import {
   apiAutomationRevisionsSchema,
@@ -24,6 +24,7 @@ import {
 } from '../../../packages/contracts/src/api-execution';
 import { api, describeError } from './api';
 import { useConfirmation } from './confirmation';
+import { useCaseQualifications } from './api-coverage';
 import { ApiCaseFields } from './api-case-fields';
 import { ApiCaseComposition } from './api-case-composition';
 import {
@@ -90,6 +91,8 @@ export function ApiAutomationEditor({
   canDiagnose,
   restoration,
   openHistory,
+  initialTitle,
+  openRevisions,
   saveCase,
   onSaved,
   onClone,
@@ -109,6 +112,8 @@ export function ApiAutomationEditor({
   canDiagnose: boolean;
   restoration?: DiagnosticRestoration | undefined;
   openHistory?: boolean;
+  initialTitle?: string | undefined;
+  openRevisions?: boolean;
   saveCase: (
     content: ApiProjectCase['content'],
     commandId: string,
@@ -121,13 +126,15 @@ export function ApiAutomationEditor({
 }) {
   const { message } = App.useApp();
   const confirm = useConfirmation();
-  const [draft, setDraft] = useState(() =>
-    initialDraft(
+  const [draft, setDraft] = useState(() => {
+    const initial = initialDraft(
       asset,
       endpoint,
       sceneId ?? (preferScenario ? scenes[0]?.id : undefined) ?? null,
-    ),
-  );
+    );
+    if (initialTitle) initial.base.title = initialTitle;
+    return initial;
+  });
   const [kind, setKind] = useState<'single' | 'scenario'>(() =>
     asset
       ? asset.parentId
@@ -137,7 +144,9 @@ export function ApiAutomationEditor({
         ? 'scenario'
         : 'single',
   );
-  const [savedDraft, setSavedDraft] = useState(draft);
+  const [savedDraft, setSavedDraft] = useState<ApiDraft | null>(
+    initialTitle ? null : draft,
+  );
   const dirty = JSON.stringify(savedDraft) !== JSON.stringify(draft);
   const [diagnostic, setDiagnostic] = useState<DiagnosticDraft | null>(null);
   const [diagnosticBase, setDiagnosticBase] = useState<ApiDraft>();
@@ -154,7 +163,9 @@ export function ApiAutomationEditor({
   const collapseEvidence = useRef<HTMLButtonElement>(null);
   const [diagError, setDiagError] = useState<string>();
   const [history, setHistory] = useState(openHistory ?? false);
-  const [metadata, setMetadata] = useState(!asset && !diagnosticOnly);
+  const [metadata, setMetadata] = useState(
+    !asset && !diagnosticOnly && !initialTitle,
+  );
   const [flowOpen, setFlowOpen] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [environmentHost, setEnvironmentHost] = useState<HTMLDivElement | null>(
@@ -166,11 +177,10 @@ export function ApiAutomationEditor({
     tab: 'parameters' | 'extractors' | 'assertions';
     nonce: string;
   }>();
-  const [qualifications, setQualifications] = useState<Qualification[]>([]);
   const [revisions, setRevisions] = useState<
     z.output<typeof apiAutomationRevisionsSchema>['revisions']
   >([]);
-  const [qualError, setQualError] = useState<string>();
+  const [revisionError, setRevisionError] = useState<string>();
   const [qualReload, setQualReload] = useState(0);
   const [withdraw, setWithdraw] = useState<Qualification>();
   const [withdrawReason, setWithdrawReason] = useState('');
@@ -181,9 +191,10 @@ export function ApiAutomationEditor({
   const cloneCommand = useBusinessCommand(cloneSession);
   const withdrawCommand = useBusinessCommand(withdraw?.snapshotId ?? null);
   const currentCase = projectCases.find((item) => item.id === asset?.id);
-  const activeQualification = qualifications.find(
-    (item) => item.caseId === asset?.id,
-  );
+  const qualifications = useCaseQualifications(projectId, true, qualReload);
+  const activeQualification = asset
+    ? qualifications.byCase?.get(asset.id)
+    : undefined;
   const currentScene = scenes.find((item) => item.id === draft.base.scenarioId);
   const noEnabledRows = Boolean(
     draft.base.dataRows?.length &&
@@ -197,23 +208,6 @@ export function ApiAutomationEditor({
   const disabled =
     !writable || diagnosticBusy || command.pending || command.uncertain;
   const diagnosticMatch = !diagnostic || diagnosticBase === draft;
-  useEffect(() => {
-    const controller = new AbortController();
-    setQualError(undefined);
-    void api(
-      `/projects/${projectId}/api-executions/regression-qualifications`,
-      { signal: controller.signal },
-      apiRegressionQualificationListSchema,
-    ).then(
-      ({ qualifications }) => {
-        if (!controller.signal.aborted) setQualifications(qualifications);
-      },
-      (failure: unknown) => {
-        if (!controller.signal.aborted) setQualError(describeError(failure));
-      },
-    );
-    return () => controller.abort();
-  }, [projectId, qualReload, asset?.revisionId]);
   useEffect(() => {
     if (!asset) return;
     const controller = new AbortController();
@@ -230,7 +224,8 @@ export function ApiAutomationEditor({
         if (!controller.signal.aborted) setRevisions(revisions);
       },
       (failure: unknown) => {
-        if (!controller.signal.aborted) setQualError(describeError(failure));
+        if (!controller.signal.aborted)
+          setRevisionError(describeError(failure));
       },
     );
     return () => controller.abort();
@@ -303,7 +298,7 @@ export function ApiAutomationEditor({
     }
   }
   function run(stepId?: string) {
-    if (!canDiagnose) return;
+    if (!canDiagnose || disabled || !previewEnvironmentId) return;
     setDiagError(undefined);
     try {
       if (noEnabledRows) throw new Error('当前用例没有已启用的数据行。');
@@ -420,84 +415,8 @@ export function ApiAutomationEditor({
                 保存草稿
               </Button>
             )}
-            {canDiagnose && (
-              <Button
-                icon={<PlayCircleOutlined />}
-                disabled={disabled || Boolean(diagnosticBlock)}
-                onClick={() => run()}
-              >
-                运行调试
-              </Button>
-            )}
-            {canDiagnose && diagnosticBlock && <small>{diagnosticBlock}</small>}
           </Space>
         )}
-      </header>
-      <div className="api-automation-toolbar row wrap">
-        {asset ? (
-          <RequirementBasisNotice
-            projectId={projectId}
-            basis={asset.requirementBasis}
-            showLinks
-          />
-        ) : currentScene?.requirementBasis ? (
-          <div>
-            <Button
-              size="small"
-              href={requirementMaterialsHref(
-                projectId,
-                currentScene.requirementBasis.requirementId,
-              )}
-            >
-              查看当前需求资料
-            </Button>
-          </div>
-        ) : null}
-        {command.error && !command.uncertain && (
-          <Alert showIcon type="error" title={command.error} />
-        )}
-        {command.uncertain && (
-          <Alert
-            showIcon
-            type="warning"
-            title={'保存回执待核对 · ' + command.commandId}
-            description={command.error}
-          />
-        )}
-        {diagError && <Alert showIcon type="error" title={diagError} />}
-        {!diagnosticOnly && (
-          <Button size="small" onClick={() => setMetadata(true)}>
-            用例说明
-          </Button>
-        )}
-        <Button size="small" onClick={() => setFlowOpen(true)}>
-          执行流程
-        </Button>
-        <Button size="small" onClick={() => setStagesOpen(true)}>
-          用例前后置
-        </Button>
-        <Button
-          size="small"
-          disabled={!asset || diagnosticBusy}
-          onClick={() => setHistory(true)}
-        >
-          诊断记录
-        </Button>
-        {asset && onClone && (
-          <Button
-            size="small"
-            disabled={
-              dirty || diagnosticBusy || command.pending || command.uncertain
-            }
-            onClick={() => {
-              setCloneTitle(asset.title.slice(0, 196) + '（副本）');
-              setCloneSession(crypto.randomUUID());
-            }}
-          >
-            复制此修订
-          </Button>
-        )}
-        <div ref={setEnvironmentHost} />
         {!evidenceOpen && (
           <Button
             ref={revealEvidence}
@@ -522,7 +441,23 @@ export function ApiAutomationEditor({
             展开调试与证据
           </Button>
         )}
-      </div>
+      </header>
+      {(command.error || command.uncertain || diagError) && (
+        <div className="api-automation-toolbar row wrap">
+          {command.error && !command.uncertain && (
+            <Alert showIcon type="error" title={command.error} />
+          )}
+          {command.uncertain && (
+            <Alert
+              showIcon
+              type="warning"
+              title={'保存回执待核对 · ' + command.commandId}
+              description={command.error}
+            />
+          )}
+          {diagError && <Alert showIcon type="error" title={diagError} />}
+        </div>
+      )}
       <div
         className="api-workbench-split api-automation-split"
         data-evidence-collapsed={!evidenceOpen || undefined}
@@ -536,7 +471,81 @@ export function ApiAutomationEditor({
             maxRequests={kind === 'single' ? 1 : 100}
             workspaceKey={asset && `${userId}:${projectId}:${asset.id}`}
             presentation="workbench"
-            {...(canDiagnose && !noEnabledRows && { onSingleDiagnostic: run })}
+            {...(canDiagnose && {
+              onDiagnostic: run,
+              noEnabledRows,
+              diagnosticBlock,
+            })}
+            initialRevisions={openRevisions ?? false}
+            workspaceActions={
+              <div className="api-case-actions">
+                {!diagnosticOnly && (
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<AppIcon name="file" />}
+                    onClick={() => setMetadata(true)}
+                  >
+                    用例说明
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<AppIcon name="bolt" />}
+                  onClick={() => setFlowOpen(true)}
+                >
+                  执行流程
+                </Button>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<AppIcon name="tune" />}
+                  onClick={() => setStagesOpen(true)}
+                >
+                  用例前后置
+                </Button>
+                {asset && onClone && (
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<AppIcon name="stack" />}
+                    disabled={
+                      dirty ||
+                      diagnosticBusy ||
+                      command.pending ||
+                      command.uncertain
+                    }
+                    onClick={() => {
+                      setCloneTitle(asset.title.slice(0, 196) + '（副本）');
+                      setCloneSession(crypto.randomUUID());
+                    }}
+                  >
+                    复制此修订
+                  </Button>
+                )}
+
+                {asset ? (
+                  <RequirementBasisNotice
+                    projectId={projectId}
+                    basis={asset.requirementBasis}
+                    showLinks
+                  />
+                ) : currentScene?.requirementBasis ? (
+                  <div>
+                    <Button
+                      size="small"
+                      href={requirementMaterialsHref(
+                        projectId,
+                        currentScene.requirementBasis.requirementId,
+                      )}
+                    >
+                      查看当前需求资料
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            }
             onValidate={validate}
             ruleFocus={ruleFocus}
             previewEnvironmentId={previewEnvironmentId}
@@ -555,7 +564,11 @@ export function ApiAutomationEditor({
                   <b>
                     {activeQualification
                       ? 'r' + activeQualification.revisionNo
-                      : '待完整诊断'}
+                      : qualifications.error
+                        ? '资格未获取'
+                        : qualifications.byCase
+                          ? '未取得资格'
+                          : '读取中'}
                   </b>
                 </p>
               </div>
@@ -565,9 +578,7 @@ export function ApiAutomationEditor({
                 <ApiCaseComposition
                   value={draft.base}
                   cases={projectCases.flatMap((record) => {
-                    const qualified = qualifications.find(
-                      (entry) => entry.caseId === record.id,
-                    );
+                    const qualified = qualifications.byCase?.get(record.id);
                     return qualified && record.id !== asset?.id
                       ? [
                           {
@@ -594,9 +605,22 @@ export function ApiAutomationEditor({
                       </span>
                     )}
                   </div>
-                  {qualError && (
-                    <Alert type="error" title={qualError} showIcon />
+                  {revisionError && (
+                    <Alert type="error" title={revisionError} showIcon />
                   )}
+                  {qualifications.error && (
+                    <Alert
+                      type="warning"
+                      title={qualifications.error}
+                      showIcon
+                      action={
+                        <Button onClick={() => setQualReload((v) => v + 1)}>
+                          重新读取资格
+                        </Button>
+                      }
+                    />
+                  )}
+
                   {asset && revisions.length > 0 && (
                     <div className="row wrap" aria-label="用例修订列表">
                       {revisions.map((item) => (
@@ -694,6 +718,20 @@ export function ApiAutomationEditor({
           userId={userId}
           candidateCurrent={diagnosticMatch}
           {...(asset && { expectedCaseId: asset.id })}
+          environmentRef={setEnvironmentHost}
+          historyAction={
+            asset && (
+              <Button
+                type="link"
+                icon={<AppIcon name="clock" />}
+                size="small"
+                disabled={diagnosticBusy}
+                onClick={() => setHistory(true)}
+              >
+                诊断记录
+              </Button>
+            )
+          }
           evidenceId={evidenceId}
           evidenceHidden={!evidenceOpen}
           collapseEvidenceRef={collapseEvidence}
@@ -767,7 +805,8 @@ export function ApiAutomationEditor({
           })}
         />
       </div>
-      <Modal
+      <EditorDrawer
+        width={850}
         title="用例名称与说明"
         open={metadata}
         onCancel={() => setMetadata(false)}
@@ -894,7 +933,7 @@ export function ApiAutomationEditor({
             />
           </Form.Item>
         </Form>
-      </Modal>
+      </EditorDrawer>
       {asset && cloneSession && onClone && (
         <CommandDialog
           open
@@ -949,10 +988,10 @@ export function ApiAutomationEditor({
         />
       )}
       {stagesOpen && (
-        <Modal
+        <EditorDrawer
           open
           title="用例级前后置操作"
-          width={800}
+          width={850}
           onCancel={() => setStagesOpen(false)}
           footer={
             <Button type="primary" onClick={() => setStagesOpen(false)}>
@@ -968,7 +1007,7 @@ export function ApiAutomationEditor({
               change({ ...draft, base: { ...draft.base, stageSettings } })
             }
           />
-        </Modal>
+        </EditorDrawer>
       )}
       {history && asset && (
         <DiagnosticHistory
@@ -1063,7 +1102,8 @@ function DiagnosticHistory({
     return () => controller.abort();
   }, [projectId, caseId]);
   return (
-    <Modal
+    <EditorDrawer
+      width={850}
       title="诊断记录"
       open
       onCancel={onClose}
@@ -1090,6 +1130,6 @@ function DiagnosticHistory({
       ) : (
         <p role="status">正在读取诊断记录…</p>
       )}
-    </Modal>
+    </EditorDrawer>
   );
 }

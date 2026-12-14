@@ -298,6 +298,9 @@ export class ReportService {
   async records(actor: ActorContext, projectId: string, raw: unknown = {}) {
     return executionRecords(this.db, actor, projectId, raw);
   }
+  async searchRecords(actor: ActorContext, projectId: string, raw: unknown) {
+    return executionRecords(this.db, actor, projectId, raw, true);
+  }
   async list(actor: ActorContext, projectId: string) {
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
@@ -365,7 +368,20 @@ export class ReportService {
           facts: await reportFacts(tx, projectId, report.run_id),
           currentHandling: await reportHandling(tx, projectId, report.run_id),
           ...(actor.entrypoint === 'web'
-            ? { canReview: member.roles.includes('tester') }
+            ? {
+                canReview: member.roles.includes('tester'),
+                humanRetests: (
+                  await tx.query<{ revisionId: string; outcome: string }>(
+                    `SELECT DISTINCT ON (r.id) r.current_revision_id AS "revisionId",a.payload->>'outcome' outcome
+                       FROM app.results r JOIN app.audit_events a
+                         ON a.project_id=r.project_id AND a.object_id=r.id AND a.action='result.human-retest'
+                        AND a.payload#>>'{reportReview,resultRevisionId}'=r.current_revision_id::text
+                        AND a.payload#>>'{reportReview,reportId}'=$3
+                      WHERE r.project_id=$1 AND r.run_id=$2 ORDER BY r.id,a.seq DESC`,
+                    [projectId, report.run_id, id],
+                  )
+                ).rows,
+              }
             : {}),
           history: history.rows.map((row) => ({
             id: row.id,

@@ -16,7 +16,7 @@ const outcomes = [
   ['inconclusive', '证据不足'],
   ['notReported', '未回传'],
 ] as const;
-type Outcome = (typeof outcomes)[number][0];
+export type Outcome = (typeof outcomes)[number][0];
 const palette = [
   'var(--night-pass)',
   '#ff695e',
@@ -74,11 +74,15 @@ export function OverviewDistribution({
   open,
 }: {
   runs: RunRecord[];
-  open: (run: RunRecord) => void;
+  open: (run: RunRecord, originalOutcome?: Outcome) => void;
 }) {
   const [kind, setKind] = useState('全部');
   const [bars, setBars] = useState(false);
-  const [detail, show] = useState<Outcome>();
+  const [detail, show] = useState<Outcome | 'all'>();
+  const [highlight, setHighlight] = useState<Outcome>();
+  const [focused, setFocused] = useState<Outcome>();
+  const focus = highlight ?? focused;
+  const metric = detail === 'all' ? 'passed' : detail;
   const filtered = runs.filter((r) => kind === '全部' || r.kind === kind);
   const included = filtered.flatMap((r) => {
     const stats = original(r);
@@ -93,7 +97,11 @@ export function OverviewDistribution({
     <section className="card night-chart">
       <div className="night-block-head">
         <h2>
-          执行原判 <small>最近 {runs.length} 轮 · 通过 / 固定范围</small>
+          执行原判{' '}
+          <small>
+            最近 {runs.length} 轮
+            {kind !== '全部' && `中的 ${filtered.length} 轮`} · 通过 / 固定范围
+          </small>
         </h2>
         <div className="night-controls">
           <Segmented
@@ -181,7 +189,7 @@ export function OverviewDistribution({
             type="button"
             className="night-donut"
             aria-label={'原始通过率 ' + fraction + '，查看各轮明细'}
-            onClick={() => show('passed')}
+            onClick={() => show('all')}
           >
             <svg viewBox="0 0 216 216" aria-hidden="true">
               <defs>
@@ -208,7 +216,10 @@ export function OverviewDistribution({
                       pathLength="100"
                       fill="none"
                       stroke={i === 0 ? 'url(#night-arc)' : palette[i]}
-                      strokeWidth="19"
+                      strokeWidth={
+                        focus && focus === outcomes[i]?.[0] ? 22 : 19
+                      }
+                      opacity={focus && focus !== outcomes[i]?.[0] ? 0.4 : 1}
                       strokeDasharray={String(pct - gap) + ' 100'}
                       strokeDashoffset={-start - gap / 2}
                     />
@@ -235,6 +246,13 @@ export function OverviewDistribution({
                   type="button"
                   disabled={!n}
                   key={key}
+                  aria-label={label + ' ' + n + ' 项，占 ' + share(n, total)}
+                  onMouseEnter={() => {
+                    if (n) setHighlight(key);
+                  }}
+                  onMouseLeave={() => setHighlight(undefined)}
+                  onFocus={() => setFocused(key)}
+                  onBlur={() => setFocused(undefined)}
                   onClick={() => show(key)}
                 >
                   <i style={{ background: palette[i] }} />
@@ -248,40 +266,60 @@ export function OverviewDistribution({
           </div>
         </div>
       )}
-      {!bars && total > 0 && included.length !== filtered.length && (
-        <p className="caption">
-          {filtered.length - included.length} 轮统计暂不可用，未计入本图
-        </p>
-      )}
+      {filtered.length > 0 &&
+        included.length !== filtered.length &&
+        (bars || total > 0) && (
+          <p className="caption">
+            {filtered.length - included.length} 轮统计暂不可用，未计入本图
+          </p>
+        )}
       <Modal
         title={
-          '执行原判 · ' + (outcomes.find(([key]) => key === detail)?.[1] ?? '')
+          '执行原判 · ' + (outcomes.find(([key]) => key === metric)?.[1] ?? '')
         }
         footer={<Button onClick={() => show(undefined)}>完成</Button>}
         open={!!detail}
         onCancel={() => show(undefined)}
       >
-        {detail &&
-          included.map(({ run, stats }) => (
-            <button
-              key={run.runId}
-              className="night-entry"
-              onClick={() => {
-                show(undefined);
-                open(run);
-              }}
-            >
-              <span className={'night-kind ' + run.kind}>{run.kind}</span>
-              <span className="night-entry-text">
-                {run.name}
-                <small>{run.environment.name}</small>
-              </span>
-              <b>
-                {stats.original[detail]} / {stats.denominator}
-              </b>
-              <RightOutlined />
-            </button>
-          ))}
+        {metric && (
+          <div className="night-scope">
+            所选范围{' '}
+            <strong>
+              {included.reduce(
+                (sum, row) => sum + row.stats.original[metric],
+                0,
+              )}{' '}
+              / {total} 项
+            </strong>
+          </div>
+        )}
+        {metric &&
+          included
+            .filter(
+              ({ stats }) => detail === 'all' || stats.original[metric] > 0,
+            )
+            .map(({ run, stats }) => (
+              <button
+                key={run.runId}
+                className="night-entry"
+                onClick={() => {
+                  show(undefined);
+                  open(run, detail === 'all' ? undefined : metric);
+                }}
+              >
+                <span className={'night-kind ' + run.kind}>{run.kind}</span>
+                <span className="night-entry-text">
+                  <strong title={run.name}>{run.name}</strong>
+                  <small title={run.runId + ' · ' + run.environment.name}>
+                    {run.runId.slice(0, 8)} · {run.environment.name}
+                  </small>
+                </span>
+                <b>
+                  {stats.original[metric]} / {stats.denominator}
+                </b>
+                <RightOutlined />
+              </button>
+            ))}
       </Modal>
     </section>
   );

@@ -1,5 +1,6 @@
 import { SkillGuidanceSettings } from './test-configuration';
-import { compactSelectAlign } from './compact-select';
+import { EditorDrawer } from './editor-drawer';
+
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -11,7 +12,6 @@ import {
   Input,
   Modal,
   Segmented,
-  Select,
   Space,
   Table,
   Tabs,
@@ -19,7 +19,20 @@ import {
   Typography,
 } from 'antd';
 import {
-  CloseOutlined,
+  ArrowLeftOutlined,
+  UserOutlined,
+  LockOutlined,
+  SkinOutlined,
+  MessageOutlined,
+  BookOutlined,
+  CalendarOutlined,
+  BarChartOutlined,
+  InboxOutlined,
+  FolderOutlined,
+  RobotOutlined,
+  KeyOutlined,
+  ApiOutlined,
+  LinkOutlined,
   CopyOutlined,
   DeleteOutlined,
   PlusOutlined,
@@ -51,6 +64,21 @@ import './personal-settings-page.css';
 import { AgentMemoryPanel } from './agent-memory';
 import { AgentSchedules } from './agent-schedules';
 
+const settingIcons: Record<string, React.ReactNode> = {
+  profile: <UserOutlined />,
+  security: <LockOutlined />,
+  appearance: <SkinOutlined />,
+  'chat-defaults': <MessageOutlined />,
+  memory: <BookOutlined />,
+  'agent-schedules': <CalendarOutlined />,
+  usage: <BarChartOutlined />,
+  archive: <InboxOutlined />,
+  resources: <FolderOutlined />,
+  models: <RobotOutlined />,
+  keys: <KeyOutlined />,
+  mcp: <ApiOutlined />,
+  'external-keys': <LinkOutlined />,
+};
 type KeyForm = {
   name: string;
   privateData?: boolean;
@@ -74,6 +102,7 @@ function KeySettings({ user }: { user: User }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [revokedKey, setRevokedKey] = useState<string>();
+  const [creating, setCreating] = useState(false);
   const [rawKey, setRawKey] = useState<string>();
   const [form] = Form.useForm<KeyForm>();
 
@@ -102,6 +131,7 @@ function KeySettings({ user }: { user: User }) {
         },
         personalKeyCreatedSchema,
       );
+      setCreating(false);
       setRawKey(result.rawKey);
       list.setState(list.state === 'revoked' ? 'all' : list.state);
       form.resetFields();
@@ -140,7 +170,7 @@ function KeySettings({ user }: { user: User }) {
       <Typography.Paragraph type="secondary">
         个人 Key 用于以当前账号身份连接官方 MCP。
       </Typography.Paragraph>
-      {error && <Alert type="error" title={error} showIcon />}
+      {!creating && error && <Alert type="error" title={error} showIcon />}
       {list.error && (
         <Alert
           type="error"
@@ -149,63 +179,90 @@ function KeySettings({ user }: { user: User }) {
           action={<Button onClick={list.refresh}>重新读取</Button>}
         />
       )}
-      <Form
-        form={form}
-        layout="inline"
-        onFinish={(values: KeyForm) => void create(values)}
-      >
-        <Form.Item
-          name="name"
-          label="Key 名称"
-          rules={[
-            {
-              required: true,
-              whitespace: true,
-              max: 80,
-              message: '请输入名称（不超过 80 字符）',
-            },
-          ]}
-        >
-          <Input maxLength={80} disabled={pending} />
-        </Form.Item>
-        <Form.Item name="privateData" valuePropName="checked">
-          <Checkbox disabled={pending}>本人工作台</Checkbox>
-        </Form.Item>
-        <Form.Item name="projectManagement" valuePropName="checked">
-          <Checkbox disabled={pending}>项目管理提案</Checkbox>
-        </Form.Item>
-        {user.isPlatformAdmin && (
-          <Form.Item name="platformManagement" valuePropName="checked">
-            <Checkbox disabled={pending}>平台管理提案</Checkbox>
-          </Form.Item>
-        )}
-        <Form.Item>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            htmlType="submit"
-            loading={pending}
-          >
-            创建 Key
-          </Button>
-        </Form.Item>
-      </Form>
-      <Select
-        aria-label="Key 状态"
-        value={list.state}
-        classNames={{ popup: { root: 'compact-filter-options' } }}
-        popupMatchSelectWidth={154}
-        popupAlign={compactSelectAlign}
-        options={[
-          { label: '全部状态', value: 'all' },
-          { label: '有效', value: 'active' },
-          { label: '已撤销', value: 'revoked' },
-        ]}
-        onChange={(value) => {
-          setRevokedKey(undefined);
-          list.setState(value);
+      <EditorDrawer
+        title="创建个人 Key"
+        open={creating}
+        confirmLoading={pending}
+        destroyOnHidden
+        width={540}
+        onCancel={() => {
+          const close = () => {
+            setCreating(false);
+            form.resetFields();
+            setError(undefined);
+          };
+          if (form.isFieldsTouched())
+            confirm({
+              title: '放弃未保存的修改？',
+              content: 'Key 名称和范围将清空。',
+              okText: '放弃',
+              cancelText: '继续编辑',
+              onOk: close,
+            });
+          else close();
         }}
-      />
+        onOk={() => form.submit()}
+        okText="创建 Key"
+      >
+        {error && <Alert type="error" title={error} showIcon />}
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={(values: KeyForm) => void create(values)}
+        >
+          <Form.Item
+            name="name"
+            label="Key 名称"
+            rules={[
+              {
+                required: true,
+                whitespace: true,
+                max: 80,
+                message: '请输入名称（不超过 80 字符）',
+              },
+            ]}
+          >
+            <Input maxLength={80} disabled={pending} />
+          </Form.Item>
+          <Form.Item name="privateData" valuePropName="checked">
+            <Checkbox disabled={pending}>本人工作台</Checkbox>
+          </Form.Item>
+          <Form.Item name="projectManagement" valuePropName="checked">
+            <Checkbox disabled={pending}>项目管理提案</Checkbox>
+          </Form.Item>
+          {user.isPlatformAdmin && (
+            <Form.Item name="platformManagement" valuePropName="checked">
+              <Checkbox disabled={pending}>平台管理提案</Checkbox>
+            </Form.Item>
+          )}
+        </Form>
+      </EditorDrawer>
+      <div className="between wrap">
+        <Segmented<'all' | 'active' | 'revoked'>
+          aria-label="Key 状态"
+          value={list.state}
+          options={[
+            { label: '全部状态', value: 'all' },
+            { label: '有效', value: 'active' },
+            { label: '已撤销', value: 'revoked' },
+          ]}
+          onChange={(value) => {
+            setRevokedKey(undefined);
+            list.setState(value);
+          }}
+        />
+        <Button
+          type="primary"
+          aria-label="创建 Key"
+          icon={<PlusOutlined aria-hidden />}
+          onClick={() => {
+            setError(undefined);
+            setCreating(true);
+          }}
+        >
+          创建 Key
+        </Button>
+      </div>
       {revokedKey && (
         <Typography.Text type="secondary" role="status">
           {revokedKey} · 已撤销
@@ -285,7 +342,7 @@ function KeySettings({ user }: { user: User }) {
           autoComplete="off"
         />
         <Button
-          icon={<CopyOutlined />}
+          icon={<CopyOutlined aria-hidden />}
           onClick={() => {
             if (rawKey)
               void navigator.clipboard
@@ -321,10 +378,12 @@ export function PersonalSettings({
   projects: Project[];
 }) {
   const confirm = useConfirmation();
+  const { message } = App.useApp();
   const tabOrder = [
     'profile',
     'security',
     'appearance',
+    'chat-defaults',
     'memory',
     'agent-schedules',
     'usage',
@@ -461,12 +520,14 @@ export function PersonalSettings({
         <Button
           type="text"
           className="personal-settings-close"
-          icon={<CloseOutlined />}
+          icon={<ArrowLeftOutlined />}
           aria-label="关闭个人设置，返回 AI 工作台"
           title="返回 AI 工作台"
           disabled={pending}
           onClick={onClose}
-        />
+        >
+          返回 AI 工作台
+        </Button>
       </header>
       {error && (
         <Alert
@@ -484,6 +545,21 @@ export function PersonalSettings({
           setActiveTab(tab);
           onTabChange(tab);
         }}
+        tabBarExtraContent={
+          compactMenu
+            ? null
+            : {
+                left: (
+                  <div className="preference-owner">
+                    <Avatar>{Array.from(user.displayName).at(-1)}</Avatar>
+                    <div>
+                      <b title={user.displayName}>{user.displayName}</b>
+                      <small title={user.account}>{user.account}</small>
+                    </div>
+                  </div>
+                ),
+              }
+        }
         destroyOnHidden
         items={[
           {
@@ -563,20 +639,42 @@ export function PersonalSettings({
             key: 'appearance',
             label: '外观与偏好',
             children: (
-              <Space direction="vertical" size="middle">
+              <div className="theme-choices">
                 <Segmented<ThemeMode>
+                  className="appearance-switch"
                   value={user.theme}
                   disabled={pending}
                   options={[
-                    { value: 'light', label: '浅色' },
-                    { value: 'dark', label: '深色' },
-                    { value: 'system', label: '跟随系统' },
+                    ...(['light', 'dark', 'system'] as const).map((key) => ({
+                      value: key,
+                      label: (
+                        <span className="appearance-choice">
+                          <span
+                            aria-hidden
+                            className={'appearance-mock ' + key}
+                          >
+                            <i />
+                            <b />
+                            <em />
+                          </span>
+                          {
+                            { light: '浅色', dark: '深色', system: '跟随系统' }[
+                              key
+                            ]
+                          }
+                        </span>
+                      ),
+                    })),
                   ]}
                   onChange={(theme) => void updateProfile({ theme })}
                 />
-                <AiPreferencePanel />
-              </Space>
+              </div>
             ),
+          },
+          {
+            key: 'chat-defaults',
+            label: '新聊天默认归属',
+            children: <AiPreferencePanel />,
           },
           {
             key: 'security',
@@ -624,7 +722,8 @@ export function PersonalSettings({
                       { required: true, message: '请再次输入新密码' },
                       ({ getFieldValue }) => ({
                         validator(_, value: unknown) {
-                          return value === getFieldValue('newPassword')
+                          return !value ||
+                            value === getFieldValue('newPassword')
                             ? Promise.resolve()
                             : Promise.reject(new Error('两次密码不一致'));
                         },
@@ -663,7 +762,7 @@ export function PersonalSettings({
             children: (
               <>
                 <div className="between wrap">
-                  <h2>官方 MCP</h2>
+                  <strong>服务地址</strong>
                   <Button
                     onClick={() => {
                       setActiveTab('keys');
@@ -676,7 +775,24 @@ export function PersonalSettings({
                 <p className="caption">
                   Streamable HTTP · 使用个人 Key 进行 Bearer 鉴权。
                 </p>
-                <code>{window.location.origin}/mcp</code>
+                <div className="mcp-copy">
+                  <code>{window.location.origin}/mcp</code>
+                  <Button
+                    icon={<CopyOutlined aria-hidden />}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(
+                          window.location.origin + '/mcp',
+                        );
+                        message.success('已复制服务地址');
+                      } catch {
+                        message.error('无法访问剪贴板，请手动复制地址');
+                      }
+                    }}
+                  >
+                    复制地址
+                  </Button>
+                </div>
                 <SkillGuidanceSettings ownerId={user.id} />
               </>
             ),
@@ -714,10 +830,23 @@ export function PersonalSettings({
             label: '资源管理',
             children: <PersonalResourcesPanel projects={projects} />,
           },
-        ].sort(
-          (left, right) =>
-            tabOrder.indexOf(left.key) - tabOrder.indexOf(right.key),
-        )}
+        ]
+          .map((item) => ({
+            ...item,
+            icon: <span aria-hidden>{settingIcons[item.key]}</span>,
+            children: (
+              <div className="preference-section">
+                {!['chat-defaults', 'models'].includes(item.key) && (
+                  <h2 className="preference-heading">{item.label}</h2>
+                )}
+                {item.children}
+              </div>
+            ),
+          }))
+          .sort(
+            (left, right) =>
+              tabOrder.indexOf(left.key) - tabOrder.indexOf(right.key),
+          )}
       />
     </section>
   );

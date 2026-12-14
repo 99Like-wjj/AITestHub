@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -450,7 +451,7 @@ export function AssetEditor({
   }
   return (
     <>
-      <Modal
+      <EditorDrawer
         open={target !== null}
         zIndex={uiLayers.dialog}
         title={
@@ -844,7 +845,7 @@ export function AssetEditor({
             {receiptStatus}
           </p>
         )}
-      </Modal>
+      </EditorDrawer>
       <Modal
         open={discardOpen}
         zIndex={uiLayers.confirmation}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Select, Typography } from 'antd';
+import { MoreOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Dropdown, Select, Typography } from 'antd';
 import { z } from 'zod';
 import {
-  executionRecordListSchema,
+  executionRecordSearchResultSchema,
   executionRecordSchema,
 } from '../../../packages/contracts/src/ui-results';
 import { runStateSchema } from '../../../packages/contracts/src/domain';
@@ -62,6 +63,8 @@ export function ExecutionRecords({
   project,
   userId,
   refreshKey,
+  onExport,
+  exporting,
   onReport,
   onViewPlans,
   onRun,
@@ -69,17 +72,29 @@ export function ExecutionRecords({
   project: Project;
   userId: string;
   refreshKey: number;
-  onReport: (id: string) => void;
+  onReport: (id: string, snapshot?: boolean) => void;
+  onExport: (id: string) => void;
+  exporting: boolean;
   onViewPlans: () => void;
-  onRun: (id: string) => void;
+  onRun: (id: string, delivery?: boolean) => void;
 }) {
   const [kind, setKind] = useState<'all' | 'UI' | 'API'>(() => {
-    const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
-      'kind',
-    );
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    const value = params.has('attention') ? null : params.get('kind');
     return value === 'API' || value === 'UI' ? value : 'all';
   });
   const [origin, setOrigin] = useState<'formal' | 'archive'>('formal');
+  const [attention, setAttention] = useState<'pending' | 'check' | undefined>(
+    () => {
+      const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+        'attention',
+      );
+      return value === 'pending' || value === 'check' ? value : undefined;
+    },
+  );
+  const [executionSource, setExecutionSource] =
+    useState<ExecutionRecord['source']>();
+  const [expanded, setExpanded] = useState<string>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
@@ -90,7 +105,7 @@ export function ExecutionRecords({
     'original' | 'reported' | 'final' | 'effective'
   >('original');
   const [data, setData] = useState<z.infer<
-    typeof executionRecordListSchema
+    typeof executionRecordSearchResultSchema
   > | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -112,10 +127,31 @@ export function ExecutionRecords({
   const blockedRuns = new Set(
     pendingCloses.flatMap((item) => item.items.map((target) => target.runId)),
   );
+  const checkIds =
+    attention === 'check'
+      ? [
+          ...new Set([
+            ...blockedRuns,
+            ...pendingStops.map((item) => item.runId),
+          ]),
+        ]
+          .sort()
+          .join(',')
+      : '';
   useEffect(() => {
+    setExpanded(undefined);
     setSelected(new Map());
     setCloseProgress(null);
-  }, [project.id, userId, kind, origin, query, state]);
+  }, [
+    project.id,
+    userId,
+    kind,
+    origin,
+    query,
+    state,
+    attention,
+    executionSource,
+  ]);
   useEffect(() => {
     if (composing) return;
     const timer = window.setTimeout(() => {
@@ -131,6 +167,9 @@ export function ExecutionRecords({
       project.id,
       kind,
       origin,
+      attention,
+      executionSource,
+      checkIds,
       page,
       pageSize,
       query,
@@ -140,18 +179,25 @@ export function ExecutionRecords({
     if (queryScope.current !== scope) setData(null);
     queryScope.current = scope;
     setError(undefined);
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-      kind: origin === 'archive' ? 'UI' : kind,
-      source: origin,
-      search: query,
-    });
-    if (state) params.set('state', state);
     void api(
-      `/projects/${project.id}/execution-records?${params}`,
-      { signal: controller.signal },
-      executionRecordListSchema,
+      `/projects/${project.id}/execution-records/search`,
+      {
+        signal: controller.signal,
+        method: 'POST',
+        readOnly: true,
+        body: {
+          page,
+          pageSize,
+          kind: origin === 'archive' ? 'UI' : kind,
+          source: origin,
+          search: query,
+          state,
+          attention,
+          executionSource,
+          ...(checkIds ? { pendingRunIds: checkIds.split(',') } : {}),
+        },
+      },
+      executionRecordSearchResultSchema,
     )
       .then((response) => {
         if (!controller.signal.aborted && generation === epoch.current) {
@@ -190,6 +236,9 @@ export function ExecutionRecords({
     project.id,
     kind,
     origin,
+    attention,
+    executionSource,
+    checkIds,
     page,
     pageSize,
     query,
@@ -222,22 +271,55 @@ export function ExecutionRecords({
     setSearch('');
     setQuery('');
     setState(undefined);
+    setExecutionSource(undefined);
     setMode('original');
   }
   function refreshList() {
     setRefresh((value) => value + 1);
   }
+  const selectable =
+    origin === 'formal' && kind !== 'API' && project.roles.includes('tester');
+  const available =
+    data?.records.filter(
+      (row) =>
+        row.kind === 'UI' &&
+        row.source !== 'uiArchive' &&
+        !row.progressClosedAt &&
+        !blockedRuns.has(row.runId),
+    ) ?? [];
+  const selectedOnPage = available.filter((row) =>
+    selected.has(row.runId),
+  ).length;
+  function selectPage(checked: boolean) {
+    setSelected((previous) => {
+      const next = new Map(previous);
+      for (const row of available) {
+        if (!checked) next.delete(row.runId);
+        else if (next.size < 200 && !next.has(row.runId))
+          next.set(row.runId, {
+            runId: row.runId,
+            rowVersion: row.rowVersion,
+            name: row.name,
+          });
+      }
+      return next;
+    });
+  }
   return (
     <>
-      <div className="night-delivery-toolbar">
+      <div
+        className={`night-delivery-toolbar night-run-toolbar ${search || state || executionSource || mode !== 'original' ? '' : 'night-default-filters'}`}
+      >
         <div className="segmented" aria-label="执行类型">
           {(['all', 'UI', 'API'] as const).map((value) => (
             <button
               type="button"
-              className={`tab ${origin === 'formal' && kind === value ? 'active' : ''}`}
+              className={`tab ${origin === 'formal' && !attention && kind === value ? 'active' : ''}`}
               key={value}
-              aria-pressed={origin === 'formal' && kind === value}
+              aria-pressed={origin === 'formal' && !attention && kind === value}
               onClick={() => {
+                setAttention(undefined);
+                setExecutionSource(undefined);
                 setOrigin('formal');
                 setKind(value);
                 setPage(1);
@@ -251,6 +333,9 @@ export function ExecutionRecords({
             className={`tab ${origin === 'archive' ? 'active' : ''}`}
             aria-pressed={origin === 'archive'}
             onClick={() => {
+              setAttention(undefined);
+              setExecutionSource(undefined);
+              setKind('UI');
               setOrigin('archive');
               setState(undefined);
               setPage(1);
@@ -258,6 +343,28 @@ export function ExecutionRecords({
           >
             独立归档
           </button>
+          {(['pending', 'check'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={'tab ' + (attention === value ? 'active' : '')}
+              aria-pressed={attention === value}
+              title={
+                value === 'pending'
+                  ? '尚未生成报告、范围未全部回传、缺少文件或交付未封存'
+                  : '本机停止或关闭进度回执未确定、需核对恢复、结果结构异常或人工结论基准已变化'
+              }
+              onClick={() => {
+                setPage(1);
+                setOrigin('formal');
+                setKind('all');
+                setExecutionSource(undefined);
+                setAttention(value);
+              }}
+            >
+              {value === 'pending' ? '待补传' : '待核对'}
+            </button>
+          ))}
         </div>
         <ResultFilters
           fullWidth
@@ -269,7 +376,6 @@ export function ExecutionRecords({
             onCompositionChange: setComposing,
           }}
           onReset={clearResultFilters}
-          summary={loading ? '正在读取' : undefined}
         >
           <Select
             aria-label="执行状态筛选"
@@ -284,8 +390,28 @@ export function ExecutionRecords({
               value,
               label: executionStateLabels[value],
             }))}
-            style={{ minWidth: 150 }}
+            className="night-run-state"
           />
+          {origin === 'formal' && (
+            <Select
+              aria-label="执行来源筛选"
+              placeholder="全部来源"
+              value={executionSource}
+              allowClear
+              onChange={(value: ExecutionRecord['source'] | undefined) => {
+                setExecutionSource(value);
+                setPage(1);
+              }}
+              options={Object.entries(source)
+                .filter(
+                  ([key]) =>
+                    key !== 'uiArchive' &&
+                    !(kind === 'API' && key === 'localUi') &&
+                    !(kind === 'UI' && ['manual', 'scheduled'].includes(key)),
+                )
+                .map(([value, label]) => ({ value, label }))}
+            />
+          )}
         </ResultFilters>
       </div>
       {error && data?.records.length ? (
@@ -297,69 +423,30 @@ export function ExecutionRecords({
           action={<Button onClick={refreshList}>重新读取</Button>}
         />
       ) : null}
-      {origin === 'formal' &&
-        kind !== 'API' &&
-        project.roles.includes('tester') && (
-          <BulkActionBar
-            selected={selected.size}
-            onClear={() => setSelected(new Map())}
-            scope="上限 200 项 · 保留选择时的版本"
-            selectionActions={
-              <button
-                type="button"
-                className="btn small"
-                disabled={
-                  loading ||
-                  !data?.records.some(
-                    (row) =>
-                      row.kind === 'UI' &&
-                      row.source !== 'uiArchive' &&
-                      !row.progressClosedAt &&
-                      !blockedRuns.has(row.runId),
-                  )
-                }
-                onClick={() =>
-                  setSelected((previous) => {
-                    const next = new Map(previous);
-                    for (const row of data?.records ?? [])
-                      if (
-                        row.kind === 'UI' &&
-                        row.source !== 'uiArchive' &&
-                        !row.progressClosedAt &&
-                        !blockedRuns.has(row.runId) &&
-                        next.size < 200
-                      )
-                        next.set(row.runId, {
-                          runId: row.runId,
-                          rowVersion: row.rowVersion,
-                          name: row.name,
-                        });
-                    return next;
-                  })
-                }
-              >
-                选择本页 UI 轮次
-              </button>
+      {selectable && !!selected.size && (
+        <BulkActionBar
+          selected={selected.size}
+          onClear={() => setSelected(new Map())}
+          scope="上限 200 项 · 保留选择时的版本"
+        >
+          <button
+            type="button"
+            className="btn small"
+            disabled={
+              !selected.size ||
+              [...selected.keys()].some((id) => blockedRuns.has(id))
+            }
+            onClick={() =>
+              setCloseProgress({
+                session: crypto.randomUUID(),
+                targets: [...selected.values()],
+              })
             }
           >
-            <button
-              type="button"
-              className="btn small"
-              disabled={
-                !selected.size ||
-                [...selected.keys()].some((id) => blockedRuns.has(id))
-              }
-              onClick={() =>
-                setCloseProgress({
-                  session: crypto.randomUUID(),
-                  targets: [...selected.values()],
-                })
-              }
-            >
-              批量关闭平台进度
-            </button>
-          </BulkActionBar>
-        )}
+            批量关闭平台进度
+          </button>
+        </BulkActionBar>
+      )}
       {!!pendingCloses.length && (
         <div className="notice amber mb">
           {pendingCloses.map((record) => (
@@ -442,8 +529,28 @@ export function ExecutionRecords({
               按冻结范围统计 · 共 {counts(data.total)} 轮
             </span>
           </div>
-          <div className="night-record-row night-list-head" aria-hidden="true">
-            <span>执行记录</span>
+          <div className="night-record-row night-list-head">
+            <span className="night-record-heading">
+              {selectable && (
+                <Checkbox
+                  title="选择本页 UI 轮次"
+                  aria-label="选择本页 UI 轮次"
+                  checked={
+                    !!available.length && selectedOnPage === available.length
+                  }
+                  indeterminate={
+                    !!selectedOnPage && selectedOnPage !== available.length
+                  }
+                  disabled={
+                    loading ||
+                    !available.length ||
+                    (selected.size >= 200 && !selectedOnPage)
+                  }
+                  onChange={(event) => selectPage(event.target.checked)}
+                />
+              )}
+              执行记录
+            </span>
             <span>类型与来源</span>
             <span>环境</span>
             <span>进度</span>
@@ -453,6 +560,17 @@ export function ExecutionRecords({
           </div>
           {data.records.map((row) => {
             const statistics = row.statistics?.[mode];
+            const reportId = row.reportId;
+            const planId = row.planId;
+            const showDetails = expanded === row.runId;
+            function openDelivery() {
+              if (
+                reportId &&
+                (row.kind === 'API' || row.source === 'uiArchive')
+              )
+                onReport(reportId, true);
+              else onRun(row.runId, true);
+            }
             return (
               <article className="night-record-entry" key={row.runId}>
                 <div className="night-record-row">
@@ -592,6 +710,54 @@ export function ExecutionRecords({
                     >
                       {row.reportId ? '查看报告' : '查看进度'}
                     </Button>
+                    <Dropdown
+                      trigger={['click']}
+                      classNames={{ root: 'compact-action-menu' }}
+                      menu={{
+                        items: [
+                          { key: 'progress', label: '执行进度' },
+                          { key: 'delivery', label: '补传与证据缺口' },
+                          ...(reportId
+                            ? [
+                                { key: 'snapshot', label: '执行快照' },
+                                {
+                                  key: 'export',
+                                  label: '下载 HTML 快照',
+                                  disabled: exporting,
+                                },
+                              ]
+                            : []),
+                          ...(planId
+                            ? [{ key: 'plan', label: '查看计划' }]
+                            : []),
+                          {
+                            key: 'details',
+                            label: showDetails
+                              ? '收起执行信息'
+                              : '展开执行信息',
+                          },
+                        ],
+                        onClick: ({ key }) => {
+                          if (key === 'progress') onRun(row.runId);
+                          if (key === 'delivery') openDelivery();
+                          if (key === 'snapshot' && reportId)
+                            onReport(reportId, true);
+                          if (key === 'export' && reportId) onExport(reportId);
+                          if (key === 'plan' && planId)
+                            window.location.hash = `plans?${new URLSearchParams({ projectId: project.id, kind: row.kind, planId })}`;
+                          if (key === 'details')
+                            setExpanded(showDetails ? undefined : row.runId);
+                        },
+                      }}
+                    >
+                      <Button
+                        size="small"
+                        type="text"
+                        aria-label={'更多执行信息 · ' + row.name}
+                        title="更多执行信息"
+                        icon={<MoreOutlined />}
+                      />
+                    </Dropdown>
                   </div>
                 </div>
                 {row.kind === 'API' &&
@@ -616,13 +782,7 @@ export function ExecutionRecords({
                       </Button>
                     </div>
                   )}
-                <details className="night-run-details">
-                  <summary
-                    aria-label={'更多执行信息 · ' + row.name}
-                    title="更多执行信息"
-                  >
-                    …
-                  </summary>
+                {showDetails && (
                   <div className="night-run-expanded">
                     <div className="row wrap">
                       <span>执行编号</span>
@@ -631,12 +791,6 @@ export function ExecutionRecords({
                       </Typography.Text>
                       {statistics ? (
                         <>
-                          <span className="badge green">
-                            通过 {counts(statistics.passed)}
-                          </span>
-                          <span className="badge red">
-                            失败 {counts(statistics.failed)}
-                          </span>
                           <span className="badge amber">
                             未执行 {counts(statistics.notExecuted)}
                           </span>
@@ -650,12 +804,6 @@ export function ExecutionRecords({
                               无法判断 {counts(statistics.inconclusive)}
                             </span>
                           )}
-                          {'notAssessed' in statistics &&
-                            BigInt(statistics.notAssessed) > 0n && (
-                              <span className="badge">
-                                未人工评估 {counts(statistics.notAssessed)}
-                              </span>
-                            )}
                         </>
                       ) : (
                         <span className="caption">暂无可查看结果</span>
@@ -731,7 +879,7 @@ export function ExecutionRecords({
                       </p>
                     )}
                   </div>
-                </details>
+                )}
                 {row.currentCase && (
                   <p className="caption mt">
                     当前用例：{row.currentCase.title}
@@ -746,10 +894,7 @@ export function ExecutionRecords({
                     {counts(row.totalItems)}，缺失文件{' '}
                     {counts(row.missingFileCount)}。
                     {row.reportId && (
-                      <Button
-                        size="small"
-                        onClick={() => onReport(row.reportId!)}
-                      >
+                      <Button size="small" onClick={openDelivery}>
                         查看补传与证据缺口
                       </Button>
                     )}
@@ -778,7 +923,7 @@ export function ExecutionRecords({
               description={error}
               action={<Button onClick={refreshList}>重新读取</Button>}
             />
-          ) : query || state ? (
+          ) : query || state || attention || executionSource ? (
             <ResultListState
               state="no-match"
               title={

@@ -209,6 +209,7 @@ export function ApiLibraryResults<R extends { id: string }>({
   unit,
   checked,
   onChecked,
+  activeId,
   emptyTitle,
   emptyDescription,
 }: {
@@ -224,6 +225,7 @@ export function ApiLibraryResults<R extends { id: string }>({
   unit: string;
   checked?: string[];
   onChecked?: (ids: string[]) => void;
+  activeId?: string | null;
   emptyTitle: string;
   emptyDescription?: string | undefined;
 }) {
@@ -234,6 +236,17 @@ export function ApiLibraryResults<R extends { id: string }>({
   useLayoutEffect(() => {
     if (data) paging.restored();
   }, [data, paging]);
+  useLayoutEffect(() => {
+    const viewport = paging.resultRef.current;
+    if (!viewport || !activeId || !data) return;
+    const row = viewport.querySelector<HTMLElement>('.night-api-active-row');
+    if (!row) return;
+    const area = viewport.getBoundingClientRect(),
+      box = row.getBoundingClientRect();
+    if (box.top < area.top) viewport.scrollTop += box.top - area.top;
+    else if (box.bottom > area.bottom)
+      viewport.scrollTop += box.bottom - area.bottom;
+  }, [activeId, data, paging.resultRef]);
   const groups = new Map<string, R[]>();
   for (const row of data?.rows ?? []) {
     const id = groupOf?.(row) ?? '';
@@ -326,6 +339,9 @@ export function ApiLibraryResults<R extends { id: string }>({
           {!closed.has(id) && (
             <Table<R>
               rowKey="id"
+              rowClassName={(row) =>
+                row.id === activeId ? 'night-api-active-row' : ''
+              }
               size="small"
               pagination={false}
               tableLayout="fixed"

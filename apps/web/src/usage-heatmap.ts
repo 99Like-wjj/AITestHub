@@ -41,7 +41,7 @@ export function usageHeatmapLegend(
   const [first, second, third] = upperBounds[scope];
   const format = (value: bigint) => value.toLocaleString('zh-CN');
   return [
-    { level: 0, label: '1级：0 Token' },
+    { level: 0, label: '1级：0 或无已记录 Token' },
     { level: 1, label: `2级：1–${format(first)} Token` },
     {
       level: 2,

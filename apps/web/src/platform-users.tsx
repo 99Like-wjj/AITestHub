@@ -1,3 +1,5 @@
+import { DirectoryAccount, DirectoryAccountStatus } from './directory-account';
+import { EditorDrawer } from './editor-drawer';
 import { ManagementIdentityTag } from './management-identity-tag';
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import {
   Modal,
   Space,
   Table,
-  Tag,
+  Segmented,
 } from 'antd';
 import {
   CopyOutlined,
@@ -57,12 +59,13 @@ export function PlatformUsers({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [adminOnly, setAdminOnly] = useState(false);
   const [includeRemoved, setIncludeRemoved] = useState(false);
   const [removals, setRemovals] = useState<AccountRemovalIntent[]>([]);
   const [composing, setComposing] = useState(false);
   const loadEpoch = useRef(0);
-  const queryRef = useRef({ query, page, pageSize, includeRemoved });
-  queryRef.current = { query, page, pageSize, includeRemoved };
+  const queryRef = useRef({ query, page, pageSize, includeRemoved, adminOnly });
+  queryRef.current = { query, page, pageSize, includeRemoved, adminOnly };
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [pending, setPending] = useState(false);
   const removalBusy = useRef(false);
@@ -83,6 +86,7 @@ export function PlatformUsers({
       requested.query === queryRef.current.query &&
       requested.page === queryRef.current.page &&
       requested.pageSize === queryRef.current.pageSize &&
+      requested.adminOnly === queryRef.current.adminOnly &&
       requested.includeRemoved === queryRef.current.includeRemoved &&
       owner !== null &&
       owner === currentIdentityOwner() &&
@@ -93,7 +97,10 @@ export function PlatformUsers({
         search: requested.query,
         page: String(requested.page),
         pageSize: String(requested.pageSize),
-        includeRemoved: String(requested.includeRemoved),
+        includeRemoved: String(
+          !requested.adminOnly && requested.includeRemoved,
+        ),
+        adminOnly: String(requested.adminOnly),
       });
       const result = await api(
         '/admin/users?' + params,
@@ -121,7 +128,7 @@ export function PlatformUsers({
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [query, page, pageSize, includeRemoved]);
+  }, [query, page, pageSize, includeRemoved, adminOnly]);
   useEffect(() => {
     if (composing) return;
     const timer = window.setTimeout(() => {
@@ -188,6 +195,7 @@ export function PlatformUsers({
   }
 
   function assistReset(user: AdminUser) {
+    if (!user.active || user.removedAt || pending) return;
     confirm({
       title: `协助重置「${user.displayName}（${user.account}）」的密码`,
       content: '请先核验本人身份，再通过安全渠道将一次性重置凭据交给本人。',
@@ -330,7 +338,10 @@ export function PlatformUsers({
     }
   }
   return (
-    <Card title="平台账号管理">
+    <Card
+      className="night-directory"
+      title={adminOnly ? '平台管理员' : '账号列表'}
+    >
       {error && (
         <Alert
           type="error"
@@ -345,6 +356,17 @@ export function PlatformUsers({
         />
       )}
       <div className="toolbar platform-user-filters">
+        <Segmented
+          value={adminOnly ? '管理员' : '全部账号'}
+          options={['全部账号', '管理员']}
+          aria-label="账号视图"
+          onChange={(v) => {
+            setPage(1);
+            setUsers([]);
+            setTotal(0);
+            setAdminOnly(v === '管理员');
+          }}
+        />
         <Input
           className="list-search"
           placeholder="搜索姓名或账号"
@@ -357,7 +379,8 @@ export function PlatformUsers({
           onChange={(event) => setSearch(event.target.value)}
         />
         <Checkbox
-          checked={includeRemoved}
+          checked={!adminOnly && includeRemoved}
+          disabled={adminOnly}
           onChange={(event) => {
             setPage(1);
             setIncludeRemoved(event.target.checked);
@@ -416,23 +439,28 @@ export function PlatformUsers({
                 },
               }
         }
-        scroll={{ x: 700 }}
+        scroll={{ x: 665 }}
+        tableLayout="fixed"
         columns={[
-          { title: '姓名', dataIndex: 'displayName' },
-          { title: '账号', dataIndex: 'account' },
+          {
+            title: '姓名与账号',
+            render: (_, u) => (
+              <DirectoryAccount name={u.displayName} account={u.account} />
+            ),
+          },
           {
             title: '状态',
-            render: (_, user) =>
-              user.removedAt ? (
-                <Tag>已移除</Tag>
-              ) : user.active ? (
-                <Tag color="green">有效</Tag>
-              ) : (
-                <Tag>已停用</Tag>
-              ),
+            width: 86,
+            render: (_, user) => (
+              <DirectoryAccountStatus
+                active={user.active}
+                removed={Boolean(user.removedAt)}
+              />
+            ),
           },
           {
             title: '管理身份',
+            width: 110,
             render: (_, user) => (
               <ManagementIdentityTag admin={user.isPlatformAdmin}>
                 {user.isPlatformAdmin ? '平台管理员' : '普通账号'}
@@ -441,8 +469,9 @@ export function PlatformUsers({
           },
           {
             title: '操作',
+            width: 264,
             render: (_, user) => (
-              <Space>
+              <Space className="platform-user-actions" size={3}>
                 <Button
                   icon={<EditOutlined />}
                   type="text"
@@ -460,7 +489,8 @@ export function PlatformUsers({
                 <Button
                   icon={<KeyOutlined />}
                   type="text"
-                  disabled={pending || Boolean(user.removedAt)}
+                  disabled={pending || !user.active || Boolean(user.removedAt)}
+                  title={!user.active ? '仅有效账号可重置密码' : undefined}
                   onClick={() => assistReset(user)}
                 >
                   协助重置
@@ -483,7 +513,8 @@ export function PlatformUsers({
           },
         ]}
       />
-      <Modal
+      <EditorDrawer
+        width={590}
         title={
           editing
             ? `编辑账号：${editing.displayName}（${editing.account}）`
@@ -512,8 +543,35 @@ export function PlatformUsers({
           <Form.Item name="isPlatformAdmin" valuePropName="checked">
             <Checkbox disabled={pending}>平台管理员</Checkbox>
           </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {() =>
+              editing &&
+              ((editing.active && !form.getFieldValue('active')) ||
+                (editing.isPlatformAdmin &&
+                  !form.getFieldValue('isPlatformAdmin'))) ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="保存后生效"
+                  description={
+                    <>
+                      {editing.active && !form.getFieldValue('active') && (
+                        <p>停用后，该账号无法登录或使用个人 Key。</p>
+                      )}
+                      {editing.isPlatformAdmin &&
+                        !form.getFieldValue('isPlatformAdmin') && (
+                          <p>
+                            撤销平台管理权限后，该账号无法访问平台管理页面。
+                          </p>
+                        )}
+                    </>
+                  }
+                />
+              ) : null
+            }
+          </Form.Item>
         </Form>
-      </Modal>
+      </EditorDrawer>
       <Modal
         title="一次性密码重置凭据"
         open={reset !== undefined}

@@ -94,9 +94,14 @@ export class RequirementsController {
           commandIdSchema.parse(decodeURIComponent(deletionReceipt[2])),
         ),
       );
-    const deletion = /^([^/]+)\/(delete-preview|delete)$/.exec(path);
+    const deletion =
+      /^([^/]+)\/(delete-preview|deletion-references|delete)$/.exec(path);
     if (deletion?.[1]) {
       const id = idSchema.parse(deletion[1]);
+      if (deletion[2] === 'deletion-references' && req.method === 'GET')
+        return res.json(
+          await this.service.deletions.visibleReferences(actor, projectId, id),
+        );
       if (deletion[2] === 'delete-preview' && req.method === 'GET')
         return res.json(
           await this.service.previewDeletion(actor, projectId, id),

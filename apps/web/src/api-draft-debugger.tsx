@@ -6,14 +6,14 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Select,
   Space,
-  Tabs,
   Tag,
   Typography,
 } from 'antd';
 import { z } from 'zod';
+import { ApiSectionTabs } from './api-section-tabs';
+import { EditorDrawer } from './editor-drawer';
 import {
   debugStartReceiptSchema,
   debugReceiptLookupSchema,
@@ -114,6 +114,8 @@ export function ApiDraftDebugger({
   collapseEvidenceRef,
   onCollapseEvidence,
   onDiagnosticAccepted,
+  environmentRef,
+  historyAction,
 }: {
   projectId: string;
   draft: DiagnosticDraft | null;
@@ -130,6 +132,8 @@ export function ApiDraftDebugger({
   collapseEvidenceRef?: Ref<HTMLButtonElement>;
   onCollapseEvidence?: () => void;
   onDiagnosticAccepted?: () => void;
+  environmentRef?: Ref<HTMLDivElement>;
+  historyAction?: ReactNode;
 }) {
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
   const [loading, setLoading] = useState(false);
@@ -951,6 +955,7 @@ export function ApiDraftDebugger({
           <AppIcon name="play" />
           <h2>调试与证据</h2>
           <Space size={0}>
+            {historyAction}
             {fact && fact.cleanupState !== 'notConfigured' && (
               <Tag>{cleanupLabels[fact.cleanupState] ?? fact.cleanupState}</Tag>
             )}
@@ -1148,8 +1153,7 @@ export function ApiDraftDebugger({
                 : {})}
             />
           ) : (
-            <Tabs
-              size="small"
+            <ApiSectionTabs
               items={[
                 ...['响应', '请求', '断言', '提取'].map((label) => ({
                   key: label,
@@ -1169,6 +1173,7 @@ export function ApiDraftDebugger({
           )}
         </div>
         <div className="api-proto-pane-foot">
+          {environmentRef && <div ref={environmentRef} />}
           {qualificationCommand ? (
             <RecoveryBlock
               variant="pending"
@@ -1203,7 +1208,8 @@ export function ApiDraftDebugger({
           <p className="caption">{text}</p>
         </div>
       </aside>
-      <Modal
+      <EditorDrawer
+        width={590}
         zIndex={uiLayers.nestedDialog}
         title={singleStep ? '确认单步诊断' : '确认完整调试范围'}
         open={selecting}
@@ -1215,7 +1221,7 @@ export function ApiDraftDebugger({
         destroyOnHidden
       >
         {selecting && preflight}
-      </Modal>
+      </EditorDrawer>
     </>
   );
 }
@@ -1281,9 +1287,9 @@ export function KnownDiagnostic({
   onClose: () => void;
 }) {
   return (
-    <Modal
+    <EditorDrawer
       open
-      width={900}
+      width={850}
       title="查看原接口调试证据"
       zIndex={uiLayers.dialog}
       rootClassName="api-history-dialog"
@@ -1298,6 +1304,6 @@ export function KnownDiagnostic({
         restoration={restoration}
         onClose={onClose}
       />
-    </Modal>
+    </EditorDrawer>
   );
 }

@@ -62,6 +62,19 @@ export async function requireUiDeliveryReady(tx: SqlExecutor): Promise<void> {
       503,
     );
 }
+export const uiDeliveryGateSelect = `SELECT h.run_id,
+    (s.id IS NOT NULL AND s.ledger_version=h.ledger_version AND s.ledger_digest=h.ledger_digest
+     AND s.end_fact_id=h.last_end_fact_id AND h.last_execution_fact_id=h.last_end_fact_id) AS sealed,
+    h.last_end_fact_id IS NOT NULL AS has_end,
+    (h.last_execution_fact_id IS NOT NULL AND h.last_execution_fact_id=h.last_end_fact_id) AS current_ended,
+    (SELECT count(*)::integer FROM app.ui_result_descriptors d WHERE d.run_id=h.run_id
+      AND NOT EXISTS(SELECT 1 FROM app.ui_delivery_assemblies a WHERE a.descriptor_record_id=d.id)
+      AND NOT EXISTS(SELECT 1 FROM app.ui_result_descriptors n WHERE n.supersedes_descriptor_id=d.id)) AS pending_descriptors,
+    (SELECT count(DISTINCT b.file_id)::integer FROM app.ui_delivery_batch_sources b JOIN app.file_resources f ON f.id=b.file_id
+      WHERE b.run_id=h.run_id AND (f.status<>'verified' OR f.deleted_at IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM app.run_evidence e WHERE e.run_id=h.run_id AND e.file_id=b.file_id)) AS missing_sources
+    FROM app.ui_delivery_heads h LEFT JOIN app.ui_delivery_seals s ON s.id=h.latest_seal_id AND s.run_id=h.run_id`;
+
 /** New v1 writes cannot bypass an already activated v2 execution fact chain. */
 export async function uiDeliveryGates(
   tx: SqlExecutor,
@@ -77,18 +90,7 @@ export async function uiDeliveryGates(
     current_ended: boolean;
     pending_descriptors: number;
   }>(
-    `SELECT h.run_id,
-    (s.id IS NOT NULL AND s.ledger_version=h.ledger_version AND s.ledger_digest=h.ledger_digest
-     AND s.end_fact_id=h.last_end_fact_id AND h.last_execution_fact_id=h.last_end_fact_id) AS sealed,
-    h.last_end_fact_id IS NOT NULL AS has_end,
-    (h.last_execution_fact_id IS NOT NULL AND h.last_execution_fact_id=h.last_end_fact_id) AS current_ended,
-    (SELECT count(*)::integer FROM app.ui_result_descriptors d WHERE d.run_id=h.run_id
-      AND NOT EXISTS(SELECT 1 FROM app.ui_delivery_assemblies a WHERE a.descriptor_record_id=d.id)
-      AND NOT EXISTS(SELECT 1 FROM app.ui_result_descriptors n WHERE n.supersedes_descriptor_id=d.id)) AS pending_descriptors,
-    (SELECT count(DISTINCT b.file_id)::integer FROM app.ui_delivery_batch_sources b JOIN app.file_resources f ON f.id=b.file_id
-      WHERE b.run_id=h.run_id AND (f.status<>'verified' OR f.deleted_at IS NOT NULL)
-      AND NOT EXISTS(SELECT 1 FROM app.run_evidence e WHERE e.run_id=h.run_id AND e.file_id=b.file_id)) AS missing_sources
-    FROM app.ui_delivery_heads h LEFT JOIN app.ui_delivery_seals s ON s.id=h.latest_seal_id AND s.run_id=h.run_id
+    `${uiDeliveryGateSelect}
     WHERE h.run_id=ANY($1::uuid[])`,
     [[...runIds]],
   );

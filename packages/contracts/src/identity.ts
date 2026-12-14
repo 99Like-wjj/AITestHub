@@ -92,6 +92,9 @@ export const projectSchema = z.strictObject({
   roles: projectRolesSchema,
   rowVersion: persistedRowVersionSchema,
 });
+export const adminProjectListSchema = z.strictObject({
+  projects:z.array(projectSchema.extend({administrators:z.array(z.string()),memberCount:z.number().int().nonnegative()}))
+});
 export const webProjectSchema = projectSchema.extend({
   inheritsPlatformAdmin: z.boolean(),
 });
@@ -260,6 +263,7 @@ export const adminUserPageQuerySchema = z.strictObject({
     .transform((value) => value === true || value === 'true')
     .default(false),
 });
+export const webUserDirectoryQuerySchema = adminUserPageQuerySchema.extend({adminOnly:z.enum(['true','false']).default('false')});
 export const adminUserPageSchema = usersListSchema.safeExtend({
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1).max(100),

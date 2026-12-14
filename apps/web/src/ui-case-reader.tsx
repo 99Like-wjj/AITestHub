@@ -284,14 +284,21 @@ export function UiCaseReader({
   revisionId,
   onRevision,
   timeline,
+  heading,
+  tools,
+  tab,
+  onTab,
 }: {
   revisions: UiCaseRevision[];
   currentRevisionId: string;
   revisionId: string;
   onRevision: (id: string) => void;
   timeline?: ReactNode;
+  heading: ReactNode;
+  tools?: ReactNode;
+  tab: string;
+  onTab: (tab: string) => void;
 }) {
-  const [tab, setTab] = useState('body');
   const current = revisions.find((entry) => entry.id === currentRevisionId);
   const selected = revisions.find((entry) => entry.id === revisionId);
   if (!current || !selected)
@@ -302,83 +309,94 @@ export function UiCaseReader({
     : (revisions.find((entry) => entry.revisionNo < current.revisionNo) ??
       current);
   return (
-    <>
-      <Space wrap className="ui-case-revision-controls">
-        <b>用例修订</b>
-        <Select
-          aria-label="用例修订"
-          size="small"
-          disabled={revisions.length < 2}
-          value={selected.id}
-          options={revisions.map((entry) => ({
-            value: entry.id,
-            label: `r${entry.revisionNo}（${entry.id === currentRevisionId ? '当前' : '历史修订'}）`,
-          }))}
-          onChange={(id) => {
-            onRevision(id);
-            setTab('body');
-          }}
-        />
-        {historical && <Tag>只读</Tag>}
-        {historical && (
-          <Button
+    <Tabs
+      className="night-case-reader-tabs"
+      activeKey={tab}
+      onChange={onTab}
+      renderTabBar={(props, Bar) => (
+        <>
+          <Bar {...props} />
+          {heading}
+        </>
+      )}
+      tabBarExtraContent={
+        <Space size={5} className="ui-case-revision-controls">
+          {tools}
+          <Select
+            aria-label="用例修订"
             size="small"
-            onClick={() => {
-              onRevision(currentRevisionId);
-              setTab('body');
+            popupMatchSelectWidth={false}
+            disabled={revisions.length < 2}
+            value={selected.id}
+            options={revisions.map((entry) => ({
+              value: entry.id,
+              label:
+                'r' +
+                entry.revisionNo +
+                (entry.id === currentRevisionId ? ' · 当前' : ''),
+            }))}
+            onChange={(id) => {
+              onRevision(id);
+              onTab('body');
             }}
-          >
-            返回当前修订
-          </Button>
-        )}
-      </Space>
-      <Tabs
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          {
-            key: 'body',
-            label: '用例内容',
-            children: <UiCaseText content={selected.content} />,
-          },
-          {
-            key: 'diff',
-            label: '修订对比',
-            children: (
-              <RevisionCompare
-                key={baseline.id + ':' + current.id}
-                revisions={revisions}
-                defaultFrom={baseline.id}
-                defaultTo={current.id}
+          />
+          {historical && <Tag>只读</Tag>}
+          {historical && (
+            <Button
+              size="small"
+              onClick={() => {
+                onRevision(currentRevisionId);
+                onTab('body');
+              }}
+            >
+              返回当前
+            </Button>
+          )}
+        </Space>
+      }
+      items={[
+        {
+          key: 'body',
+          label: '用例内容',
+          children: <UiCaseText content={selected.content} />,
+        },
+        {
+          key: 'diff',
+          label: '修订对比',
+          children: (
+            <RevisionCompare
+              key={baseline.id + ':' + current.id}
+              revisions={revisions}
+              defaultFrom={baseline.id}
+              defaultTo={current.id}
+            />
+          ),
+        },
+        {
+          key: 'basis',
+          label: '需求依据',
+          children: (
+            <div className="night-basis">
+              <RequirementQuotes
+                refs={uiCase(selected.content)?.basisRefs ?? []}
               />
-            ),
-          },
-          {
-            key: 'basis',
-            label: '需求依据',
-            children: (
-              <div className="night-basis">
-                <RequirementQuotes
-                  refs={uiCase(selected.content)?.basisRefs ?? []}
-                />
-                {(uiCase(selected.content)?.basisRefs ?? []).map((item, i) => (
-                  <p key={i}>
-                    {item.description}
-                    {item.locator ? ' · ' + item.locator : ''}
-                  </p>
-                ))}
-              </div>
-            ),
-          },
-          {
-            key: 'history',
-            label: '评审记录',
-            children: timeline ?? (
-              <Empty description="当前范围暂无可展示的评审记录。" />
-            ),
-          },
-        ]}
-      />
-    </>
+              {(uiCase(selected.content)?.basisRefs ?? []).map((item, i) => (
+                <p key={i}>
+                  {item.description}
+                  {item.locator ? ' · ' + item.locator : ''}
+                </p>
+              ))}
+            </div>
+          ),
+        },
+        {
+          key: 'history',
+          label: '评审记录',
+          children: timeline ?? (
+            <Empty description="当前范围暂无可展示的评审记录。" />
+          ),
+        },
+      ]}
+    />
   );
 }

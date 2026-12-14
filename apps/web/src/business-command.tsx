@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SetStateAction } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
@@ -134,6 +135,7 @@ export function CommandDialog({
   busy = false,
   zIndex = uiLayers.dialog,
   hasRecoveryControl = false,
+  drawer = false,
   inline = false,
 }: {
   open: boolean;
@@ -149,8 +151,10 @@ export function CommandDialog({
   busy?: boolean;
   zIndex?: number;
   hasRecoveryControl?: boolean;
+  drawer?: boolean;
   inline?: boolean;
 }) {
+  const Surface = drawer ? EditorDrawer : Modal;
   const [discard, setDiscard] = useState(false);
   useEffect(() => {
     if (!open) setDiscard(false);
@@ -207,7 +211,7 @@ export function CommandDialog({
           </section>
         )
       ) : (
-        <Modal
+        <Surface
           open={open}
           zIndex={zIndex}
           title={title}
@@ -220,7 +224,7 @@ export function CommandDialog({
           footer={footer}
         >
           {content}
-        </Modal>
+        </Surface>
       )}
       <Modal
         open={discard}

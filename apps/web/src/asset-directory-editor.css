@@ -1,15 +1,14 @@
-.asset-module-editor .ant-modal-title,
+.asset-module-editor .ant-drawer-title,
 .asset-module-editor .asset-module-row span {
   overflow-wrap: anywhere;
 }
-.asset-module-editor .ant-modal-body {
+.asset-module-editor .ant-drawer-body {
   display: grid;
   gap: 12px;
-  max-height: 65dvh;
+  align-content: start;
   overflow: auto;
-  padding: 6px 2px;
 }
-.asset-module-editor .ant-modal-body > * {
+.asset-module-editor .ant-drawer-body > * {
   min-width: 0;
 }
 .asset-module-editor p {

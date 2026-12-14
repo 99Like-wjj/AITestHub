@@ -4,8 +4,6 @@ import {
   App,
   Button,
   Checkbox,
-  Collapse,
-  Descriptions,
   Empty,
   Form,
   Input,
@@ -16,7 +14,14 @@ import {
   Tabs,
   Typography,
 } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  PlusOutlined,
+  DatabaseOutlined,
+  TeamOutlined,
+  ProjectOutlined,
+  CloudServerOutlined,
+} from '@ant-design/icons';
 import { z } from 'zod';
 import {
   configurationKindSchema,
@@ -33,6 +38,8 @@ import type {
   TestConfigurationView,
 } from '../../../packages/contracts/src/test-configuration';
 import { api, ApiError, describeError } from './api';
+import { ConfigurationRead } from './configuration-read';
+import { EditorDrawer } from './editor-drawer';
 import { ProjectSettings } from './project-settings';
 import type { Project } from './types';
 import { uiLayers } from './ui-layers';
@@ -481,11 +488,12 @@ function ConfigurationEditor({
   }
   return (
     <>
-      <Modal
+      <EditorDrawer
+        rootClassName="project-editor"
         open={open}
         zIndex={layer}
         title={`${target ? '编辑' : '新增'}${labels[kind]}`}
-        width={850}
+        width={590}
         onCancel={close}
         closable={!pending}
         maskClosable={!pending}
@@ -535,6 +543,11 @@ function ConfigurationEditor({
             description="既有引用保留，不自动替换。"
             className="section-alert"
           />
+        )}
+        {kind === 'account' && (
+          <Typography.Paragraph type="secondary">
+            保存账号后，在列表选择“安全输入凭据”设置用户名和密码。再到“环境用途绑定”选择环境、账号用途和这个测试账号。
+          </Typography.Paragraph>
         )}
         <Form
           form={form}
@@ -882,7 +895,7 @@ function ConfigurationEditor({
         <Typography.Text type="secondary">
           保存创建新修订，历史配置继续保留。
         </Typography.Text>
-      </Modal>
+      </EditorDrawer>
       {environmentEditor && (
         <ConfigurationEditor
           projectId={projectId}
@@ -1005,7 +1018,9 @@ function CredentialEditor({
     }
   }
   return (
-    <Modal
+    <EditorDrawer
+      rootClassName="project-editor"
+      width={590}
       open={target !== null}
       zIndex={uiLayers.dialog}
       title={`安全输入凭据：${target?.content.name ?? ''}`}
@@ -1062,7 +1077,7 @@ function CredentialEditor({
           </>
         )}
       </Form>
-    </Modal>
+    </EditorDrawer>
   );
 }
 
@@ -1126,12 +1141,20 @@ export function TestConfigurationPage({
     return () => controller.abort();
   }, [project.id, kind]);
   useEffect(() => {
-    if (kind !== 'environment') return;
-    const controller = new AbortController();
     setReferences([]);
     setReferenceError(undefined);
+    const types =
+      kind === 'environment'
+        ? ['binding', 'purpose', 'account']
+        : kind === 'binding'
+          ? ['environment', 'purpose', 'account', 'authProfile']
+          : kind === 'databaseConnection'
+            ? ['environment']
+            : [];
+    if (!types.length || loading || !rows.length) return;
+    const controller = new AbortController();
     void Promise.allSettled(
-      ['binding', 'purpose', 'account'].map((type) =>
+      types.map((type) =>
         api(
           `/projects/${project.id}/test-configuration?kind=${type}`,
           { signal: controller.signal },
@@ -1152,15 +1175,15 @@ export function TestConfigurationPage({
         );
     });
     return () => controller.abort();
-  }, [project.id, kind, rows]);
+  }, [project.id, kind, rows, loading]);
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <>
       <section className="card pad configuration-card">
         <div className="between">
           <h2>{kind === 'environment' ? '环境与账号用途' : labels[kind]}</h2>
           <div className="row">
             <Button
-              size="small"
+              className="configuration-new"
               type="primary"
               icon={<PlusOutlined />}
               disabled={!canWrite}
@@ -1175,7 +1198,8 @@ export function TestConfigurationPage({
         </div>
         {!databaseOnly && (
           <div
-            className="row wrap mt configuration-kinds"
+            className="mt configuration-kinds"
+            role="group"
             aria-label="测试配置分类"
           >
             {configurationKindSchema.options
@@ -1184,7 +1208,6 @@ export function TestConfigurationPage({
                 <button
                   type="button"
                   key={type}
-                  className={`btn small ${kind === type ? 'primary' : ''}`}
                   aria-pressed={kind === type}
                   onClick={() => setKind(type)}
                 >
@@ -1211,11 +1234,11 @@ export function TestConfigurationPage({
             }
           />
         )}
-        {referenceError && kind === 'environment' && (
+        {referenceError && (
           <Alert
             type="warning"
             showIcon
-            title={`绑定摘要未完整取得：${referenceError}`}
+            title={`关联信息未完整取得：${referenceError}`}
             className="section-alert"
             action={
               <Button loading={loading} onClick={() => void load()}>
@@ -1231,90 +1254,20 @@ export function TestConfigurationPage({
         ) : !rows.length && !error ? (
           <Empty className="mt" description="此分类尚无配置。" />
         ) : (
-          rows.map((row) => {
-            const parsed = testConfigurationDtoSchema.safeParse(row);
-            const content = row.content;
-            const bindings = references.filter(
-              (ref) =>
-                ref.content.kind === 'binding' &&
-                ref.content.environmentId === row.id,
-            );
-            const credentialApplicable =
-              content.kind === 'account' ||
-              content.kind === 'databaseConnection' ||
-              (content.kind === 'authProfile' &&
-                content.authentication.mode === 'token');
-            return (
-              <div className="listrow" key={row.id}>
-                <div className="grow">
-                  <b>{content.name}</b>
-                  <p>
-                    {content.kind === 'environment' && 'baseUrls' in content
-                      ? Object.entries(content.baseUrls)
-                          .map(([name, url]) => `${name} · ${url}`)
-                          .join('；')
-                      : content.kind === 'binding'
-                        ? `环境 ${content.environmentId} · 用途 ${content.purposeId}`
-                        : 'description' in content && content.description
-                          ? content.description
-                          : `${labels[content.kind]} · v${row.rowVersion}`}
-                  </p>
-                  {content.kind === 'environment' && !!bindings.length && (
-                    <div className="row wrap binding-summary">
-                      {bindings.map((ref) => {
-                        const binding = ref.content;
-                        return binding.kind === 'binding' ? (
-                          <span className="badge" key={ref.id}>
-                            {references.find(
-                              (item) => item.id === binding.purposeId,
-                            )?.content.name ?? binding.purposeId}{' '}
-                            →{' '}
-                            {references.find(
-                              (item) => item.id === binding.accountId,
-                            )?.content.name ?? binding.accountId}
-                            {!binding.active ? '（已停用）' : ''}
-                          </span>
-                        ) : null;
-                      })}
-                    </div>
-                  )}
-                </div>
-                <div className="row wrap configuration-row-actions">
-                  {'active' in content && !content.active && (
-                    <span className="badge amber">已停用</span>
-                  )}
-                  {credentialApplicable && 'hasCredential' in row && (
-                    <span className="badge">
-                      {row.hasCredential ? '凭据已配置' : '未配置凭据'}
-                    </span>
-                  )}
-                  <Button size="small" onClick={() => setSelected(row)}>
-                    查看
-                  </Button>
-                  {canWrite && parsed.success && (
-                    <Button
-                      size="small"
-                      icon={<EditOutlined />}
-                      onClick={() => {
-                        setEditing(parsed.data);
-                        setEditor(true);
-                      }}
-                    >
-                      维护
-                    </Button>
-                  )}
-                  {canWrite && parsed.success && credentialApplicable && (
-                    <Button
-                      size="small"
-                      onClick={() => setCredential(parsed.data)}
-                    >
-                      安全输入凭据
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })
+          <ConfigurationRead
+            key={kind}
+            rows={rows}
+            references={references}
+            selected={selected}
+            onSelect={setSelected}
+            environment={kind === 'environment'}
+            canWrite={canWrite}
+            onEdit={(target) => {
+              setEditing(target);
+              setEditor(true);
+            }}
+            onCredential={setCredential}
+          />
         )}
       </section>
       <ConfigurationEditor
@@ -1342,51 +1295,7 @@ export function TestConfigurationPage({
           void message.success('凭据已保存');
         }}
       />
-      <Modal
-        open={selected !== null}
-        title={selected?.content.name ?? '配置详情'}
-        footer={null}
-        onCancel={() => setSelected(null)}
-        width={800}
-        destroyOnHidden
-      >
-        {selected && (
-          <>
-            <Descriptions
-              column={1}
-              bordered
-              items={[
-                { key: 'id', label: '配置ID', children: selected.id },
-                {
-                  key: 'rev',
-                  label: '不可变修订ID',
-                  children: selected.revisionId,
-                },
-                {
-                  key: 'version',
-                  label: '当前并发版本',
-                  children: selected.rowVersion,
-                },
-              ]}
-            />
-            <Collapse
-              className="section-alert"
-              items={[
-                {
-                  key: 'metadata',
-                  label: '当前权限可见的非秘密配置',
-                  children: (
-                    <pre className="message-code">
-                      {JSON.stringify(selected.content, null, 2)}
-                    </pre>
-                  ),
-                },
-              ]}
-            />
-          </>
-        )}
-      </Modal>
-    </Space>
+    </>
   );
 }
 
@@ -1493,6 +1402,7 @@ export function ProjectConfigurationPage({
         tabBarExtraContent={{
           left: (
             <div className="night-project-mark">
+              <ProjectOutlined aria-hidden />
               <strong>{project.name}</strong>
               <small>{project.isAdmin ? '项目管理员' : '项目成员'}</small>
             </div>
@@ -1502,6 +1412,7 @@ export function ProjectConfigurationPage({
           {
             key: 'environment',
             label: '环境与测试账号',
+            icon: <CloudServerOutlined />,
             children: (
               <TestConfigurationPage
                 key={project.id + ':environment'}
@@ -1512,6 +1423,7 @@ export function ProjectConfigurationPage({
           {
             key: 'databases',
             label: '数据库连接',
+            icon: <DatabaseOutlined />,
             children: (
               <TestConfigurationPage
                 key={project.id + ':databases'}
@@ -1523,6 +1435,7 @@ export function ProjectConfigurationPage({
           {
             key: 'members',
             label: '项目成员',
+            icon: <TeamOutlined />,
             children: (
               <ProjectSettings
                 project={project}

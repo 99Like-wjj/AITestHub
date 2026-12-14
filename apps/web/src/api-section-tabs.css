@@ -1,0 +1,68 @@
+.api-section-bar {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  flex: none;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--sidebar);
+}
+.api-section-visible,
+.api-section-probe {
+  display: flex;
+  align-items: center;
+}
+.api-section-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+.api-section-bar button,
+.api-section-probe > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 9px;
+  margin-right: 2px;
+  gap: 4px;
+  border-radius: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.api-section-bar .ico {
+  width: 13px;
+  height: 13px;
+}
+.api-section-bar button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.api-section-bar button[aria-selected='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.api-section-bar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.api-proof-scroll .api-section-bar {
+  margin: 10px 11px 0;
+}
+.api-proof-scroll .api-section-visible {
+  flex: 1;
+}
+.api-proof-scroll .api-section-visible button {
+  flex: 1;
+}
+.request-section-tabs .api-section-bar {
+  margin-bottom: 12px;
+}

@@ -3734,6 +3734,7 @@ export function Workspace({
         </div>
       </section>
       <Modal
+        rootClassName="workspace-alias"
         title="编辑个人显示名称"
         zIndex={uiLayers.dialog}
         afterClose={() => aliasReturnFocus.current?.()}

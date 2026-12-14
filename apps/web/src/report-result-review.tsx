@@ -51,7 +51,7 @@ type Retest = z.infer<typeof resultRetestListSchema>['retests'][number];
 type FactItem = z.infer<typeof reportFactsSchema>['items'][number];
 type Issue = ReportHandling['issues'][number];
 type IssueMode = 'new' | 'existing';
-const retestOptions = {
+export const retestOptions = {
   reproduced: '已复现',
   notReproduced: '未复现',
   inconclusive: '证据不足',
@@ -503,7 +503,7 @@ export function ReportResultReview({
   onBusy: (busy: boolean) => void;
   advance: boolean;
   setAdvance: (next: boolean) => void;
-  onRecorded: (revision: string) => void;
+  onRecorded: (revision: string, outcome: Retest['outcome']) => void;
   advanceLabel: string;
   onSubmitted: (advance: boolean) => void;
   canAdvance: boolean;
@@ -568,7 +568,7 @@ export function ReportResultReview({
       .then(({ retests: found }) => {
         if (!controller.signal.aborted) {
           setRetests(found);
-          if (found.length) onRecorded(scope.resultRevisionId);
+          if (found[0]) onRecorded(scope.resultRevisionId, found[0].outcome);
         }
       })
       .catch((error: unknown) => {
@@ -640,6 +640,7 @@ export function ReportResultReview({
   function accept(receipt: z.infer<typeof resultRetestReceiptSchema>) {
     if (receipt.retest.reportReview.resultRevisionId !== scope.resultRevisionId)
       throw new Error('原复测回执不属于此结果修订。');
+    onRecorded(scope.resultRevisionId, receipt.retest.outcome);
     setRetests((current) => [
       receipt.retest,
       ...(current ?? []).filter((entry) => entry.id !== receipt.retest.id),

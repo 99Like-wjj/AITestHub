@@ -305,16 +305,6 @@
   }
 }
 
-.api-proof-scroll .ant-tabs-nav {
-  margin: 0;
-  padding-inline: 14px;
-}
-
-.api-proof-scroll .ant-tabs-nav .ant-tabs-tab {
-  padding-block: 10px;
-  font-size: 12px;
-}
-
 .api-proto-trace-meta {
   flex: none;
   padding: 10px 12px 8px;
@@ -371,7 +361,7 @@
   background: var(--accent-soft);
 }
 
-.api-proof-scroll .ant-tabs-content-holder {
+.api-proof-scroll .api-evidence-tabs.ant-tabs .ant-tabs-content-holder {
   padding: 9px 11px;
 }
 
@@ -408,25 +398,4 @@
 
 .api-proof-receipt-status {
   margin: 8px 10px;
-}
-
-.api-response-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 6px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.api-response-fields button {
-  max-width: 100%;
-  height: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.api-response-fields li {
-  min-width: 0;
-  max-width: 100%;
 }

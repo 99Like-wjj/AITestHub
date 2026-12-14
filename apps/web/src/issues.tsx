@@ -80,7 +80,7 @@ import {
 } from './semantic-status';
 import { BeijingTime } from './beijing-time';
 import { IssueDirectory } from './issue-directory';
-import { IssueResultTable } from './issue-result-table';
+import { issueGroups, IssueResultTable } from './issue-result-table';
 import {
   formalPageResponseSchema,
   problemPageResponseSchema,
@@ -189,6 +189,8 @@ function ExtraFinding({
   }
   return (
     <CommandDialog
+      drawer
+      width={590}
       open={session !== null}
       title="上报原执行中的其他发现 · 待测试确认"
       command={command}
@@ -197,7 +199,12 @@ function ExtraFinding({
       onSave={() => void submit()}
       saveLabel="保存为待确认问题"
     >
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
+      <Form
+        className="manual-issue-create-form night-extra-finding"
+        form={form}
+        layout="vertical"
+        onValuesChange={() => setDirty(true)}
+      >
         <Form.Item name="runId" label="原执行UUID" rules={[{ required: true }]}>
           <Input disabled={command.pending} />
         </Form.Item>
@@ -217,9 +224,16 @@ function ExtraFinding({
           label="观察、预期与可用依据"
           rules={[{ required: true, whitespace: true }]}
         >
-          <Input.TextArea rows={5} disabled={command.pending} />
+          <Input.TextArea
+            autoSize={{ minRows: 3, maxRows: 8 }}
+            disabled={command.pending}
+          />
         </Form.Item>
-        <Form.Item name="suggestedSeverity" label="建议严重程度">
+        <Form.Item
+          name="suggestedSeverity"
+          className="issue-form-paired"
+          label="建议严重程度"
+        >
           <Select
             disabled={command.pending}
             options={issueSeveritySchema.options.map((value) => ({
@@ -228,7 +242,11 @@ function ExtraFinding({
             }))}
           />
         </Form.Item>
-        <Form.Item name="resultIds" label="可选关联原结果UUID">
+        <Form.Item
+          name="resultIds"
+          className="issue-form-paired"
+          label="可选关联原结果UUID"
+        >
           <Select
             mode="tags"
             disabled={command.pending}
@@ -444,25 +462,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   }, []);
   const tester = project.roles.includes('tester');
   const canCreate = tester || project.roles.includes('product');
-  async function load(signal?: AbortSignal) {
-    if (!listScope.isCurrent()) return;
-    const current = ++epoch.current;
-    const live = () =>
-      !signal?.aborted && current === epoch.current && listScope.isCurrent();
-    setListRecord((previous) =>
-      live()
-        ? {
-            key: listScope.key,
-            issues: previous.key === listScope.key ? previous.issues : [],
-            problems: previous.key === listScope.key ? previous.problems : [],
-            total: previous.key === listScope.key ? previous.total : 0,
-            moduleCounts:
-              previous.key === listScope.key ? previous.moduleCounts : [],
-            loading: true,
-            error: undefined,
-          }
-        : previous,
-    );
+  function queryForPage(page: number) {
     const pageQuery = problemTab(tab)
       ? problemListQuerySchema.parse({
           participationOnly: scope === 'participated',
@@ -507,12 +507,33 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
           includeMerged,
           includeArchivedRequirements,
         });
-    const query = new URLSearchParams(
+    return new URLSearchParams(
       Object.entries({ ...pageQuery, page, pageSize }).map(([k, v]) => [
         k,
         String(v),
       ]),
     );
+  }
+  async function load(signal?: AbortSignal) {
+    if (!listScope.isCurrent()) return;
+    const current = ++epoch.current;
+    const live = () =>
+      !signal?.aborted && current === epoch.current && listScope.isCurrent();
+    setListRecord((previous) =>
+      live()
+        ? {
+            key: listScope.key,
+            issues: previous.key === listScope.key ? previous.issues : [],
+            problems: previous.key === listScope.key ? previous.problems : [],
+            total: previous.key === listScope.key ? previous.total : 0,
+            moduleCounts:
+              previous.key === listScope.key ? previous.moduleCounts : [],
+            loading: true,
+            error: undefined,
+          }
+        : previous,
+    );
+    const query = queryForPage(page);
     try {
       const result = problemTab(tab)
         ? await api(
@@ -674,14 +695,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         />
       );
     }
-    const filtered =
-      search.trim() ||
-      (problemTab(tab)
-        ? tab === 'triage' &&
-          problemState &&
-          problemState !== 'pendingConfirmation'
-        : state || severity || assignee || submitter || !includeMerged);
-    return filtered ? (
+    return hasResultFilters ? (
       <ResultListState
         state="no-match"
         title={`没有符合条件的${record}`}
@@ -691,7 +705,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
       <ResultListState state="empty" title={`当前范围暂无${record}`} />
     );
   }
-  function updateUrl(selected: IssueSelection | null) {
+  function updateUrl(selected: IssueSelection | null, destination = page) {
     const query = new URLSearchParams({ projectId: project.id, scope, tab });
     if (requirementId) query.set('requirementId', requirementId);
     if (requirementId && requirementVersion)
@@ -705,7 +719,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     if (problemState) query.set('decision', problemState);
     if (!includeMerged) query.set('merged', '0');
     if (includeArchivedRequirements) query.set('archived', '1');
-    if (page !== 1) query.set('page', String(page));
+    if (destination !== 1) query.set('page', String(destination));
     if (pageSize !== 10) query.set('pageSize', String(pageSize));
     if (selected)
       query.set(
@@ -795,6 +809,67 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     !!requirementId &&
     !moduleId &&
     (requirementCounts?.modules.length ?? 0) > 1;
+  const visibleIssues = (rows: Issue[]) =>
+    [...issueGroups(rows, groupByModule).values()].flat();
+  const ordered = visibleIssues(issues);
+  const activeIndex = ordered.findIndex(
+    (row) => selection?.kind === 'issue' && row.id === selection.id,
+  );
+  const itemNumber = (page - 1) * pageSize + activeIndex + 1;
+  const adjacentRequest = useRef<AbortController | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [navigationError, setNavigationError] = useState('');
+  useEffect(() => {
+    setBrowsing(false);
+    setNavigationError('');
+    return () => adjacentRequest.current?.abort();
+  }, [listScope.key, selection?.id]);
+  async function moveIssue(step: -1 | 1) {
+    if (activeIndex < 0 || loading || browsing || !listScope.isCurrent())
+      return;
+    const row = ordered[activeIndex + step];
+    if (row) {
+      openSelection({ kind: 'issue', id: row.id });
+      return;
+    }
+    const destination = page + step;
+    if (destination < 1 || (destination - 1) * pageSize >= listRecord.total)
+      return;
+    adjacentRequest.current?.abort();
+    const request = new AbortController();
+    adjacentRequest.current = request;
+    const active = () => !request.signal.aborted && listScope.isCurrent();
+    setBrowsing(true);
+    setNavigationError('');
+    try {
+      const next = await api(
+        `/projects/${project.id}/issues/pages?${queryForPage(destination)}`,
+        { signal: request.signal },
+        formalPageResponseSchema,
+      );
+      if (!active()) return;
+      const target = visibleIssues(next.issues).at(step === 1 ? 0 : -1);
+      if (next.page !== destination || !target || target.id === selection?.id) {
+        setNavigationError('筛选结果已变化，请返回列表重新定位。');
+        return;
+      }
+      const selected: IssueSelection = { kind: 'issue', id: target.id };
+      setPosition({ signature, page: destination });
+      setSelection(selected);
+      updateUrl(selected, destination);
+    } catch (error) {
+      if (active()) setNavigationError(describeError(error));
+    } finally {
+      if (active()) setBrowsing(false);
+    }
+  }
+  const hasResultFilters =
+    search.trim() ||
+    (problemTab(tab)
+      ? tab === 'triage' &&
+        problemState &&
+        problemState !== 'pendingConfirmation'
+      : state || severity || assignee || submitter || !includeMerged);
   const batchCount = problemTab(tab)
     ? chosenProblems.length
     : chosenIssues.length;
@@ -822,6 +897,23 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
           <PageHeading
             primaryLayout
             title="缺陷管理"
+            description={
+              <span className="night-issue-counts">
+                {[
+                  ['正式缺陷', displayCount(selectedCounts?.formal)],
+                  ['待认领', displayCount(selectedCounts?.unassigned)],
+                  [
+                    scope === 'mine' ? '项目待测试确认' : '待测试确认',
+                    displayCount(selectedCounts?.pendingTestConfirmation),
+                  ],
+                ].map(([label, count]) => (
+                  <span className="mini-stat" key={label}>
+                    <strong>{count}</strong>
+                    <span>{label}</span>
+                  </span>
+                ))}
+              </span>
+            }
             actions={
               <>
                 {tester && (
@@ -1012,55 +1104,124 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                             })}
                       </span>
                     )}
-                    <div className="stats three">
-                      {[
-                        ['正式缺陷', displayCount(selectedCounts?.formal)],
-                        ['待认领', displayCount(selectedCounts?.unassigned)],
-                        [
-                          scope === 'mine' ? '项目待测试确认' : '待测试确认',
-                          displayCount(selectedCounts?.pendingTestConfirmation),
-                        ],
-                      ].map(([label, count]) => (
-                        <div className="mini-stat" key={label}>
-                          <strong>{count}</strong>
-                          <span>{label}</span>
-                        </div>
-                      ))}
-                    </div>
                   </div>
-                  <div className="row wrap issue-directory-results-controls">
-                    <div className="segmented" aria-label="责任范围">
-                      {(
-                        [
-                          ['participated', '参与需求'],
-                          ['mine', '我负责的'],
-                          ['all', '项目全部'],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <button
-                          type="button"
-                          className={`tab ${scope === value ? 'active' : ''}`}
-                          key={value}
-                          aria-pressed={scope === value}
-                          onClick={() => {
-                            setScope(value);
-                            if (value === 'mine' && problemTab(tab))
-                              setTab('formal');
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    {requirementVersion && (
-                      <Button
-                        size="small"
-                        onClick={() => setRequirementVersion('')}
-                      >
-                        查看需求下全部记录
+                  <div className="issue-query-utilities">
+                    {hasResultFilters && (
+                      <Button size="small" onClick={clearResultFilters}>
+                        清空结果筛选
                       </Button>
                     )}
+                    {!problemTab(tab) && (
+                      <Checkbox
+                        checked={includeMerged}
+                        onChange={(e) => setIncludeMerged(e.target.checked)}
+                      >
+                        含已合并记录
+                      </Checkbox>
+                    )}
+                    <span className="caption" role="status">
+                      {loading
+                        ? '正在读取'
+                        : listError
+                          ? '读取失败'
+                          : `共 ${listRecord.total} ${unit}`}
+                    </span>
                   </div>
+
+                  {batchCount ? (
+                    <div className="issue-selected-actions">
+                      <span role="status">已选 {batchCount} 条</span>
+                      {problemTab(tab) ? (
+                        <Button
+                          type="primary"
+                          disabled={!tester || batchCount > 100}
+                          title={
+                            batchCount > 100
+                              ? '一次最多确认 100 条问题'
+                              : undefined
+                          }
+                          onClick={() => bulk('problem')}
+                        >
+                          批量确认
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            type="primary"
+                            disabled={!tester}
+                            onClick={() => bulk('retest')}
+                          >
+                            发起复测
+                          </Button>
+                          <Dropdown
+                            classNames={{ root: 'compact-action-menu' }}
+                            trigger={['click']}
+                            menu={{
+                              items: [
+                                {
+                                  key: 'close',
+                                  label: '批量关闭',
+                                  disabled: !tester,
+                                },
+                                {
+                                  key: 'reopen',
+                                  label: '批量重开',
+                                  disabled: !tester,
+                                },
+                                {
+                                  key: 'merge',
+                                  label: '合并重复缺陷',
+                                  disabled:
+                                    !tester ||
+                                    batchCount < 2 ||
+                                    chosenIssues.some(
+                                      (r) => r.mergedIntoId !== null,
+                                    ),
+                                },
+                              ],
+                              onClick: ({ key }) => bulk(key),
+                            }}
+                          >
+                            <Button>更多操作</Button>
+                          </Dropdown>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="row wrap issue-directory-results-controls">
+                      <div className="segmented" aria-label="责任范围">
+                        {(
+                          [
+                            ['participated', '参与需求'],
+                            ['mine', '我负责的'],
+                            ['all', '项目全部'],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            type="button"
+                            className={`tab ${scope === value ? 'active' : ''}`}
+                            key={value}
+                            aria-pressed={scope === value}
+                            onClick={() => {
+                              setScope(value);
+                              if (value === 'mine' && problemTab(tab))
+                                setTab('formal');
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {requirementVersion && (
+                        <Button
+                          size="small"
+                          onClick={() => setRequirementVersion('')}
+                        >
+                          查看需求下全部记录
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {scope === 'mine' && (
                   <p className="caption">
@@ -1080,68 +1241,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                   />
                 )}
               </div>
-              {batchCount > 0 && (
-                <div className="issue-query-toolbar">
-                  <div className="issue-selected-actions">
-                    <span role="status">已选 {batchCount} 条</span>
-                    {problemTab(tab) ? (
-                      <Button
-                        type="primary"
-                        disabled={!tester || batchCount > 100}
-                        title={
-                          batchCount > 100
-                            ? '一次最多确认 100 条问题'
-                            : undefined
-                        }
-                        onClick={() => bulk('problem')}
-                      >
-                        批量确认
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          type="primary"
-                          disabled={!tester}
-                          onClick={() => bulk('retest')}
-                        >
-                          发起复测
-                        </Button>
-                        <Dropdown
-                          classNames={{ root: 'compact-action-menu' }}
-                          trigger={['click']}
-                          menu={{
-                            items: [
-                              {
-                                key: 'close',
-                                label: '批量关闭',
-                                disabled: !tester,
-                              },
-                              {
-                                key: 'reopen',
-                                label: '批量重开',
-                                disabled: !tester,
-                              },
-                              {
-                                key: 'merge',
-                                label: '合并重复缺陷',
-                                disabled:
-                                  !tester ||
-                                  batchCount < 2 ||
-                                  chosenIssues.some(
-                                    (r) => r.mergedIntoId !== null,
-                                  ),
-                              },
-                            ],
-                            onClick: ({ key }) => bulk(key),
-                          }}
-                        >
-                          <Button>更多操作</Button>
-                        </Dropdown>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
               {extraFilters && (
                 <div className="issue-extra-filters">
                   <Select
@@ -1205,24 +1304,6 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                   )}
                 </div>
               )}
-              <div className="issue-query-utilities">
-                <Button onClick={clearResultFilters}>清空结果筛选</Button>
-                {!problemTab(tab) && (
-                  <Checkbox
-                    checked={includeMerged}
-                    onChange={(e) => setIncludeMerged(e.target.checked)}
-                  >
-                    含已合并记录
-                  </Checkbox>
-                )}
-                <span className="caption" role="status">
-                  {loading
-                    ? '正在读取'
-                    : listError
-                      ? '读取失败'
-                      : `共 ${listRecord.total} ${unit}`}
-                </span>
-              </div>
               <div ref={resultStart} className="issue-query-results">
                 {problemTab(tab) ? (
                   <IssueResultTable
@@ -1459,6 +1540,30 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         project={project}
         userId={me.user.id}
         selection={selection}
+        adjacent={
+          activeIndex >= 0 && !listError ? (
+            <div className="night-issue-adjacent" aria-label="筛选后的缺陷">
+              <Button
+                size="small"
+                disabled={loading || browsing || itemNumber <= 1}
+                onClick={() => void moveIssue(-1)}
+              >
+                上一条
+              </Button>
+              <span role="status">
+                {itemNumber} / {listRecord.total}
+              </span>
+              <Button
+                size="small"
+                disabled={loading || browsing || itemNumber >= listRecord.total}
+                onClick={() => void moveIssue(1)}
+              >
+                下一条
+              </Button>
+              {navigationError && <span role="alert">{navigationError}</span>}
+            </div>
+          ) : null
+        }
         requirements={context.requirements}
         members={context.members}
         onClose={closeSelection}

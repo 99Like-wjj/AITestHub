@@ -1,14 +1,124 @@
 .configuration-kinds {
-  --configuration-selected-text: #ffffff;
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--sidebar);
 }
-
-:root[data-theme='dark'] .configuration-kinds {
-  --configuration-selected-text: #111111;
+.configuration-kinds button {
+  border: 0;
+  border-radius: 6px;
+  line-height: 26px;
+  min-height: 26px;
+  padding: 0 11px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
-
-.configuration-kinds
-  button[aria-pressed='true']:not(:disabled):is(:hover, :focus-visible) {
-  color: var(--configuration-selected-text);
-  background: var(--accent);
-  border-color: var(--accent);
+.configuration-kinds button:is(:hover, :focus-visible) {
+  color: var(--text);
+  background: var(--hover);
+}
+.configuration-kinds button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.configuration-card .ant-btn.configuration-new {
+  height: 38px;
+  padding-inline: 15px;
+}
+.configuration-table {
+  margin-top: 15px;
+}
+.configuration-name small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.configuration-table.ant-table-wrapper .ant-table-cell {
+  padding: 10px 7px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.configuration-table .ant-tag,
+.configuration-details .ant-tag {
+  white-space: normal;
+  max-width: 100%;
+  margin: 0;
+  padding-inline: 5px;
+}
+.configuration-revision {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.configuration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 4px;
+}
+.configuration-card .configuration-actions .ant-btn.ant-btn-link {
+  color: var(--accent);
+  padding-inline: 3px;
+}
+.configuration-actions .ant-btn.ant-btn-link:hover {
+  text-decoration: underline;
+}
+.configuration-details .ant-descriptions-item-label {
+  width: 126px;
+}
+.configuration-details .ant-descriptions-item-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.night-shell
+  .night-settings
+  .project-setting-tabs
+  > .ant-tabs-nav
+  .ant-tabs-extra-content {
+  width: 100%;
+}
+.night-settings .project-setting-tabs .night-project-mark {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  text-align: start;
+}
+.night-project-mark > .anticon {
+  grid-row: 1 / 3;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 8px;
+  font-size: 17px;
+  padding: 8px;
+}
+.night-shell
+  .night-settings
+  .project-setting-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab {
+  padding: 0 12px;
+  height: 35px;
+  min-height: 35px;
+  text-align: start;
+}
+.night-settings
+  .project-setting-tabs
+  > .ant-tabs-nav
+  .ant-tabs-tab
+  .ant-tabs-tab-btn {
+  text-align: start;
+}
+@media (max-width: 1150px) {
+  .configuration-table.ant-table-wrapper .ant-table-cell {
+    padding-inline: 4px;
+  }
+  .configuration-table .ant-tag {
+    padding-inline: 3px;
+  }
 }

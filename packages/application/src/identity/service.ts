@@ -11,6 +11,7 @@ import {
   keysListSchema,
   adminUpdateUserInputSchema,
   adminUserPageQuerySchema,
+  webUserDirectoryQuerySchema,
   adminUserPageSchema,
   adminUserSchema,
   removeAccountInputSchema,
@@ -576,7 +577,7 @@ export class IdentityService {
   }
 
   async listUserPage(actor: ActorContext, raw: unknown) {
-    const input = adminUserPageQuerySchema.parse(raw);
+    const input = webUserDirectoryQuerySchema.parse(raw);
     return this.db.transaction(async (tx) => {
       if (actor.entrypoint !== 'web')
         throw new DomainError('FORBIDDEN', '此入口不开放账号管理。', 403);
@@ -588,6 +589,7 @@ export class IdentityService {
           `WITH matched AS (
           SELECT id,account,display_account,display_name,active,is_platform_admin,row_version,removed_at,removed_by
           FROM app.users WHERE ($4::boolean OR removed_at IS NULL)
+            AND (NOT $5::boolean OR (is_platform_admin AND active AND removed_at IS NULL))
             AND ($1='' OR position(lower($1) in lower(account||' '||display_name))>0)
         ) SELECT (SELECT count(*)::text FROM matched) total,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -602,6 +604,7 @@ export class IdentityService {
             input.pageSize,
             (input.page - 1) * input.pageSize,
             input.includeRemoved,
+            input.adminOnly === 'true',
           ],
         )
       ).rows[0]!;

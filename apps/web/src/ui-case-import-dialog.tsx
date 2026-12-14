@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { compactSelectAlign } from './compact-select';
 import { useEffect, useRef, useState } from 'react';
 import type { ClipboardEvent } from 'react';
@@ -7,7 +8,6 @@ import {
   Checkbox,
   Collapse,
   Input,
-  Modal,
   Select,
   Space,
   Tag,
@@ -266,9 +266,9 @@ export function UiCaseImportDialog({
   }
 
   return (
-    <Modal
+    <EditorDrawer
       open
-      width={980}
+      width={850}
       zIndex={uiLayers.dialog}
       title={receipt ? '导入结果' : preview ? '确认导入范围' : '导入用例'}
       onCancel={() => {
@@ -663,6 +663,6 @@ export function UiCaseImportDialog({
           </>
         ) : null}
       </div>
-    </Modal>
+    </EditorDrawer>
   );
 }

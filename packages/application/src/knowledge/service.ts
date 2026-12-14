@@ -241,45 +241,43 @@ export class KnowledgeService {
           [projectId],
         )
       ).rows;
-      const entries = (
-        await tx.query<EntryPathRow>(
+      const visibleEntries = (
+        await tx.query<Omit<EntryPathRow, 'content'>>(
           `${spacePathCte}
-          SELECT e.*,r.content,v.path_ids,v.path_titles,v.effective_archived
+          SELECT e.*,v.path_ids,v.path_titles,v.effective_archived
           FROM app.knowledge_entries e
           JOIN app.knowledge_revisions r ON r.id=e.current_revision_id
           JOIN visible_spaces v ON v.id=e.space_id
           WHERE e.project_id=$1 AND ($2 OR NOT e.deleted)
+            AND ($4 OR (NOT v.effective_archived AND e.archived_at IS NULL))
+            AND ($5='' OR position(lower($5) IN lower(concat_ws(' ',e.title,e.summary,
+              array_to_string(e.tags,' '),r.content->>'body',array_to_string(v.path_titles,' '))))>0)
           ORDER BY v.path_ids,e.id LIMIT $3`,
-          [projectId, input.includeDeleted, input.limit],
+          [
+            projectId,
+            input.includeDeleted,
+            input.limit,
+            input.includeArchived,
+            input.query,
+          ],
         )
       ).rows;
       const visibleSpaces = spaces.filter(
         (space) => input.includeArchived || !space.effective_archived,
       );
-      const visibleSpaceIds = new Set(visibleSpaces.map((space) => space.id));
-      const visibleEntries = entries.filter(
-        (entry) =>
-          visibleSpaceIds.has(entry.space_id) &&
-          (input.includeArchived ||
-            (!entry.effective_archived && entry.archived_at === null)),
-      );
+
       const query = input.query.toLocaleLowerCase();
-      const matchKeys = new Set<string>();
+
       const includedSpaceIds = new Set<string>();
       if (query) {
         for (const space of visibleSpaces) {
           const text =
             `${space.name} ${space.description} ${space.path_titles.join(' ')}`.toLocaleLowerCase();
           if (!text.includes(query)) continue;
-          matchKeys.add(`space:${space.id}`);
+
           for (const id of space.path_ids) includedSpaceIds.add(id);
         }
         for (const entry of visibleEntries) {
-          const content = entry.content as { body?: unknown } | null;
-          const text =
-            `${entry.title} ${entry.summary} ${entry.tags.join(' ')} ${String(content?.body ?? '')} ${entry.path_titles.join(' ')}`.toLocaleLowerCase();
-          if (!text.includes(query)) continue;
-          matchKeys.add(`entry:${entry.id}`);
           for (const id of entry.path_ids) includedSpaceIds.add(id);
         }
       } else {
@@ -325,11 +323,6 @@ export class KnowledgeService {
         );
       }
       for (const entry of visibleEntries) {
-        if (
-          !includedSpaceIds.has(entry.space_id) ||
-          (query && !matchKeys.has(`entry:${entry.id}`))
-        )
-          continue;
         nodes.push(
           knowledgeTreeResponseSchema.shape.nodes.element.parse({
             kind: 'entry',

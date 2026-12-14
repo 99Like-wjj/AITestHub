@@ -337,6 +337,8 @@ class ApiController {
           body,
         ),
       );
+    if (path === 'admin/projects' && method === 'GET')
+      return res.json(await this.projects.adminDirectory(actor));
     if (path === 'projects' && method === 'GET')
       return res.json(await this.projects.list(actor));
     if (path === 'projects' && method === 'POST')

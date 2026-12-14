@@ -1,3 +1,4 @@
+import { EditorDrawer } from './editor-drawer';
 import { InlineNotice } from './inline-notice';
 import { AuxiliaryAction } from './auxiliary-action';
 import {
@@ -687,11 +688,12 @@ export function RequirementComposer({
 
   return (
     <>
-      <Modal
+      <EditorDrawer
         title={replacing ? '更新需求资料' : '新增需求'}
         open={open}
         zIndex={uiLayers.dialog}
-        width={1080}
+        width={850}
+        rootClassName="night-requirement-editor"
         onCancel={requestClose}
         closable={!draftPending}
         maskClosable={!draftPending}
@@ -782,79 +784,82 @@ export function RequirementComposer({
                   <Input maxLength={100} disabled={pending || replacing} />
                 </Form.Item>
               </div>
-              {!replacing && (
-                <Form.Item
-                  name="predecessorRequirementId"
-                  label="前序需求（可选）"
-                  {...(predecessorError
-                    ? { validateStatus: 'error', help: predecessorError }
-                    : {})}
-                >
-                  <Select
-                    allowClear
-                    showSearch
-                    filterOption={false}
-                    onSearch={(value) =>
-                      setPredecessorSearch(value.slice(0, 200))
-                    }
-                    loading={predecessorLoading}
-                    disabled={draftPending}
-                    options={predecessorChoices}
-                    placeholder="按编号或名称查找前序需求"
-                  />
-                </Form.Item>
-              )}
-              {!requirement && (
-                <Space className="section-alert" wrap>
-                  <Button
-                    icon={<SearchOutlined />}
-                    onClick={() => void lookup()}
-                    loading={lookupPending}
-                    disabled={pending}
+              <div className="night-requirement-lookup">
+                {' '}
+                {!replacing && (
+                  <Form.Item
+                    name="predecessorRequirementId"
+                    label="前序需求（可选）"
+                    {...(predecessorError
+                      ? { validateStatus: 'error', help: predecessorError }
+                      : {})}
                   >
-                    查找已有需求
-                  </Button>
-                  <AuxiliaryAction
-                    label="AI语义查找"
-                    disabled={pending || capabilities.status !== 'ready'}
-                    source={async () => {
-                      assertCurrent();
-                      const values = await form.validateFields([
-                        'title',
-                        'businessNumber',
-                        'summary',
-                      ]);
-                      const ready: RequirementMaterialInput[] = [];
-                      for (const item of materials) {
-                        let fileResourceId = item.fileResourceId;
-                        if (item.file && !fileResourceId) {
-                          fileResourceId = (await uploadMaterial(item))
-                            .fileResourceId;
-                        }
-                        ready.push({
-                          purpose: item.purpose,
-                          originalName: item.originalName,
-                          readability: item.readability,
-                          order: ready.length,
-                          ...(fileResourceId ? { fileResourceId } : {}),
-                          ...(item.sourceLink
-                            ? { sourceLink: item.sourceLink }
-                            : {}),
-                        });
+                    <Select
+                      allowClear
+                      showSearch
+                      filterOption={false}
+                      onSearch={(value) =>
+                        setPredecessorSearch(value.slice(0, 200))
                       }
-                      assertCurrent();
-                      return {
-                        purpose: 'requirementLookup',
-                        projectId,
-                        title: values.title,
-                        businessNumber: values.businessNumber?.trim() || null,
-                        summary: values.summary ?? '',
-                        materials: ready,
-                      };
-                    }}
-                  />
-                </Space>
-              )}
+                      loading={predecessorLoading}
+                      disabled={draftPending}
+                      options={predecessorChoices}
+                      placeholder="按编号或名称查找前序需求"
+                    />
+                  </Form.Item>
+                )}
+                {!requirement && (
+                  <Space className="section-alert" wrap>
+                    <Button
+                      icon={<SearchOutlined />}
+                      onClick={() => void lookup()}
+                      loading={lookupPending}
+                      disabled={pending}
+                    >
+                      查找已有需求
+                    </Button>
+                    <AuxiliaryAction
+                      label="AI语义查找"
+                      disabled={pending || capabilities.status !== 'ready'}
+                      source={async () => {
+                        assertCurrent();
+                        const values = await form.validateFields([
+                          'title',
+                          'businessNumber',
+                          'summary',
+                        ]);
+                        const ready: RequirementMaterialInput[] = [];
+                        for (const item of materials) {
+                          let fileResourceId = item.fileResourceId;
+                          if (item.file && !fileResourceId) {
+                            fileResourceId = (await uploadMaterial(item))
+                              .fileResourceId;
+                          }
+                          ready.push({
+                            purpose: item.purpose,
+                            originalName: item.originalName,
+                            readability: item.readability,
+                            order: ready.length,
+                            ...(fileResourceId ? { fileResourceId } : {}),
+                            ...(item.sourceLink
+                              ? { sourceLink: item.sourceLink }
+                              : {}),
+                          });
+                        }
+                        assertCurrent();
+                        return {
+                          purpose: 'requirementLookup',
+                          projectId,
+                          title: values.title,
+                          businessNumber: values.businessNumber?.trim() || null,
+                          summary: values.summary ?? '',
+                          materials: ready,
+                        };
+                      }}
+                    />
+                  </Space>
+                )}
+              </div>{' '}
               {candidates && !target && (
                 <CardLike>
                   {!candidates.materialMatchComplete && materials.length > 0 ? (
@@ -936,7 +941,7 @@ export function RequirementComposer({
                 rules={[{ max: 10000, message: '说明不超过 10000 字符' }]}
               >
                 <Input.TextArea
-                  rows={3}
+                  rows={2}
                   maxLength={10000}
                   showCount
                   disabled={pending}
@@ -944,26 +949,28 @@ export function RequirementComposer({
                 />
               </Form.Item>
             </Form>
-            <Typography.Title level={5}>
-              本版材料（{materials.length}/{countLimit ?? '—'}）
-            </Typography.Title>
-            <Upload
-              multiple
-              showUploadList={false}
-              beforeUpload={addFile}
-              disabled={
-                pending || !countLimit || materials.length >= countLimit
-              }
-            >
-              <Button
-                icon={<FileAddOutlined />}
+            <div className="night-material-uploader">
+              <Typography.Title level={5}>
+                本版材料（{materials.length}/{countLimit ?? '—'}）
+              </Typography.Title>
+              <Upload
+                multiple
+                showUploadList={false}
+                beforeUpload={addFile}
                 disabled={
                   pending || !countLimit || materials.length >= countLimit
                 }
               >
-                选择文件
-              </Button>
-            </Upload>
+                <Button
+                  icon={<FileAddOutlined />}
+                  disabled={
+                    pending || !countLimit || materials.length >= countLimit
+                  }
+                >
+                  选择文件
+                </Button>
+              </Upload>
+            </div>
             <Typography.Paragraph type="secondary">
               每文件 {limits ? resourceByteLabel(limits.maxFileBytes) : '—'}
               ，每版文件总量{' '}
@@ -1010,145 +1017,149 @@ export function RequirementComposer({
                 添加来源
               </Button>
             </Space.Compact>
-            <Table<DraftMaterial>
-              rowKey="id"
-              size="small"
-              dataSource={materials}
-              pagination={false}
-              scroll={{ x: 780 }}
-              columns={[
-                {
-                  title: '材料名称',
-                  render: (_, material) => (
-                    <Space direction="vertical" size={0}>
-                      <Typography.Text>{material.originalName}</Typography.Text>
-                      {material.sourceLink ? (
-                        <Typography.Text type="secondary">
-                          来源链接 · 未自动读取
+            {materials.length > 0 && (
+              <Table<DraftMaterial>
+                rowKey="id"
+                size="small"
+                dataSource={materials}
+                pagination={false}
+                scroll={{ x: 780 }}
+                columns={[
+                  {
+                    title: '材料名称',
+                    render: (_, material) => (
+                      <Space direction="vertical" size={0}>
+                        <Typography.Text>
+                          {material.originalName}
                         </Typography.Text>
-                      ) : (
-                        <Typography.Text type="secondary">
-                          {material.file
-                            ? `${(material.file.size / 1024).toFixed(1)} KiB`
-                            : ''}
-                        </Typography.Text>
-                      )}
-                      {material.error && (
-                        <Typography.Text type="danger">
-                          {material.error}
-                        </Typography.Text>
-                      )}
-                      {material.acceptedCapabilities && (
-                        <Typography.Text type="secondary">
-                          原登记单文件限额{' '}
-                          {resourceByteLabel(
-                            material.acceptedCapabilities.limits.maxFileBytes,
-                          )}{' '}
-                          · 原受理策略
-                        </Typography.Text>
-                      )}
-                    </Space>
-                  ),
-                },
-                {
-                  title: '用途',
-                  render: (_, material) => (
-                    <Select
-                      aria-label={`材料用途：${material.originalName}`}
-                      value={material.purpose}
-                      disabled={pending}
-                      style={{ width: 130 }}
-                      options={Object.entries(purposeLabels).map(
-                        ([value, label]) => ({ value, label }),
-                      )}
-                      onChange={(purpose: DraftMaterial['purpose']) =>
-                        update(material.id, { purpose })
-                      }
-                    />
-                  ),
-                },
-                {
-                  title: '可读性（人工标记）',
-                  render: (_, material) => (
-                    <Select
-                      aria-label={`材料可读性：${material.originalName}`}
-                      value={material.readability}
-                      disabled={pending}
-                      style={{ width: 130 }}
-                      options={Object.entries(readabilityLabels).map(
-                        ([value, label]) => ({ value, label }),
-                      )}
-                      onChange={(readability: DraftMaterial['readability']) =>
-                        update(material.id, { readability })
-                      }
-                    />
-                  ),
-                },
-                {
-                  title: '文件状态',
-                  render: (_, material) =>
-                    material.sourceLink ? (
-                      <Tag>来源引用</Tag>
-                    ) : (
-                      <Tag
-                        color={
-                          material.state === 'verified'
-                            ? 'green'
-                            : material.state === 'failed'
-                              ? 'red'
-                              : 'default'
-                        }
-                      >
-                        {
-                          {
-                            local: '待完整上传',
-                            uploading: '上传/校验中',
-                            verified: '字节已验证',
-                            failed: '上传未完成',
-                          }[material.state]
-                        }
-                      </Tag>
-                    ),
-                },
-                {
-                  title: '操作',
-                  render: (_, material) => (
-                    <Space size={0}>
-                      {material.file &&
-                        material.registeredFileId &&
-                        material.state !== 'verified' && (
-                          <Button
-                            type="link"
-                            size="small"
-                            disabled={pending}
-                            onClick={() => void retransmit(material)}
-                          >
-                            完整重传
-                          </Button>
+                        {material.sourceLink ? (
+                          <Typography.Text type="secondary">
+                            来源链接 · 未自动读取
+                          </Typography.Text>
+                        ) : (
+                          <Typography.Text type="secondary">
+                            {material.file
+                              ? `${(material.file.size / 1024).toFixed(1)} KiB`
+                              : ''}
+                          </Typography.Text>
                         )}
-                      <Button
-                        type="text"
-                        danger
-                        icon={<DeleteOutlined />}
+                        {material.error && (
+                          <Typography.Text type="danger">
+                            {material.error}
+                          </Typography.Text>
+                        )}
+                        {material.acceptedCapabilities && (
+                          <Typography.Text type="secondary">
+                            原登记单文件限额{' '}
+                            {resourceByteLabel(
+                              material.acceptedCapabilities.limits.maxFileBytes,
+                            )}{' '}
+                            · 原受理策略
+                          </Typography.Text>
+                        )}
+                      </Space>
+                    ),
+                  },
+                  {
+                    title: '用途',
+                    render: (_, material) => (
+                      <Select
+                        aria-label={`材料用途：${material.originalName}`}
+                        value={material.purpose}
                         disabled={pending}
-                        onClick={() =>
-                          setMaterials((previous) =>
-                            current()
-                              ? previous.filter(
-                                  (item) => item.id !== material.id,
-                                )
-                              : previous,
-                          )
+                        style={{ width: 130 }}
+                        options={Object.entries(purposeLabels).map(
+                          ([value, label]) => ({ value, label }),
+                        )}
+                        onChange={(purpose: DraftMaterial['purpose']) =>
+                          update(material.id, { purpose })
                         }
-                        aria-label={`移除材料 ${material.originalName}`}
-                      >
-                        移除
-                      </Button>
-                    </Space>
-                  ),
-                },
-              ]}
-            />
+                      />
+                    ),
+                  },
+                  {
+                    title: '可读性（人工标记）',
+                    render: (_, material) => (
+                      <Select
+                        aria-label={`材料可读性：${material.originalName}`}
+                        value={material.readability}
+                        disabled={pending}
+                        style={{ width: 130 }}
+                        options={Object.entries(readabilityLabels).map(
+                          ([value, label]) => ({ value, label }),
+                        )}
+                        onChange={(readability: DraftMaterial['readability']) =>
+                          update(material.id, { readability })
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    title: '文件状态',
+                    render: (_, material) =>
+                      material.sourceLink ? (
+                        <Tag>来源引用</Tag>
+                      ) : (
+                        <Tag
+                          color={
+                            material.state === 'verified'
+                              ? 'green'
+                              : material.state === 'failed'
+                                ? 'red'
+                                : 'default'
+                          }
+                        >
+                          {
+                            {
+                              local: '待完整上传',
+                              uploading: '上传/校验中',
+                              verified: '字节已验证',
+                              failed: '上传未完成',
+                            }[material.state]
+                          }
+                        </Tag>
+                      ),
+                  },
+                  {
+                    title: '操作',
+                    render: (_, material) => (
+                      <Space size={0}>
+                        {material.file &&
+                          material.registeredFileId &&
+                          material.state !== 'verified' && (
+                            <Button
+                              type="link"
+                              size="small"
+                              disabled={pending}
+                              onClick={() => void retransmit(material)}
+                            >
+                              完整重传
+                            </Button>
+                          )}
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          disabled={pending}
+                          onClick={() =>
+                            setMaterials((previous) =>
+                              current()
+                                ? previous.filter(
+                                    (item) => item.id !== material.id,
+                                  )
+                                : previous,
+                            )
+                          }
+                          aria-label={`移除材料 ${material.originalName}`}
+                        >
+                          移除
+                        </Button>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            )}
             {unconfirmed && (
               <p>
                 请核对原提交结果。提交标识 <code>{submissionId.current}</code>
@@ -1156,7 +1167,7 @@ export function RequirementComposer({
             )}
           </>
         )}
-      </Modal>
+      </EditorDrawer>
       <Modal
         title="放弃未保存的修改？"
         open={discardOpen && draftReady}

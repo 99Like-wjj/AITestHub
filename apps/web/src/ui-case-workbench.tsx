@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NightPaneGrip } from './night-pane';
+import { EditorDrawer } from './editor-drawer';
 import {
   ModuleActionMenu,
   SceneActionMenu,
@@ -215,6 +216,13 @@ export function UiCaseWorkbench({
 }) {
   const [parentReview, setParentReview] = useState<Asset>();
   const [wide, setWide] = useState(false);
+  const [directoryHidden, setDirectoryHidden] = useState(false);
+  const [tools, setTools] = useState(false);
+  const [readerTab, setReaderTab] = useState('body');
+  const [opinionFooter, setOpinionFooter] = useState<HTMLSpanElement | null>(
+    null,
+  );
+  const [opinionBusy, setOpinionBusy] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
   const [batchOpen, setBatchOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
@@ -365,6 +373,7 @@ export function UiCaseWorkbench({
   const planVersionId = scope.requirementVersionId;
   const planCases = cases;
   const activeId = active?.id;
+  useEffect(() => setReaderTab('body'), [activeId]);
   const activeRevision = active?.revisionId;
   const activeRowVersion = active?.rowVersion;
   const matches = cases.filter(
@@ -964,24 +973,187 @@ export function UiCaseWorkbench({
     });
   }
 
+  const planDisabled =
+    !tester || readonly || earlier || busy || approving || !cases.length;
+  const addCase = () =>
+    onAdd(
+      activeScene ?? sceneAssets.find((row) => row.id === active?.parentId),
+    );
+  const canAdd = canWrite && !readonly && !earlier;
+  const canEdit = canAdd && active && !active.removedAt;
+  const readerTools = canEdit && (
+    <Button
+      size="small"
+      type="text"
+      title="编辑用例"
+      aria-label="编辑用例"
+      icon={<AppIcon name="edit" />}
+      disabled={busy || approving}
+      onClick={() => onEdit(active)}
+    />
+  );
+  function showTab(tab: string) {
+    setReaderTab(tab);
+    document
+      .querySelector('[data-ui-case-workbench] .ui-case-reader-content')
+      ?.scrollTo(0, 0);
+  }
   return (
-    <section className="ui-case-workbench" data-ui-case-workbench>
-      {parentReview && (
+    <section
+      className="ui-case-workbench"
+      data-ui-case-workbench
+      data-reading={wide}
+    >
+      {wide && (
         <Modal
+          title="用例工具"
+          open={tools}
+          width={480}
+          centered
+          onCancel={() => setTools(false)}
+          footer={null}
+        >
+          <div
+            className="night-case-tools"
+            onClick={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest('button:not(:disabled)')
+              )
+                setTools(false);
+            }}
+          >
+            <Button
+              type="text"
+              icon={<AppIcon name="check" />}
+              onClick={onBack}
+              disabled={busy || approving}
+            >
+              用例管理与覆盖
+            </Button>
+            <Button
+              type="text"
+              icon={<AimOutlined />}
+              disabled={!active}
+              onClick={() => {
+                setWide(false);
+                setDirectoryHidden(false);
+                locate();
+              }}
+            >
+              定位当前用例
+            </Button>
+            {active && (
+              <>
+                <Button
+                  type="text"
+                  icon={<AppIcon name="clock" />}
+                  onClick={() => showTab('history')}
+                >
+                  修订与评审记录
+                </Button>
+                <Button
+                  type="text"
+                  icon={<AppIcon name="file" />}
+                  onClick={() => showTab('basis')}
+                >
+                  查看编写依据
+                </Button>
+              </>
+            )}
+            {activeParents.map((row) => (
+              <Button
+                key={row.id}
+                type="text"
+                icon={
+                  <AppIcon
+                    name={row.targetType === 'set' ? 'stack' : 'folder-closed'}
+                  />
+                }
+                disabled={busy || approving}
+                onClick={() => setParentReview(row)}
+              >
+                {row.targetType === 'set' ? '测试集意见' : '场景意见'}
+              </Button>
+            ))}
+            {canEdit && (
+              <Button
+                type="text"
+                icon={<AppIcon name="edit" />}
+                disabled={busy || approving}
+                onClick={() => onEdit(active)}
+              >
+                编辑用例
+              </Button>
+            )}
+            {canAdd && (
+              <Button
+                type="text"
+                icon={<PlusOutlined />}
+                disabled={busy || approving || !sceneAssets.length}
+                onClick={addCase}
+              >
+                新增用例
+              </Button>
+            )}
+            {writable && (
+              <Button
+                type="text"
+                icon={<AppIcon name="check" />}
+                disabled={busy || approving}
+                onClick={() => {
+                  setWide(false);
+                  setDirectoryHidden(false);
+                  setBatchOpen(true);
+                }}
+              >
+                批量审批{selected.length ? ' · ' + selected.length : ''}
+              </Button>
+            )}
+            <Button
+              type="text"
+              icon={<CalendarOutlined />}
+              disabled={planDisabled}
+              onClick={() => setScopePlan(true)}
+            >
+              预览执行范围
+              {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {parentReview && (
+        <EditorDrawer
           open
           title={
             (parentReview.targetType === 'set' ? '测试集意见' : '场景意见') +
             ' · ' +
             parentReview.title
           }
-          footer={null}
-          onCancel={() => setParentReview(undefined)}
+          footer={
+            <>
+              <Button
+                disabled={opinionBusy}
+                onClick={() => setParentReview(undefined)}
+              >
+                关闭
+              </Button>
+              <span ref={setOpinionFooter} />
+            </>
+          }
+          onCancel={() => {
+            if (!opinionBusy) setParentReview(undefined);
+          }}
           mask={{ closable: false }}
-          width={710}
+          keyboard={!opinionBusy}
+          closable={!opinionBusy}
+          width={590}
         >
           <AssetReviewPanel
             key={parentReview.id + parentReview.revisionId}
             projectId={scope.projectId}
+            footer={opinionFooter}
+            onBusy={setOpinionBusy}
             asset={parentReview}
             revisionId={parentReview.revisionId}
             tester={
@@ -999,91 +1171,117 @@ export function UiCaseWorkbench({
               setParentReview(undefined);
             }}
           />
-        </Modal>
+        </EditorDrawer>
       )}
-      <StandaloneWorkbenchHeader
-        title="用例评审"
-        projectName={
-          projectName + '　/　' + scope.title + ' · v' + scope.versionNo
-        }
-        backLabel="返回 UI 用例管理"
-        onBack={onBack}
-        backDisabled={busy || approving}
-      />
+      {wide ? (
+        <header className="night-reading-heading">
+          <div>
+            <h1>用例评审</h1>
+            <p>
+              {scope.title} · v{scope.versionNo}
+              {readonly ? ' · 只读' : ''}
+            </p>
+          </div>
+          <Button
+            icon={<FullscreenExitOutlined />}
+            onClick={() => setWide(false)}
+          >
+            退出全宽
+          </Button>
+        </header>
+      ) : (
+        <StandaloneWorkbenchHeader
+          title="用例评审"
+          projectName={
+            projectName + '　/　' + scope.title + ' · v' + scope.versionNo
+          }
+          backLabel="返回 UI 用例管理"
+          onBack={onBack}
+          backDisabled={busy || approving}
+        />
+      )}
       <div className="ui-case-workbench-main">
         <header className="ui-case-workbench-heading">
-          <div className="night-review-progress">
+          {wide ? (
             <Button
-              size="small"
-              type="text"
-              icon={wide ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              aria-label={wide ? '展开目录' : '收起目录'}
-              onClick={() => setWide(!wide)}
-            />
-            <strong>评审进度</strong>
-            <progress
-              value={cases.filter((c) => caseStage(c) === 'approved').length}
-              max={Math.max(1, cases.length)}
-            />
-            <span>
-              {cases.filter((c) => caseStage(c) === 'approved').length} /{' '}
-              {cases.length} 已通过
-            </span>
-            {scope.historical && <Tag>资料快照 v{scope.versionNo}</Tag>}
-            {readonly && <Tag>只读</Tag>}
-            <UiRequirementBasis scope={scope} cases={cases} />
-          </div>
-          <div className="night-review-actions">
-            {writable && (
-              <Button
-                size="small"
-                icon={<MoreOutlined />}
-                aria-expanded={batchOpen}
-                onClick={() => setBatchOpen(!batchOpen)}
-              >
-                批量审批{selected.length ? ' · ' + selected.length : ''}
-              </Button>
-            )}
-            <Button
-              size="small"
-              icon={wide ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-              onClick={() => setWide(!wide)}
+              icon={<MoreOutlined />}
+              aria-expanded={tools}
+              onClick={() => setTools(true)}
             >
-              {wide ? '退出全宽' : '全宽阅读'}
+              用例工具
             </Button>
-            {canWrite && !readonly && !earlier && (
+          ) : (
+            <div className="night-review-progress">
               <Button
                 size="small"
-                icon={<PlusOutlined />}
-                disabled={busy || approving || !sceneAssets.length}
-                onClick={() =>
-                  onAdd(
-                    activeScene ??
-                      sceneAssets.find((row) => row.id === active?.parentId),
+                type="text"
+                icon={
+                  directoryHidden ? (
+                    <MenuUnfoldOutlined />
+                  ) : (
+                    <MenuFoldOutlined />
                   )
                 }
-              >
-                新增用例
-              </Button>
+                aria-label={directoryHidden ? '展开目录' : '收起目录'}
+                onClick={() => setDirectoryHidden(!directoryHidden)}
+              />
+              <strong>评审进度</strong>
+              <progress
+                value={cases.filter((c) => caseStage(c) === 'approved').length}
+                max={Math.max(1, cases.length)}
+              />
+              <span>
+                {cases.filter((c) => caseStage(c) === 'approved').length} /{' '}
+                {cases.length} 已通过
+              </span>
+              {scope.historical && <Tag>资料快照 v{scope.versionNo}</Tag>}
+              {readonly && <Tag>只读</Tag>}
+              <UiRequirementBasis scope={scope} cases={cases} />
+            </div>
+          )}
+          <div className="night-review-actions">
+            {!wide && (
+              <>
+                {writable && (
+                  <Button
+                    size="small"
+                    icon={<MoreOutlined />}
+                    aria-expanded={batchOpen}
+                    onClick={() => setBatchOpen(!batchOpen)}
+                  >
+                    批量审批{selected.length ? ' · ' + selected.length : ''}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  icon={<FullscreenOutlined />}
+                  onClick={() => setWide(true)}
+                >
+                  全宽阅读
+                </Button>
+                {canAdd && (
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    disabled={busy || approving || !sceneAssets.length}
+                    onClick={addCase}
+                  >
+                    新增用例
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  className="night-case-secondary"
+                  icon={<CalendarOutlined />}
+                  aria-label="预览执行范围"
+                  disabled={planDisabled}
+                  onClick={() => setScopePlan(true)}
+                >
+                  预览执行范围
+                  {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
+                </Button>
+              </>
             )}
-            <Button
-              size="small"
-              type="primary"
-              icon={<CalendarOutlined />}
-              aria-label="预览执行范围"
-              disabled={
-                !tester ||
-                readonly ||
-                earlier ||
-                busy ||
-                approving ||
-                !cases.length
-              }
-              onClick={() => setScopePlan(true)}
-            >
-              预览执行范围
-              {eligibleCount === undefined ? '' : ' · ' + eligibleCount}
-            </Button>
             <kbd>J / K</kbd>
             <Button
               size="small"
@@ -1108,7 +1306,7 @@ export function UiCaseWorkbench({
             />
           </div>
         </header>
-        {writable && !loading && available && batchOpen && (
+        {!wide && writable && !loading && available && batchOpen && (
           <div className="ui-case-batch-actions" aria-label="批量审批">
             <Checkbox
               checked={allSelected}
@@ -1243,7 +1441,10 @@ export function UiCaseWorkbench({
         ) : (
           available && (
             <>
-              <div className="ui-case-workbench-grid" data-wide={wide}>
+              <div
+                className="ui-case-workbench-grid"
+                data-wide={wide || directoryHidden}
+              >
                 <aside
                   className="ui-case-workbench-column ui-case-directory"
                   aria-label="场景与用例"
@@ -1462,24 +1663,6 @@ export function UiCaseWorkbench({
                   className="ui-case-workbench-column ui-case-workbench-reader"
                   aria-label="用例内容"
                 >
-                  <header className="ui-case-column-head">
-                    <h2>
-                      用例内容
-                      {position < 0
-                        ? ''
-                        : ' · ' + (position + 1) + ' / ' + displayedRows.length}
-                    </h2>
-                    {canWrite && !earlier && !readonly && active && (
-                      <Button
-                        size="small"
-                        type="text"
-                        disabled={busy || approving}
-                        onClick={() => onEdit(active)}
-                      >
-                        编辑用例
-                      </Button>
-                    )}
-                  </header>
                   <div
                     className="ui-case-pane-scroll ui-case-reader-content"
                     tabIndex={0}
@@ -1531,38 +1714,48 @@ export function UiCaseWorkbench({
                       </>
                     ) : active ? (
                       <>
-                        <div className="ui-case-reading-meta">
-                          <span>
-                            {[
-                              active.module?.title ??
-                                sceneModules.get(active.parentId ?? '')?.title,
-                              scenarios.get(active.parentId ?? '') ??
-                                '用例场景',
-                              active.id.slice(0, 8),
-                            ]
-                              .filter(Boolean)
-                              .join(' / ')}
-                          </span>
-                          {earlier ? (
-                            <Tag>历史修订</Tag>
-                          ) : (
-                            <UiCaseStageBadge
-                              stage={caseStage(currentAsset ?? active)}
-                            />
-                          )}
-                        </div>
-                        <h2 className="ui-case-reading-title">
-                          {displayTitle}
-                        </h2>
-                        <details className="caption">
-                          <summary>用例编号</summary>
-                          <Typography.Text copyable code>
-                            {active.id}
-                          </Typography.Text>
-                        </details>
                         {latestRevision && revisionId && revisions.length ? (
                           <UiCaseReader
                             key={active.id}
+                            tools={readerTools}
+                            tab={readerTab}
+                            onTab={showTab}
+                            heading={
+                              <>
+                                <div className="ui-case-reading-meta">
+                                  <span>
+                                    {[
+                                      active.module?.title ??
+                                        sceneModules.get(active.parentId ?? '')
+                                          ?.title,
+                                      scenarios.get(active.parentId ?? '') ??
+                                        '用例场景',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' / ')}
+                                  </span>
+                                  <Typography.Text
+                                    title={active.id}
+                                    copyable={{
+                                      text: active.id,
+                                      tooltips: ['复制用例编号', '已复制'],
+                                    }}
+                                  >
+                                    {active.id.slice(0, 8)}
+                                  </Typography.Text>
+                                  {earlier ? (
+                                    <Tag>历史修订</Tag>
+                                  ) : (
+                                    <UiCaseStageBadge
+                                      stage={caseStage(currentAsset ?? active)}
+                                    />
+                                  )}
+                                </div>
+                                <h2 className="ui-case-reading-title">
+                                  {displayTitle}
+                                </h2>
+                              </>
+                            }
                             revisions={[...revisions].sort(
                               (a, b) => b.revisionNo - a.revisionNo,
                             )}
@@ -1679,19 +1872,6 @@ export function UiCaseWorkbench({
                     {(readonly || earlier) && <Tag>只读</Tag>}
                   </header>
                   <div className="ui-case-pane-scroll ui-case-review-content">
-                    {active && (
-                      <div className="ui-case-review-current">
-                        <strong>{displayTitle ?? active.title}</strong>
-                        <div className="ui-case-review-summary">
-                          <UiCaseStageBadge
-                            stage={caseStage(currentAsset ?? active)}
-                          />
-                          <span className="caption">
-                            r{openedRevision?.revisionNo ?? active.revisionNo}
-                          </span>
-                        </div>
-                      </div>
-                    )}
                     {activeScene ? (
                       <AssetReviewPanel
                         key={activeScene.id + ':' + activeScene.revisionId}
@@ -1762,6 +1942,8 @@ export function UiCaseWorkbench({
         )}
       </div>
       <Modal
+        className="night-case-confirmation"
+        destroyOnHidden
         title="审批包含筛选外用例？"
         open={Boolean(approvalConfirmation)}
         onCancel={() => finishApprovalConfirmation(false)}
@@ -1793,7 +1975,8 @@ export function UiCaseWorkbench({
           </div>
         )}
       </Modal>
-      <Modal
+      <EditorDrawer
+        width={590}
         title="预览 UI 计划执行范围"
         open={scopePlan}
         onCancel={() => setScopePlan(false)}
@@ -1862,7 +2045,7 @@ export function UiCaseWorkbench({
             )}
           </>
         )}
-      </Modal>
+      </EditorDrawer>
     </section>
   );
 }

@@ -432,6 +432,8 @@ export function IssueEditor({
     });
   return (
     <CommandDialog
+      drawer={target?.kind === 'new'}
+      width={target?.kind === 'new' ? 590 : 750}
       hasRecoveryControl={!!reportReview}
       open={target !== null}
       inline={!!reportReview}
