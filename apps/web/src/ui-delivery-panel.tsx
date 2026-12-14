@@ -93,7 +93,7 @@ function rows(data: Status, titles: Map<string, string>): Row[] {
                   legacy: '原历史结束',
                 } as const
               )[item.endKind!],
-        detail: `${date(item.kind === 'resume' ? item.resumedAt : item.endedAt)}${item.reason ? ` · ${item.reason}` : ''} · ${item.provenance === 'protocol-synthetic' ? '合成协议来源' : '保留上报来源'}`,
+        detail: `${date(item.kind === 'resume' ? item.resumedAt : item.endedAt)}${item.reason ? ` · ${item.reason}` : ''}`,
       }));
     case 'descriptors':
       return page.items.map((item) => ({

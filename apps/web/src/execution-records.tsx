@@ -626,22 +626,6 @@ export function ExecutionRecords({
                   <div>
                     <b className={'night-kind ' + row.kind}>{row.kind}</b>{' '}
                     {source[row.source]}
-                    {row.executionProvenance === 'protocol-synthetic' && (
-                      <small
-                        className="night-provenance"
-                        title="合成协议结果，未代表真实 UI 目标执行。"
-                      >
-                        合成协议结果
-                      </small>
-                    )}
-                    {row.executionProvenance === 'unknown' && (
-                      <small
-                        className="night-provenance"
-                        title="执行来源未核实，需结合实际证据判断。"
-                      >
-                        来源未核实
-                      </small>
-                    )}
                   </div>
                   <span
                     className="night-short-label"
@@ -868,16 +852,6 @@ export function ExecutionRecords({
                         </span>
                       )}
                     </div>
-                    {row.executionProvenance === 'protocol-synthetic' && (
-                      <p className="caption mt">
-                        合成协议结果，未代表真实 UI 目标执行。
-                      </p>
-                    )}
-                    {row.executionProvenance === 'unknown' && (
-                      <p className="caption mt">
-                        执行来源未核实，需结合实际证据判断。
-                      </p>
-                    )}
                   </div>
                 )}
                 {row.currentCase && (

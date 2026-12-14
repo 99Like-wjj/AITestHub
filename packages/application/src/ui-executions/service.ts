@@ -48,8 +48,7 @@ export interface RunRow {
   progress_sequence: string;
   completed_items: number;
   row_version: number;
-  execution_provenance:
-    'local-ai' | 'protocol-synthetic' | 'unknown' | 'platform-api';
+  execution_provenance: 'local-ai' | 'unknown' | 'platform-api';
 }
 export async function readRun(
   tx: SqlExecutor,

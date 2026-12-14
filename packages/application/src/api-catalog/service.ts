@@ -1202,7 +1202,7 @@ export class ApiCatalogService {
         ),
       )
     )
-      invalid('Mock 请求请使用合成输入。此处不接收认证头。');
+      invalid('Mock 请求请使用不含敏感信息的输入。此处不接收认证头。');
     return this.db.transaction(async (tx) => {
       await requireProject(tx, actor, projectId, 'project.read');
       const row = await requireNode(tx, projectId, id);

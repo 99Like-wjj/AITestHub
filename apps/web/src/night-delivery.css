@@ -1476,10 +1476,6 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
-.night-record-row .night-provenance {
-  color: var(--warning);
-  font-size: 11px;
-}
 .night-record-row .progress {
   margin-top: 3px;
 }

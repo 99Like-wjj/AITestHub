@@ -171,9 +171,7 @@ export function normalizedExternalEndpoint(
     url.hostname.toLowerCase() === 'localhost' ||
     isIP(url.hostname.replace(/^\[|\]$/g, ''))
   )
-    throw invalid(
-      '远程MCP默认须使用公网HTTPS域名；本地合成目标须由工程注入确切端点。',
-    );
+    throw invalid('远程 MCP 请使用公网 HTTPS 域名。');
   return endpoint;
 }
 export function publicAddress(address: string) {

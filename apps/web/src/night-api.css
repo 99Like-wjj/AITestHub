@@ -6,10 +6,18 @@
 .night-api-library .explorer-tree {
   --explorer-indent: 11px;
 }
-.night-api-library .explorer-row.has-action {
-  grid-template-columns: 15px 15px minmax(0, 1fr) auto auto;
-  column-gap: 3px;
+.night-api-library .explorer-row {
   min-height: 33px;
+  text-align: left;
+}
+.night-api-library .explorer-icon {
+  justify-self: center;
+  font-size: 14px;
+}
+.night-api-library .explorer-title {
+  min-width: 0;
+  justify-self: stretch;
+  text-align: left;
 }
 .night-api-library .explorer-folder {
   color: var(--muted);

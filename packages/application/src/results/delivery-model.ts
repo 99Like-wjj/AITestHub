@@ -41,7 +41,7 @@ export interface ExecutionFactRow {
   ended_at: Date | null;
   resumed_at: Date | null;
   reason: string;
-  provenance: 'local-ai' | 'protocol-synthetic' | 'unknown' | 'legacy-v1';
+  provenance: 'local-ai' | 'unknown' | 'legacy-v1';
   legacy_state: string | null;
   payload: unknown;
   receipt: unknown;

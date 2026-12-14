@@ -28,7 +28,7 @@ apiPreparationAnchorSchema,
 export const claimLocalExecutionInputSchema =
   claimUiExecutionInputSchema.safeExtend({
     executionProvenance: z
-      .enum(['local-ai', 'protocol-synthetic', 'unknown'])
+      .enum(['local-ai', 'unknown'])
       .default('unknown'),
   });
 export const closeUiProgressInputSchema = z.strictObject({
@@ -140,7 +140,6 @@ export const runStatusSchema = z.strictObject({
   totalItems: z.number().int().min(0),
   executionProvenance: z.enum([
     'local-ai',
-    'protocol-synthetic',
     'unknown',
     'platform-api',
   ]),
@@ -220,7 +219,6 @@ export const reportFactsSchema = z.strictObject({
   cleanupState: cleanupStateSchema,
   executionProvenance: z.enum([
     'local-ai',
-    'protocol-synthetic',
     'unknown',
     'platform-api',
   ]),
@@ -384,7 +382,6 @@ export const executionRecordSchema = z.strictObject({
   cleanupState: cleanupStateSchema,
   executionProvenance: z.enum([
     'local-ai',
-    'protocol-synthetic',
     'unknown',
     'platform-api',
   ]),

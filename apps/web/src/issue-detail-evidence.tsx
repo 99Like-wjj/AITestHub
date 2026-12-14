@@ -27,13 +27,6 @@ import { RequirementQuotes } from './requirement-quotes';
 type IssueResultLink = {
   resultId: string;
   revisionId?: string;
-  executionProvenance?:
-    | 'local-ai'
-    | 'protocol-synthetic'
-    | 'unknown'
-    | 'platform-api'
-    | null
-    | undefined;
 };
 type IssueEvidence = z.infer<typeof issueDetailSchema>['evidence'];
 type IssueReviewEvidence = NonNullable<
@@ -350,13 +343,9 @@ export function LinkedResultEvidence({
       title={
         scope?.kind === 'API'
           ? '接口原始执行记录'
-          : link?.executionProvenance === 'protocol-synthetic'
-            ? '合成协议执行记录'
-            : link?.executionProvenance === 'local-ai'
-              ? 'AI 原始测试记录'
-              : scope?.kind === 'UI'
-                ? 'UI 原始测试记录'
-                : '原始测试记录'
+          : scope?.kind === 'UI'
+            ? 'UI 原始测试记录'
+            : '原始测试记录'
       }
       extra={
         link && (

@@ -286,8 +286,8 @@ function ModelCaption({ message }: { message: ConversationMessage }) {
         : (message.modelServiceId ?? '未记录模型标识')}{' '}
       · 配置 r{message.configRevision ?? '未知'}
       {message.effort ? ` · ${message.effort}` : ''}
-      {message.role === 'assistant'
-        ? ` · ${message.status === 'queued' ? '尚无模型响应' : message.executionOrigin === 'fixture' ? '隔离夹具记录' : message.executionOrigin === 'liveProvider' ? '供应商通道记录' : '执行来源未确认'}`
+      {message.role === 'assistant' && message.status === 'queued'
+        ? ' · 尚无模型响应'
         : ''}
       {message.role === 'assistant' &&
       ['failed', 'cancelled', 'interrupted'].includes(message.status)

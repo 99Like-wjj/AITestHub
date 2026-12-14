@@ -385,7 +385,6 @@ export const problemSchema = z.strictObject({
   confirmedIssueId: idSchema.nullable(),
   sourceExecutionProvenance: z.enum([
     'local-ai',
-    'protocol-synthetic',
     'unknown',
     'platform-api',
   ]),
@@ -598,7 +597,7 @@ export const issueVerificationSchema = z.strictObject({
   actorId: idSchema,
   createdAt: timestampSchema,
   executionProvenance: z
-    .enum(['local-ai', 'protocol-synthetic', 'unknown', 'platform-api'])
+    .enum(['local-ai', 'unknown', 'platform-api'])
     .nullable(),
   scopeSnapshot: manualVerificationScopeSchema.nullable().default(null),
 });

@@ -31,7 +31,7 @@ export const uiArchiveInputSchema = z.strictObject({
   productBuild: z.string().max(200).nullable(),
   startedAt: timestampSchema,
   endedAt: timestampSchema,
-  executionProvenance: z.enum(['local-ai','protocol-synthetic','unknown']).default('unknown'),
+  executionProvenance: z.enum(['local-ai','unknown']).default('unknown'),
   items: z.array(archiveEntrySchema).min(1).max(10000),
 }).superRefine((input,context)=>{
   if(Date.parse(input.startedAt)>Date.parse(input.endedAt))

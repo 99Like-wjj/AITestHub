@@ -22,7 +22,7 @@ export function registerAuxiliaryTools(
     const disclosure = await auxiliary.confirmationDisclosure(actor, input);
     return {
       reason: 'impact',
-      summary: `允许本次已预检资料发送到 ${'schemaVersion' in disclosure.model ? disclosure.model.serviceName + ' / ' + disclosure.model.modelDisplayName + ' · ' + disclosure.model.protocol : disclosure.model.provider + ' / ' + disclosure.model.modelId}（配置修订${'schemaVersion' in disclosure.model ? disclosure.model.serviceRevision : disclosure.model.configRevision}）；${input.dataScope === 'syntheticPublicOnly' ? '声明为合成/公开资料' : '声明为已授权相关内部测试资料'}，结果仅为建议，不修改正式业务。`,
+      summary: `允许本次已预检资料发送到 ${'schemaVersion' in disclosure.model ? disclosure.model.serviceName + ' / ' + disclosure.model.modelDisplayName + ' · ' + disclosure.model.protocol : disclosure.model.provider + ' / ' + disclosure.model.modelId}（配置修订${'schemaVersion' in disclosure.model ? disclosure.model.serviceRevision : disclosure.model.configRevision}）；${input.dataScope === 'syntheticPublicOnly' ? '声明仅含公开资料或人工构造的样例' : '声明为已授权相关内部测试资料'}，结果仅为建议，不修改正式业务。`,
       scope: {
         purpose: input.purpose,
         dataScope: input.dataScope,

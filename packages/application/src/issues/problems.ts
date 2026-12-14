@@ -172,8 +172,7 @@ interface ProblemRow {
   created_at: Date;
   updated_at: Date;
   issue_id: string | null;
-  execution_provenance:
-    'local-ai' | 'protocol-synthetic' | 'unknown' | 'platform-api';
+  execution_provenance: 'local-ai' | 'unknown' | 'platform-api';
 }
 const problemSelect = `SELECT p.*,l.issue_id,r.execution_provenance FROM app.problem_candidates p JOIN app.runs r ON r.id=p.run_id LEFT JOIN app.issue_problem_links l ON l.problem_id=p.id`;
 const dto = (row: ProblemRow): Problem =>

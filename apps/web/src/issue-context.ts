@@ -15,12 +15,6 @@ export const issueSourceLabels = {
   extraFinding: '其他人工发现',
 } as const;
 
-export const problemExecutionProvenanceLabels = {
-  'local-ai': '本地AI执行来源',
-  'protocol-synthetic': '合成协议来源，非真实UI执行',
-  unknown: '执行来源未确认',
-  'platform-api': '平台接口执行来源',
-} as const;
 export type IssueNavigation = z.infer<
   typeof assetNavigationSchema
 >['requirements'];

@@ -40,7 +40,6 @@ import {
   severityLabels,
   problemStateLabels,
   issueSourceLabels,
-  problemExecutionProvenanceLabels,
 } from './issue-context';
 import type { IssueNavigation } from './issue-context';
 import {
@@ -1358,18 +1357,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                       },
                       {
                         title: '来源',
-                        render: (r) => (
-                          <>
-                            <Tag>{issueSourceLabels[r.source]}</Tag>
-                            <div className="caption">
-                              {
-                                problemExecutionProvenanceLabels[
-                                  r.sourceExecutionProvenance
-                                ]
-                              }
-                            </div>
-                          </>
-                        ),
+                        render: (r) => <Tag>{issueSourceLabels[r.source]}</Tag>,
                       },
                       { title: '决定说明', render: (r) => r.decisionNote },
                     ]}

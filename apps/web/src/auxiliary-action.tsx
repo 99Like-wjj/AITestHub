@@ -39,7 +39,7 @@ const stateLabels = {
   unknown: '结果未知',
 };
 const scopeLabels = {
-  syntheticPublicOnly: '仅合成或公开资料',
+  syntheticPublicOnly: '仅公开资料或人工构造的样例',
   authorizedRelevantTestData: '本人已获授权的相关内部测试资料',
 };
 type Result = z.infer<typeof auxiliaryResultSchema>;
@@ -356,7 +356,7 @@ export function AuxiliaryAction({
               <InlineNotice title="这是原任务的资料与结果；不代表当前新草稿或新修改已完成分析。" />
             )}
             <Typography.Text type="secondary">
-              来源：{task.task.executionOrigin}；任务 {task.task.id}
+              任务 {task.task.id}
             </Typography.Text>
             {task.task.errorCode && (
               <Alert

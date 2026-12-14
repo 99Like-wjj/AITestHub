@@ -103,7 +103,7 @@ export class ConversationReferences {
         )
           throw new DomainError(
             'PRECONDITIONS_MISSING',
-            '所选历史已声明包含相关内部测试资料，不能改标为合成/公开资料。',
+            '所选历史已声明包含相关内部测试资料，不能改为仅含公开资料或人工构造的样例。',
             422,
           );
         const candidates = new Set<string>();

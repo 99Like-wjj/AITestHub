@@ -85,7 +85,7 @@ const scopesText = (scopes: string[]) =>
   scopes
     .map((scope) =>
       scope === 'syntheticPublicOnly'
-        ? '合成与公开资料'
+        ? '公开资料或人工构造的样例'
         : '已授权的相关内部测试资料',
     )
     .join('、');

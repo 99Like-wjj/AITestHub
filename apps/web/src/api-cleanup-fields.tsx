@@ -222,7 +222,7 @@ export function ApiCleanupFields({
                           rows={3}
                           disabled={disabled}
                           value={step.requiredTargetsText}
-                          placeholder={'extract.createdId\ncase.syntheticId'}
+                          placeholder={'extract.createdId\ncase.orderId'}
                           onChange={(event) =>
                             update(step.cleanupStepId, {
                               requiredTargetsText: event.target.value,

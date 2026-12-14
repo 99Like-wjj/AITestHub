@@ -700,7 +700,10 @@ export function AgentSchedules() {
                 >
                   <Select
                     options={[
-                      { value: 'syntheticPublicOnly', label: '合成/公开资料' },
+                      {
+                        value: 'syntheticPublicOnly',
+                        label: '公开资料或人工构造的样例',
+                      },
                       {
                         value: 'authorizedRelevantTestData',
                         label: '已获准的相关内部资料',

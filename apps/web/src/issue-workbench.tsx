@@ -186,9 +186,6 @@ function VerificationBody({
           查看当次附件 {i + 1}
         </Button>
       ))}
-      {verification.executionProvenance === 'protocol-synthetic' && (
-        <p className="caption">合成协议记录，非真实 UI 执行。</p>
-      )}
       {verification.runId && (
         <a
           href={

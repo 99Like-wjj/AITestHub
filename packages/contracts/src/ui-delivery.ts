@@ -440,7 +440,6 @@ export const uiExecutionFactSchema = z
     reason: z.string().max(4000),
     provenance: z.enum([
       'local-ai',
-      'protocol-synthetic',
       'unknown',
       'legacy-v1',
     ]),
@@ -616,7 +615,7 @@ export const uiDeliveryStatusSchema = z.strictObject({
   rowVersion: persistedRowVersionSchema,
   headRowVersion: persistedRowVersionSchema.nullable(),
   executionState: runStateSchema,
-  executionProvenance: z.enum(['local-ai', 'protocol-synthetic', 'unknown']),
+  executionProvenance: z.enum(['local-ai', 'unknown']),
   endedAt: timestampSchema.nullable(),
   ledgerVersion: ledgerVersionSchema,
   ledgerDigest: sha256Schema,

@@ -266,9 +266,6 @@ export function OverviewPage({
                   run.name,
                   run.environment.name,
                   formatBeijingTime(run.startedAt ?? run.createdAt, true),
-                  run.executionProvenance === 'protocol-synthetic'
-                    ? '合成协议结果，非真实 UI 执行'
-                    : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -296,15 +293,6 @@ export function OverviewPage({
                     {run.deliveryStatus === 'incomplete' ? ' · 待补传' : ''}
                   </small>
                 </span>
-                {run.executionProvenance === 'protocol-synthetic' && (
-                  <span
-                    className="night-provenance-note"
-                    title="合成协议结果，非真实 UI 执行"
-                    aria-label="合成协议结果，非真实 UI 执行"
-                  >
-                    合成
-                  </span>
-                )}
                 <RunRate run={run} />
                 <span
                   className={

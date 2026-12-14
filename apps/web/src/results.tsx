@@ -3,7 +3,6 @@ import {
   SearchOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { problemExecutionProvenanceLabels } from './issue-context';
 import { compactSelectAlign } from './compact-select';
 import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useRef, useState } from 'react';
@@ -892,10 +891,9 @@ export function ResultsPage({
                   children: <DeliveryStatusTag status={run.deliveryStatus} />,
                 },
                 {
-                  key: 'origin',
-                  label: '执行来源',
-                  children:
-                    problemExecutionProvenanceLabels[run.executionProvenance],
+                  key: 'kind',
+                  label: '测试类型',
+                  children: run.kind === 'API' ? '接口测试' : 'UI 测试',
                 },
                 {
                   key: 'report',

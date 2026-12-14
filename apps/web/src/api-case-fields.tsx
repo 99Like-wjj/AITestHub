@@ -681,7 +681,7 @@ export function ApiCaseFields({
           />
           <Input
             aria-label={`用例变量 ${index + 1} JSON值`}
-            placeholder='JSON值，如 2、"synthetic"、true'
+            placeholder='JSON值，如 2、"example"、true'
             value={entry.valueText}
             disabled={disabled}
             onChange={(event) =>

@@ -106,12 +106,6 @@ const sourceLabels = {
   debug: '调试',
   uiArchive: '本地独立归档',
 } as const;
-const provenanceLabels = {
-  'local-ai': '本地 AI 执行',
-  'protocol-synthetic': '合成协议执行',
-  unknown: '执行来源未确认',
-  'platform-api': '平台接口 Worker',
-} as const;
 const resultStatus = (item: Item) =>
   item.result?.reportedOutcome ?? 'notReported';
 function frozenDirectory(item: Item) {
@@ -1118,15 +1112,12 @@ export function ReportWorkbench({
                 : '接口测试报告'}
           </Typography.Title>
           <span className="report-workbench-meta">
-            <span
-              className="night-short-label"
-              title={
-                facts.environmentName ?? sourceLabels[facts.scope.sourceType]
-              }
-            >
-              {facts.environmentName ?? sourceLabels[facts.scope.sourceType]}
-            </span>
-            <span>{provenanceLabels[facts.executionProvenance]}</span>
+            {facts.environmentName && (
+              <span className="night-short-label" title={facts.environmentName}>
+                {facts.environmentName}
+              </span>
+            )}
+            <span>{sourceLabels[facts.scope.sourceType]}</span>
             <DeliveryStatusTag status={facts.deliveryStatus} />
           </span>
         </div>

@@ -1,15 +1,6 @@
 import { nightTablePagination } from './table-pagination';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Skeleton,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, Button, Card, Skeleton, Space, Table, Typography } from 'antd';
 import { z } from 'zod';
 import { idSchema } from '../../../packages/contracts/src/base';
 import {
@@ -21,7 +12,6 @@ import { api, describeError } from './api';
 import {
   useRequirementMetadata,
   issueSourceLabels,
-  problemExecutionProvenanceLabels,
   type IssueMember,
   type IssueNavigation,
 } from './issue-context';
@@ -333,13 +323,6 @@ export function IssueDetailPanel({
               <ProblemStateTag state={problem.problem.state} />
 
               <IssueSeverityTag severity={problem.problem.suggestedSeverity} />
-              <Tag>
-                {
-                  problemExecutionProvenanceLabels[
-                    problem.problem.sourceExecutionProvenance
-                  ]
-                }
-              </Tag>
             </Space>
             <div className="divider" />
             <h3>问题描述</h3>

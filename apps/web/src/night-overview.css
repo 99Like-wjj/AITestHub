@@ -248,11 +248,6 @@
   padding: 9px 0;
   gap: 11px;
 }
-.night-provenance-note {
-  color: var(--warning);
-  font-size: 11px;
-  white-space: nowrap;
-}
 .night-scope {
   display: flex;
   justify-content: space-between;
