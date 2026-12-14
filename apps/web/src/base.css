@@ -20,19 +20,16 @@ select {
   font: inherit;
   color: inherit;
 }
-button,
-a,
-select,
-input,
-textarea {
-  outline-offset: 4px;
-}
-button:focus-visible,
-a:focus-visible,
-select:focus-visible,
-input:focus-visible,
-textarea:focus-visible {
+/* Let a composite control put the focus indicator on its visible frame. */
+:where(input, select, textarea):focus-visible {
   outline: 2px solid var(--accent);
+}
+:where(
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='file']
+):focus-visible {
+  outline-offset: 2px;
 }
 button {
   cursor: pointer;

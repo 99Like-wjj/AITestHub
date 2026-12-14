@@ -291,16 +291,20 @@
   border: 1px solid var(--edge);
   transition:
     border-color 0.19s,
-    background 0.22s,
-    box-shadow 0.22s;
+    background 0.22s;
 }
 .night-auth .auth-entry:hover {
   border-color: color-mix(in srgb, var(--glow) 48%, var(--edge));
 }
-.night-auth .auth-entry:focus-within {
+.night-auth .auth-entry:has(> input:focus) {
   color: var(--key);
   border-color: var(--key);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--key) 12%, transparent);
+}
+@media (forced-colors: active) {
+  .night-auth .auth-entry:has(> input:focus) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 .night-auth input {
   width: 100%;
@@ -334,6 +338,9 @@
   color: var(--quiet);
   margin-right: -7px;
   flex: none;
+}
+.night-auth .eye:focus-visible {
+  outline-offset: -2px;
 }
 .night-auth .auth-link {
   color: var(--key);
@@ -413,7 +420,7 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.night-auth .invalid .auth-entry {
+.night-auth .auth-group.invalid .auth-entry {
   border-color: var(--alert);
 }
 .night-auth .invalid .auth-error {
@@ -589,9 +596,6 @@
 .night-auth .auth-notice[role='alert'] {
   color: var(--alert);
   overflow-wrap: anywhere;
-}
-.night-auth button:focus-visible {
-  outline: 2px solid var(--key);
 }
 .night-auth .auth-panel[data-view='login'] h1 {
   color: var(--ink);
