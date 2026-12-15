@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ModelAuthScheme } from '../../contracts/src/model-protocol.js';
-import { resolveModelEndpoint } from './model-endpoint.js';
+import { isWireModelName, resolveModelEndpoint } from './model-endpoint.js';
 import type { ModelContent } from '../../contracts/src/model-content.js';
 import { serializeModelContent } from './model-content.js';
 import {
@@ -393,7 +393,7 @@ export class OpenAiCompatibleAdapter {
       (options.contextLimit !== undefined &&
         (!Number.isSafeInteger(options.contextLimit) ||
           options.contextLimit < 1)) ||
-      !/^[A-Za-z0-9_.:/-]{1,200}$/.test(options.model)
+      !isWireModelName(options.model)
     ) {
       throw new ModelAdapterError(
         'INVALID_CONFIGURATION',

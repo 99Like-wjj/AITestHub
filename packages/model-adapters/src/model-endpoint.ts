@@ -44,3 +44,13 @@ export function resolveModelEndpoint(
     throw new Error('模型地址必须保持原服务来源且不能包含认证、查询或片段。');
   return endpoint;
 }
+
+// Gateway aliases may contain spaces inside a JSON model field. This rule
+// does not apply to request IDs, URL components or authentication headers.
+export function isWireModelName(value: string): boolean {
+  return (
+    value.length <= 200 &&
+    value.trim() === value &&
+    /^[A-Za-z0-9_.:/ -]+$/.test(value)
+  );
+}

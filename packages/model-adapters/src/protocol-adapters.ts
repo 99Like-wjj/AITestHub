@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ModelProtocol } from '../../contracts/src/model-protocol.js';
-import { resolveModelEndpoint } from './model-endpoint.js';
+import { isWireModelName, resolveModelEndpoint } from './model-endpoint.js';
 import {
   createModelBudgetCalibration,
   estimateModelBudget,
@@ -118,7 +118,7 @@ class TypedProtocolAdapter implements NativeModelAdapter {
       (options.contextLimit !== undefined &&
         (!Number.isSafeInteger(options.contextLimit) ||
           options.contextLimit < 1)) ||
-      !/^[A-Za-z0-9_.:/-]{1,200}$/.test(this.model)
+      !isWireModelName(this.model)
     )
       throw new ModelAdapterError(
         'INVALID_CONFIGURATION',
