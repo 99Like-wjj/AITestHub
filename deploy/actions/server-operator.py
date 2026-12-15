@@ -14,6 +14,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -259,36 +260,6 @@ try {
   if(cfg.action==='enter') {await service.begin(cfg.operationId,'CODE_ONLY_ACTIONS_RELEASE');await service.waitUntilDrained(cfg.operationId,30000);}
   else {const current=await service.status();if(current.operation_id===cfg.operationId)await service.release(cfg.operationId);else assert.equal(current.phase,'idle');}
   console.log(JSON.stringify({maintenance:await service.status(),active:await service.activeWork()}));
-} finally {await db.close();}
-"""
-
-BACKUP_REQUEST = r"""
-import {createDatabaseFromEnvironment} from './dist/packages/persistence/src/config.js';
-import {BackupJobService} from './dist/packages/application/src/recovery/jobs.js';
-const db=await createDatabaseFromEnvironment();
-try {const receipt=await new BackupJobService(db).requestInternal('upgrade');console.log(JSON.stringify({backupId:receipt.id}));}
-finally {await db.close();}
-"""
-
-BACKUP_STATUS = r"""
-import {createDatabaseFromEnvironment} from './dist/packages/persistence/src/config.js';
-const db=await createDatabaseFromEnvironment();
-try {const row=(await db.query('SELECT state FROM app.product_backups WHERE id=$1',[cfg.backupId])).rows[0];console.log(JSON.stringify({state:row?.state??'missing'}));}
-finally {await db.close();}
-"""
-
-BACKUP_VERIFY = r"""
-import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-import {createDatabaseFromEnvironment} from './dist/packages/persistence/src/config.js';
-import {BackupFiles} from './dist/packages/application/src/recovery/backup-files.js';
-const db=await createDatabaseFromEnvironment();
-try {
-  assert.equal((await db.query('SELECT state FROM app.product_backups WHERE id=$1',[cfg.backupId])).rows[0]?.state,'complete');
-  const key=Buffer.from((await readFile(process.env.AITESTHUB_BACKUP_KEY_FILE,'utf8')).trim(),'hex');
-  const files=new BackupFiles(process.env.AITESTHUB_BACKUP_DIRECTORY,key),manifest=await files.read(cfg.backupId);
-  await files.verify(manifest);
-  assert.deepEqual(Object.fromEntries(manifest.versions.migrations.map(row=>[row.version,row.checksum])),cfg.migrations);
-  console.log(JSON.stringify({verified:true}));
 } finally {await db.close();}
 """
 
@@ -584,7 +555,7 @@ class Operator:
             trusted(directory, True, True)
             path = directory / "state.json"
             if not os.path.lexists(path):
-                # The operator persists preflight state before tagging an image.
+                # The operator persists preflight state before staging a release.
                 continue
             require(trusted(path, private=True).st_size <= 2 * 1024 * 1024, "ROLLBACK_HISTORY_REJECTED")
             record = decode_json(path.read_bytes())
@@ -705,17 +676,13 @@ class Operator:
         removal["removedReferences"].append(reference)
 
     def retire_old_rollbacks(self, previous_image, previous_reference, previous_runtime, runtime):
-        if previous_image == self.candidate_daemon_id:
-            return {"status": "unchanged", "reason": "SAME_APPLICATION_IMAGE"}
-        removal = {"status": "complete", "keptImageIds": [self.candidate_daemon_id, previous_image],
+        removal = {"status": "complete", "keptImageIds": [self.candidate_daemon_id],
                    "removedReferences": [], "skippedImages": []}
-        previous_tag = ROLLBACK_TAG_PREFIX + self.request["operationId"]
         try:
             require(self.http("/api/v1/health/ready") == 200 and self.system("is-active", self.cfg["opsUnit"]) == "active"
                     and self.active_runtime() == runtime, "ROLLBACK_RETENTION_BASELINE_CHANGED")
             require(self.roles()["api"]["Image"] == self.candidate_daemon_id, "ROLLBACK_RETENTION_BASELINE_CHANGED")
-            require(self.local_image(previous_tag)["Id"] == previous_image
-                    and self.local_image(previous_reference)["Id"] == previous_image, "PREVIOUS_RELEASE_IMAGE_UNAVAILABLE")
+            require(self.local_image(previous_reference)["Id"] == previous_image, "PREVIOUS_RELEASE_IMAGE_UNAVAILABLE")
             trusted(previous_runtime, True)
             trusted(previous_runtime / "app", True)
             trusted(previous_runtime / "node")
@@ -726,7 +693,11 @@ class Operator:
             trusted(previous_environment, private=True)
             previous_images = set(self.docker(self.compose_args(["*"], str(previous_environment)) + ["config", "--images"]).splitlines())
             require(previous_reference in previous_images, "PREVIOUS_RELEASE_REFERENCE_CHANGED")
+            previous_images.discard(previous_reference)
             superseded, references, protected, runtimes = self.rollback_history()
+            expected_registry = "ghcr.io/" + self.cfg["repository"].lower() + "@sha256:"
+            if previous_reference.startswith(expected_registry) and re.fullmatch(r"[a-f0-9]{64}", previous_reference[len(expected_registry):]):
+                references[previous_image].add(previous_reference)
             for image_id in sorted((superseded & self.local_image_ids()) - set(removal["keptImageIds"])):
                 if image_id in protected:
                     removal["skippedImages"].append({"imageId": image_id, "reason": "UNRESOLVED_OPERATION_REFERENCE"})
@@ -754,6 +725,23 @@ class Operator:
                 if image_id in self.local_image_ids():
                     require(not self.local_image_aliases(self.local_image(image_id)), "ROLLBACK_IMAGE_REFERENCES_CHANGED")
                     self.remove_rollback_reference(removal, image_id, image_id, set(), image_references, previous_images)
+            # Only remove the two frozen executable paths of this exact prior release.
+            # Keep release.json for audit. Never recurse through the release root.
+            if (previous_image not in protected and previous_runtime != runtime
+                    and previous_runtime.parent == Path(self.cfg["releaseRoot"])
+                    and re.fullmatch(r"actions-[a-f0-9]{12}-[a-f0-9]{12}-" + CANONICAL_UUID, previous_runtime.name)
+                    and self.active_runtime() == runtime and str(previous_runtime) not in self.runtime_image_references()):
+                trusted(previous_runtime / "release.json")
+                proof = decode_json((previous_runtime / "release.json").read_bytes())
+                validate_release(proof)
+                require(proof["repository"] == self.cfg["repository"] and proof["imageRef"] == previous_reference
+                        and sha_file(previous_runtime / "node") == proof["nodeSha256"], "OLD_RUNTIME_PROOF_CHANGED")
+                require(not any(path == previous_runtime or previous_runtime in path.parents
+                                for path in (Path(line.split()[4]) for line in Path("/proc/self/mountinfo").read_text().splitlines())),
+                        "OLD_RUNTIME_MOUNTED")
+                shutil.rmtree(previous_runtime / "app")
+                (previous_runtime / "node").unlink()
+                removal["retiredRuntime"] = previous_runtime.name
             if removal["skippedImages"]:
                 removal["status"] = "complete-with-protected"
         except Exception as error:
@@ -817,23 +805,19 @@ class Operator:
             self.docker(["rm", export])
         return destination
 
-    def backup(self):
-        self.persist("backup-requesting", backupRequestedAfter=datetime.datetime.now(datetime.timezone.utc).isoformat())
-        receipt = self.node(BACKUP_REQUEST)
-        match(receipt.get("backupId"), r"[a-f0-9-]{36}", "BACKUP_RECEIPT_REJECTED")
-        self.persist("backup-waiting", backupId=receipt["backupId"])
-        end = time.monotonic() + 600
-        while time.monotonic() < end:
-            status = self.node(BACKUP_STATUS, {"backupId": receipt["backupId"]})
-            if status["state"] == "complete":
-                break
-            require(status["state"] in ["queued", "preparing"], "PRODUCT_BACKUP_FAILED")
-            time.sleep(1)
-        else:
-            raise Rejected("PRODUCT_BACKUP_NOT_COMPLETE")
-        verified = self.node(BACKUP_VERIFY, {"backupId": receipt["backupId"]}, 180)
-        require(verified.get("verified") is True, "BACKUP_NOT_AUTHENTICATED")
-        self.persist("backup-authenticated", backupAuthenticated=True)
+    def data_bindings(self):
+        # Resolve the storage service through this exact Compose project.
+        database = self.cfg["containers"]["database"]
+        storage = self.docker(self.compose_args([]) + ["ps", "-q", "seaweedfs"])
+        match(storage, r"[0-9a-f]{12,64}", "OBJECT_STORE_UNAVAILABLE")
+        bindings = []
+        for container, destination in [(database, "/var/lib/postgresql"), (storage, "/data")]:
+            row = decode_json(self.docker(["inspect", container]))[0]
+            mounts = [m for m in row["Mounts"] if m["Destination"] == destination]
+            require(row["State"]["Running"] and len(mounts) == 1 and mounts[0]["Type"] == "volume"
+                    and mounts[0]["RW"] and mounts[0].get("Name"), "PERSISTENT_VOLUME_REQUIRED")
+            bindings.append((row["Id"], mounts[0]["Name"], mounts[0]["Source"]))
+        return bindings
 
     def compare_roles(self, before, after, expected):
         require(all(item["Image"] == expected for item in after.values()), "APPLICATION_IMAGE_MISMATCH")
@@ -876,6 +860,7 @@ class Operator:
         previous = self.roles()
         require(self.http("/api/v1/health/ready") == 200, "APPLICATION_NOT_READY")
         require(self.system("is-active", self.cfg["opsUnit"]) == "active", "OPS_NOT_ACTIVE")
+        bindings = self.data_bindings()
         old_runtime = self.runtime
         env_path, dropin_path = Path(self.cfg["cloudEnv"]), Path(self.cfg["opsDropIn"])
         ordinary(env_path)
@@ -894,15 +879,11 @@ class Operator:
         self.persist("preflight-safe", oldImageId=previous["api"]["Image"], opsDropinLayout=ops_layout)
         try:
             self.pull()
-            if self.candidate_daemon_id != previous["api"]["Image"]:
-                self.docker(["tag", previous["api"]["Image"], ROLLBACK_TAG_PREFIX + self.request["operationId"]])
             destination = self.stage()
             new_dropin = self.dropin(destination, ops_layout)
             self.persist("candidate-staged", daemonImageId=self.candidate_daemon_id)
-            self.backup()
         except Exception:
-            unknown_backup = self.state["phase"] == "backup-requesting" and not self.state.get("backupId")
-            self.persist("failed-before-application-switch", failedPhase=self.state["phase"], released=False, applicationChanged=False, rollbackPerformed=False, backupResultUnknown=unknown_backup, requiresManualRecovery=unknown_backup)
+            self.persist("failed-before-application-switch", failedPhase=self.state["phase"], released=False, applicationChanged=False, rollbackPerformed=False, backupResultUnknown=False, requiresManualRecovery=False)
             return self.state
         entered = stopped = switched = released = False
         new_env = None
@@ -923,6 +904,7 @@ class Operator:
             require(env_path.read_bytes() == old_env and dropin_path.read_bytes() == old_dropin, "CONFIGURATION_CHANGED_DURING_RELEASE")
             selected = self.release["imageRef"].encode()
             new_env = re.sub(rb"^AITESTHUB_APP_IMAGE=.*$", b"AITESTHUB_APP_IMAGE=" + selected, old_env, flags=re.M)
+            require(self.data_bindings() == bindings, "DATA_BINDINGS_CHANGED")
             switched = True
             self.write(env_path, new_env)
             phase = "starting-api"
@@ -945,6 +927,7 @@ class Operator:
             self.compare_roles(previous, self.roles(), self.candidate_daemon_id)
             require(self.tree_digest(private / "secrets") == secrets and self.tree_digest(private / "configuration") == configuration, "PRIVATE_CONFIGURATION_CHANGED")
             require(self.proxy_snapshot() == proxy, "PROXY_CHANGED")
+            require(self.data_bindings() == bindings, "DATA_BINDINGS_CHANGED")
             final = self.snapshot()
             require(final["modelDigest"] == before["modelDigest"] and final["migrations"] == before["migrations"] and final["counts"]["ledger"] == at_fence["counts"]["ledger"], "FINAL_CONTROL_STATE_CHANGED")
             require(self.active_runtime() == destination and self.system("is-active", self.cfg["opsUnit"]) == "active", "OPS_RUNTIME_NOT_ACTIVE")
@@ -954,7 +937,7 @@ class Operator:
             require(released_state["maintenance"]["phase"] == "idle", "MAINTENANCE_RELEASE_FAILED")
             released = True
             self.wait_http("/api/v1/health/ready", 200)
-            self.persist("complete", released=True, ready=True, rollbackPerformed=False, requiresManualRecovery=False)
+            self.persist("complete", released=True, ready=True, dataBindingsVerified=True, rollbackPerformed=False, requiresManualRecovery=False)
         except Exception:
             restored = False
             try:
