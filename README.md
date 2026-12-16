@@ -3,7 +3,7 @@
   <a href="docs/readme/brand-horizontal-dark.png#gh-dark-mode-only"><img src="docs/readme/brand-horizontal-dark.png" width="400" alt="AITestHub"></a>
 </h1>
 
-<p align="center"><a href="./README.en.md">English</a> · <a href="https://43.140.215.129/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
+<p align="center"><a href="./README.en.md">English</a> · <a href="https://62.234.98.195/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
 
 AITestHub 是面向产品、测试和开发团队的开源测试协作平台。产品和测试围绕同一版需求核对用例与结果，开发从缺陷找到失败证据，提交修复后跟进复测。AI 可以参与资料分析、用例设计与修订、浏览器测试和结果整理，平台负责接口回归并保存每轮记录。
 
