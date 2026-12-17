@@ -170,7 +170,12 @@ export function modelTools(tools: BindToolsInput[]): ModelTool[] {
           function: {
             name: candidate.name,
             description: candidate.description,
-            parameters: toJsonSchema(candidate.schema, { io: 'input' }),
+            // Use the matching Zod converter so the recursive flow preprocessor
+            // is represented by its guarded input schema, not a transform.
+            parameters:
+              candidate.schema instanceof z.ZodType
+                ? z.toJSONSchema(candidate.schema, { io: 'input' })
+                : toJsonSchema(candidate.schema, { io: 'input' }),
           },
         }
       : convertToOpenAITool(candidate);

@@ -27,6 +27,7 @@ services:
     command: [node, dist/apps/ai-worker/src/main.js]
     depends_on: { api: { condition: service_healthy } }
     environment:
+      AITESTHUB_MODEL_TOOL_PROFILES: ${AITESTHUB_MODEL_TOOL_PROFILES:-}
       DB_HOST: postgres
       DB_PORT: '5432'
       AITESTHUB_DB_PASSWORD_FILE: /run/secrets/postgres_app_password

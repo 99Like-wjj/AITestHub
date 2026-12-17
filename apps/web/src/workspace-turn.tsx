@@ -28,6 +28,38 @@ type ToolEvent = Extract<AiTaskEvent, { type: 'ai.tool' }>['payload'];
 type ToolState = ToolEvent['state'];
 type ToolFailure = NonNullable<ToolEvent['failure']>;
 
+function hasCorrectedReturn(
+  events: readonly AiTaskEvent[],
+  declined: { id: string; name: string; operation?: string | undefined },
+) {
+  let seen = false;
+  let correcting = false;
+  for (const event of events) {
+    if (
+      event.type === 'ai.tool' &&
+      event.payload.invocationId === declined.id
+    ) {
+      seen = event.payload.state === 'notDispatched';
+      continue;
+    }
+    if (!seen) continue;
+    if (event.type === 'ai.toolSelection') {
+      if (event.payload.recovery !== 'correction') return false;
+      correcting = true;
+    }
+    if (
+      correcting &&
+      event.type === 'ai.tool' &&
+      event.payload.state === 'completed' &&
+      !event.payload.unknownEffect &&
+      event.payload.name === declined.name &&
+      event.payload.operation === declined.operation
+    )
+      return true;
+  }
+  return false;
+}
+
 export interface WorkspaceTurnProps {
   taskId: string;
   current: boolean;
@@ -114,7 +146,14 @@ const toolFailureReasons: Record<NonNullable<ToolFailure['reason']>, string> = {
     '文件类型不支持。可读取 Markdown、纯文本、PDF 和 Office 文档。',
   invalidUtf8Text: '文件内容不是有效的 UTF-8 文本。',
   documentSizeLimit: '文件超过读取上限，请拆分后再读。',
-  toolNotDispatched: '模型请求的工具没有在本步开放。',
+  toolNotDispatched: '该操作本步未加载，未执行。',
+  toolUnavailable: '没有可用的对应操作，未执行。',
+  invalidToolArguments: '这次请求的参数未通过校验。',
+  toolPermissionDenied: '当前权限或任务范围不允许执行该操作。',
+  toolDependencyUnresolved:
+    '同批有操作未通过检查，为避免错误写入，已暂缓此项。',
+  toolDefinitionUnavailable: '当前模型无法加载这个工具的参数定义。',
+  useApiAutomation: '此入口只查询 UI 用例。接口用例请使用接口自动化查询。',
 };
 const documentReadErrors: Partial<Record<ToolFailure['code'], string>> = {
   FORBIDDEN: '当前任务无权读取此文件。',
@@ -333,7 +372,7 @@ export function WorkspaceTurn({
     failedTools.some((tool) => tool.unknownEffect) ||
     taskNotices?.hasUnknownToolEffects === true;
   const hasFailedTools =
-    failedTools.some((tool) => tool.state === 'failed') ||
+    failedTools.length > 0 ||
     taskNotices?.hasFailedTools === true ||
     hasUnknownToolEffects;
   const status = task?.status ?? taskStatus ?? messageStatus;
@@ -343,9 +382,49 @@ export function WorkspaceTurn({
   const stopped = status === 'cancelled';
   const interrupted = status === 'interrupted';
   const failed = status === 'failed';
-  const toolSelectionFailed =
-    task?.errorCode === 'INVALID_MODEL_OUTPUT' &&
-    failedTools.some((tool) => tool.failure?.reason === 'toolNotDispatched');
+  const provider = task?.errorDetails;
+  const reason =
+    provider?.providerType === 'rate_limit_error' ||
+    provider?.httpStatus === 429
+      ? '模型服务限流，本轮未完成。'
+      : task?.errorCode === 'CONTEXT_BUDGET_EXCEEDED'
+        ? '模型请求超出可用容量，请缩小范围。'
+        : task?.errorCode === 'INVALID_MODEL_OUTPUT'
+          ? '模型未能生成有效的工具请求，本轮未完成。'
+          : provider?.httpStatus
+            ? '模型服务返回 HTTP ' + provider.httpStatus + '，本轮未完成。'
+            : interrupted
+              ? '本轮回复未完成。生成过程已中断。'
+              : '本轮回复未完成。';
+  const outcomeSummary = tools.length
+    ? [
+        ['已完成', 'completed'],
+        ['失败', 'failed'],
+        ['未执行', 'notDispatched'],
+        ['待确认', 'waitingConfirmation'],
+        ['待核实', 'started'],
+      ]
+        .flatMap(([label, state]) => {
+          const n = tools.filter((t) =>
+            t.unknownEffect ? state === 'started' : t.state === state,
+          ).length;
+          return n ? [label + ' ' + n + ' 项'] : [];
+        })
+        .join('，')
+    : '';
+  const lastDeclined = failedTools.at(-1);
+  const lastIssue = lastDeclined?.failure;
+  // A later return by the same tool is observable. It does not establish that
+  // both requests targeted the same object or that a business write succeeded.
+  const returnedAfterCorrection =
+    status === 'completed' &&
+    failedTools.length === 1 &&
+    lastDeclined?.state === 'notDispatched' &&
+    lastIssue?.reason === 'invalidToolArguments' &&
+    hasCorrectedReturn(events, lastDeclined);
+  const actionHint = lastIssue?.reason
+    ? toolFailureReasons[lastIssue.reason]
+    : null;
   const unknown = status === 'unknown';
   const stopping = status === 'cancelling';
   const legacyProjection =
@@ -453,7 +532,7 @@ export function WorkspaceTurn({
                       <li key={row.key} className="caption">
                         {row.mode === 'summary'
                           ? '已停止请求工具，整理已取得的结果。'
-                          : '正在纠正本步的工具选择。'}
+                          : '已请求模型调整工具调用。'}
                       </li>
                     );
                   if (row.kind !== 'tool') return null;
@@ -658,9 +737,13 @@ export function WorkspaceTurn({
               ? '已停止生成。'
               : unknown || hasUnknownToolEffects
                 ? '业务结果未知，请先核对原任务与回执。'
-                : toolSelectionFailed
-                  ? '本轮回复未完成。当前步骤的工具未派发。'
-                  : '本轮回复未完成。'}
+                : reason}
+            {outcomeSummary && (
+              <span className="caption">
+                {' '}
+                工具记录中{outcomeSummary}。{actionHint}
+              </span>
+            )}
           </span>
           <span className="workspace-turn-actions">
             <button
@@ -725,11 +808,25 @@ export function WorkspaceTurn({
       {hasFailedTools &&
         !replyCoverage &&
         !(failed || interrupted || unknown || stopped) && (
-          <div className="workspace-turn-notice is-warning" role="alert">
+          <div
+            className={
+              returnedAfterCorrection
+                ? 'workspace-turn-notice'
+                : 'workspace-turn-notice is-warning'
+            }
+            role={returnedAfterCorrection ? 'status' : 'alert'}
+          >
             <span>
               {hasUnknownToolEffects
                 ? '有工具的业务结果未知，请查询原回执，不自动重放。'
-                : '有工具未完成；回复结束不代表该业务已完成。'}
+                : returnedAfterCorrection
+                  ? '有一次请求因参数错误未执行。模型调整后，该工具已返回结果。'
+                  : outcomeSummary
+                    ? '工具记录中' +
+                      outcomeSummary +
+                      '。' +
+                      (actionHint ?? '请展开过程核对未完成项。')
+                    : '有工具未完成，请展开过程核对。'}
             </span>
             <button
               type="button"

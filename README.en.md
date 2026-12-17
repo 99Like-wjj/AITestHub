@@ -3,7 +3,7 @@
   <a href="docs/readme/brand-horizontal-dark.png#gh-dark-mode-only"><img src="docs/readme/brand-horizontal-dark.png" width="400" alt="AITestHub"></a>
 </h1>
 
-<p align="center"><a href="./README.md">简体中文</a> · <a href="https://43.140.215.129/">Online demo</a> · <a href="#data-flow">Data flow</a> · <a href="#design-rationale">Design choices</a> · <a href="#workflow">Test workflow</a> · <a href="#comparison">Automation comparison</a> · <a href="#screens">Screenshots</a> · <a href="#skills">Skills</a> · <a href="#get-started">Quick start</a> · <a href="#development">Self-hosting</a></p>
+<p align="center"><a href="./README.md">简体中文</a> · <a href="https://62.234.98.195/">Online demo</a> · <a href="#data-flow">Data flow</a> · <a href="#design-rationale">Design choices</a> · <a href="#workflow">Test workflow</a> · <a href="#comparison">Automation comparison</a> · <a href="#screens">Screenshots</a> · <a href="#skills">Skills</a> · <a href="#get-started">Quick start</a> · <a href="#development">Self-hosting</a></p>
 
 AITestHub is an open-source testing workspace for product, testing, and development teams. Product and testing work from the same requirement revision. Developers trace issues back to the evidence, submit fixes, and follow the retests. AI can analyze material, draft and revise cases, run browser tests, and organize results. The platform runs API regression and keeps the records for each run.
 
@@ -146,7 +146,7 @@ When a claimed UI execution scope includes `resultPolicy: prerequisite-defect.v1
 
 ## Quick start
 
-Open the [online demo](https://43.140.215.129/) or your team's instance and select a project you can access.
+Open the [online demo](https://62.234.98.195/) or your team's instance and select a project you can access.
 
 - **Built-in AI.** In a workspace with a configured model, select the project and requirement and reference the materials for this round of case design.
 - **Local AI.** Configure your instance's `/mcp` endpoint and personal MCP key in a compatible host, then choose a Skill for the task. Read the target project and requirement revision before submitting a draft. [Official MCP client guide](tooling/local-client/README.md)

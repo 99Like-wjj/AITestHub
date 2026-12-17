@@ -33,7 +33,7 @@ export function modelRetryState(
           ? '已达到本次模型自动恢复时间上限。'
           : '已达到模型自动重试次数上限。'
         : retry.reason
-          ? `${reasons[retry.reason]}；仅重试当前模型段，已完成工具回执保留。`
+          ? `${reasons[retry.reason]}；仅重试当前模型请求，保留已有工具结果。`
           : null,
   };
 }

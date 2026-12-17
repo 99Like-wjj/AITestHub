@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tool } from 'langchain';
 import { z } from 'zod';
+import { assetListQuerySchema } from '../../../packages/contracts/src/assets.js';
 import type { ActorContext } from '../../../packages/contracts/src/identity.js';
 import type {
   OperationTarget,
@@ -488,6 +489,7 @@ export function createAiBusinessTools(
     assertEffectsSettled?: () => void | Promise<void>;
     readOnly?: boolean;
     actions?: Map<string, ModelBusinessAction>;
+    includeAdmin?: boolean;
     emit: (event: AiHostEvent) => void;
   },
 ) {
@@ -504,8 +506,10 @@ export function createAiBusinessTools(
     true,
   );
   const confirmations = new ActionIntents(db, registry);
-  const entries = [...registry.tools.values()].filter((entry) =>
-    AI_BUSINESS_TOOL_NAMES.some((name) => name === entry.name),
+  const entries = [...registry.tools.values()].filter(
+    (entry) =>
+      (options.includeAdmin !== false || entry.name !== 'ath_platform_admin') &&
+      AI_BUSINESS_TOOL_NAMES.some((name) => name === entry.name),
   );
   for (const entry of entries) {
     if (options.readOnly)
@@ -514,6 +518,16 @@ export function createAiBusinessTools(
         if (!schema) entry.operations.delete(op);
         else operation.schema = schema;
       }
+    // Narrow the model-facing view; keep the service's own kind check.
+    if (entry.name === 'ath_assets') {
+      const list = entry.operations.get('list');
+      if (list)
+        list.schema = z.strictObject({
+          op: z.literal('list'),
+          projectId: z.uuid(),
+          input: assetListQuerySchema.safeExtend({ kind: z.literal('UI') }),
+        });
+    }
     // Platform AI may prepare/read local UI scope. It cannot manufacture local observations or result facts.
     if (entry.name === 'ath_ui_executions')
       for (const op of ['claim', 'progress', 'declare-end', 'declare-resume'])
@@ -533,6 +547,10 @@ export function createAiBusinessTools(
   return entries
     .filter((entry) => entry.operations.size > 0)
     .flatMap((entry) => {
+      const description =
+        entry.name === 'ath_assets'
+          ? '仅维护 UI 场景和用例。查询接口自动化用例用 ath_api_automation__list，接口目录用 ath_api_catalog__list。'
+          : entry.description;
       const bind = (
         name: string,
         description: string,
@@ -802,7 +820,12 @@ export function createAiBusinessTools(
                 name: entry.name,
                 ...operationFact,
                 state: 'failed',
-                failure: { code: failure.code },
+                failure: {
+                  code: failure.code,
+                  ...(failure.code === 'FORBIDDEN'
+                    ? { reason: 'toolPermissionDenied' as const }
+                    : {}),
+                },
                 ...(writeStarted &&
                 [
                   'OPERATION_RESULT_UNKNOWN',
@@ -814,7 +837,11 @@ export function createAiBusinessTools(
               });
               return JSON.stringify({
                 error: { code: failure.code, message: failure.message },
-                recovery: 'status-lookup-required',
+                recovery: writeStarted
+                  ? 'status-lookup-required'
+                  : failure.code === 'FORBIDDEN'
+                    ? 'permission-denied'
+                    : 'check-input-and-scope',
               });
             }
           },
@@ -836,7 +863,7 @@ export function createAiBusinessTools(
         });
         return bind(
           name,
-          `${entry.description}\n${operation.access} ${entry.name}/${op}. This function accepts op=${op} only.`,
+          `${description}\n${operation.access} ${entry.name}/${op}. This function accepts op=${op} only.`,
           operation.schema,
           op,
         );

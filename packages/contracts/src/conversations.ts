@@ -37,6 +37,12 @@ export const aiToolFailureReasonSchema = z.enum([
   'invalidUtf8Text',
   'documentSizeLimit',
   'toolNotDispatched',
+  'toolUnavailable',
+  'invalidToolArguments',
+  'toolPermissionDenied',
+  'toolDependencyUnresolved',
+  'toolDefinitionUnavailable',
+  'useApiAutomation',
 ]);
 export const executionOriginSchema = z.enum([
   'fixture',
@@ -256,7 +262,7 @@ export const aiReplyCoverageSchema = z.strictObject({
   unresolved: z.array(z.strictObject({
     name: z.string().min(1).max(200),
     operation: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).optional(),
-  })).min(1).max(30),
+  })).min(1),
 });
 export type AiReplyCoverage = z.infer<typeof aiReplyCoverageSchema>;
 export const conversationTaskNoticesSchema = z.strictObject({
@@ -447,7 +453,7 @@ const referenceAvailabilitySchema = z.enum([
 ]);
 export const aiToolSelectionPayloadSchema = z.strictObject({
   type: z.literal('toolSelection'),
-  tools: z.array(z.string().regex(/^ath_[a-z0-9_-]{1,60}$/)).max(30),
+  tools: z.array(z.string().regex(/^ath_[a-z0-9_-]{1,60}$/)),
   otherToolCount: z.number().int().nonnegative(),
   logicalStep: z.number().int().positive().optional(),
   schemaBytes: z.number().int().nonnegative().optional(),
