@@ -3,27 +3,27 @@
   <desc id="desc">The nodes show the project workflow. The arrows describe how AI can generate, update, or query its records. Cases feed review and planning, then local UI testing or platform API regression. Results feed the run report. Findings can become linked issues for developers to fix. Failed retests feed back into repair, and a qualifying passing retest supports issue closure.</desc>
   <defs>
     <marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 9 10" refX="8" refY="5" markerWidth="9" markerHeight="10" orient="auto">
-      <path d="M1 1L8 5L1 9" fill="none" stroke="#3d6d5c" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1 1L8 5L1 9" fill="none" stroke="#6554aa" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
-    .title { fill: #163c30; font-size: 25px; font-weight: 650; }
-    .legend { fill: #47625a; font-size: 15px; }
-    .stage rect { fill: #eff6f1; stroke: #98b9a5; stroke-width: 1.4; }
-    .stage text { fill: #183d2e; font-size: 21px; font-weight: 650; text-anchor: middle; }
-    .execution rect { fill: #e6f2eb; stroke: #82aa92; }
+    .title { fill: #342857; font-size: 25px; font-weight: 650; }
+    .legend { fill: #4d3e88; font-size: 15px; }
+    .stage rect { fill: #f6f5fd; stroke: #bbb1e3; stroke-width: 1.4; }
+    .stage text { fill: #342857; font-size: 21px; font-weight: 650; text-anchor: middle; }
+    .execution rect { fill: #f6f5fd; stroke: #bbb1e3; }
     .api rect, .issue rect { fill: #edf3f8; stroke: #abc0d1; }
     .api text, .issue text { fill: #254966; }
-    .result rect { fill: #dfefe5; stroke: #82ac92; }
-    .arrow { fill: none; stroke: #3d6d5c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .result rect { fill: #efecfb; stroke: #bbb1e3; }
+    .arrow { fill: none; stroke: #6554aa; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .conditional .arrow { stroke-dasharray: 6 4; }
-    .ai-action { fill: #39584d; font-size: 14px; }
+    .ai-action { fill: #4d3e88; font-size: 14px; }
   </style>
-  <rect x="1" y="1" width="1198" height="594" rx="14" fill="#ffffff" stroke="#c1d2c8"/>
+  <rect x="1" y="1" width="1198" height="594" rx="14" fill="#ffffff" stroke="#d6d0ec"/>
   <text x="31" y="40" class="title">Test workflow from requirements to retesting</text>
   <text x="1168" y="38" text-anchor="end" class="legend">Small labels on arrows show what AI can do</text>
-  <path d="M31 56H1168" stroke="#d4e1da"/>
+  <path d="M31 56H1168" stroke="#e4dff8"/>
   <g id="stage-requirements" class="stage main">
     <rect x="32" y="79" width="212" height="56" rx="10"/>
     <text x="138" y="107" dominant-baseline="central">Requirements</text>
@@ -142,7 +142,7 @@
       <tspan x="661" y="541">Submit closure as fixed after the latest qualifying retest passes</tspan>
     </text>
   </g>
-  <g fill="#3d6d5c" aria-hidden="true">
+  <g fill="#6554aa" aria-hidden="true">
     <circle cx="1059" cy="210" r="3"/><circle cx="1059" cy="483" r="3"/>
   </g>
 </svg>

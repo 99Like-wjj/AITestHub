@@ -99,7 +99,7 @@ export async function readDirectoryPage(
   const { table, alias, number } = sources[family];
   const values = [...filter.values, search];
   const term = '$' + values.length;
-  const where = `(${filter.where}) AND (${term}='' OR position(lower(${term}) in lower(concat_ws(' ',${alias}.title,${alias}.id::text,${number},${alias}.module_title)))>0 OR EXISTS (SELECT 1 FROM app.requirements req WHERE req.id=${alias}.requirement_id AND position(lower(${term}) in lower(req.title))>0))`;
+  const where = `(${filter.where}) AND (${term}='' OR position(lower(${term}) in lower(concat_ws(' ',${alias}.title,app.business_code(${alias}.id),${number},${alias}.module_title)))>0 OR EXISTS (SELECT 1 FROM app.requirements req WHERE req.id=${alias}.requirement_id AND position(lower(${term}) in lower(req.title))>0))`;
   const result = await readRecordPage(
     db,
     actor,

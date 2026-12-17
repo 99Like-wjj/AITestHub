@@ -1,3 +1,4 @@
+import { businessOptionLabel, publicLink } from './business-numbers';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Select, Space, Table } from 'antd';
 import type { z } from 'zod';
@@ -177,6 +178,7 @@ export function ApiCoverage({
         )}
         <Space wrap>
           <Select
+            labelRender={businessOptionLabel}
             aria-label="覆盖矩阵的正式执行轮次"
             placeholder="选择正式回归轮次"
             style={{ minWidth: 235, maxWidth: '100%' }}
@@ -197,7 +199,9 @@ export function ApiCoverage({
           />
           {currentReport && (
             <Button
-              href={`/#reports?projectId=${projectId}&reportId=${currentReport.id}`}
+              href={publicLink(
+                `/#reports?projectId=${projectId}&reportId=${currentReport.id}`,
+              )}
             >
               查看选定轮次报告
             </Button>

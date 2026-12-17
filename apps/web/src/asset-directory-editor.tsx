@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Empty, Input, Select, Skeleton, Space } from 'antd';
@@ -448,6 +449,7 @@ export function AssetDirectoryEditor({
                       </span>
                     ) : (
                       <Select
+                        labelRender={businessOptionLabel}
                         aria-label={'所属模块 · ' + sc.title}
                         value={assigned.get(sc.id) ?? null}
                         placeholder="请选择模块"

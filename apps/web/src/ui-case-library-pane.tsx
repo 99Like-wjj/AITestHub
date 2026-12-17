@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  businessNumber,
+  publicLink,
+} from './business-numbers';
 import { useEffect, useState } from 'react';
 import { AppIcon } from './app-icon';
 import { EditorDrawer } from './editor-drawer';
@@ -9,7 +14,6 @@ import { Alert, Button, Dropdown, Select, Skeleton } from 'antd';
 import {
   EllipsisOutlined,
   PlusOutlined,
-  FolderOpenOutlined,
   RightOutlined,
 } from '@ant-design/icons';
 import { z } from 'zod';
@@ -102,7 +106,7 @@ function CasePreview({
             heading={
               <>
                 <p className="caption">
-                  用例编号 · {asset.id}
+                  用例编号 · {businessNumber(asset.id)}
                   {detail.asset.removedAt && ' · 已移除，历史保留'}
                 </p>
                 <h2>{revision?.content.title}</h2>
@@ -137,6 +141,7 @@ export function UiCaseLibraryPane({
   onPage,
   sceneId,
   moduleTitle,
+  sceneTotals,
   sceneCount,
   search,
   review,
@@ -170,6 +175,7 @@ export function UiCaseLibraryPane({
   onPage: (page: number, size: number) => void;
   sceneId: string | undefined;
   moduleTitle: string | undefined;
+  sceneTotals: ReadonlyMap<string, number>;
   sceneCount: number | undefined;
   search: string;
   review: string;
@@ -223,15 +229,21 @@ export function UiCaseLibraryPane({
   const byScene = new Map(scenarios.map((asset) => [asset.id, asset]));
   const grouped = Boolean(scope && !sceneId);
   const filtered = Boolean(search.trim() || review !== 'all');
+  if (grouped && !filtered && pageData?.page === 1) {
+    for (const scene of scenarios) {
+      if (!scene.removedAt && sceneTotals.get(scene.id) === 0)
+        groups.set(scene.id, []);
+    }
+  }
   const scopeMeta = scope
     ? [
         scope.historical
           ? `资料快照 v${scope.versionNo} · 只读`
           : `当前资料 v${scope.versionNo}`,
         requirement?.archived ? '已归档需求' : '',
-        currentScene?.title ??
-          moduleTitle ??
-          (currentVersion ? currentVersion.scenarioCount + ' 个场景' : ''),
+        !currentScene && !moduleTitle && currentVersion
+          ? currentVersion.scenarioCount + ' 个场景'
+          : '',
         (sceneCount ??
           (scope.historical
             ? currentVersion?.caseCount
@@ -264,6 +276,9 @@ export function UiCaseLibraryPane({
           type="button"
           onClick={() => setPreviewId(asset.id)}
         >
+          <span className="ui-case-business-number">
+            {businessNumber(asset.id)}
+          </span>
           <strong title={asset.title}>{asset.title}</strong>
           {'testPoint' in asset.content &&
             asset.content.kind === 'UI' &&
@@ -281,23 +296,15 @@ export function UiCaseLibraryPane({
                   : asset.content.expected}
               </small>
             )}
-          <span
-            className="ui-case-asset-code"
-            title={[
-              !scope && item.requirementTitle,
-              !scope && asset.module?.title,
-              !scope && item.sceneTitle,
-              asset.id,
-            ]
-              .filter(Boolean)
-              .join(' / ')}
-          >
-            {!scope
-              ? [item.requirementTitle, asset.module?.title, item.sceneTitle]
-                  .filter(Boolean)
-                  .join(' / ') + ' · '
-              : ''}
-            {asset.id.slice(0, 8)} · r{asset.revisionNo}
+          {!scope && (
+            <small className="ui-case-library-context">
+              {[item.requirementTitle, asset.module?.title, item.sceneTitle]
+                .filter(Boolean)
+                .join(' / ')}
+            </small>
+          )}
+          <span className="ui-case-asset-code">
+            r{asset.revisionNo}
             {asset.removedAt ? ' · 已移除，历史保留' : ''}
           </span>
         </button>
@@ -373,7 +380,22 @@ export function UiCaseLibraryPane({
       <div className="ui-case-library-scope">
         <div>
           <div className="row wrap">
-            <h2>{requirement?.title ?? scope?.title ?? '全部需求'}</h2>
+            <h2>
+              <AppIcon name={scope ? 'file' : 'grid'} />
+              {requirement?.title ?? scope?.title ?? '全部需求'}
+            </h2>
+            {moduleTitle && (
+              <span className="ui-case-scope-level">
+                <AppIcon name="stack" />
+                {moduleTitle}
+              </span>
+            )}
+            {currentScene && (
+              <span className="ui-case-scope-level">
+                <AppIcon name="folder" />
+                {currentScene.title}
+              </span>
+            )}
             {scope && (
               <UiRequirementBasis scope={scope} versions={basisVersions} />
             )}
@@ -385,10 +407,12 @@ export function UiCaseLibraryPane({
             <Button
               size="small"
               type="link"
-              href={requirementMaterialsHref(
-                scope.projectId,
-                scope.requirementId,
-                scope.historical ? scope.requirementVersionId : undefined,
+              href={publicLink(
+                requirementMaterialsHref(
+                  scope.projectId,
+                  scope.requirementId,
+                  scope.historical ? scope.requirementVersionId : undefined,
+                ),
               )}
             >
               需求资料
@@ -447,12 +471,18 @@ export function UiCaseLibraryPane({
         <ResultFilters
           search={{
             label: '搜索用例',
-            placeholder: '搜索场景或用例',
+            placeholder: '搜索模块、场景、用例或编号',
             value: search,
             onChange: onSearch,
           }}
           onReset={onReset}
-          summary={loading ? '正在读取' : `共 ${pageData?.total ?? 0} 条用例`}
+          summary={
+            loading
+              ? '正在读取'
+              : (filtered ? '匹配 ' : '共 ') +
+                (pageData?.total ?? 0) +
+                ' 条用例'
+          }
         >
           <Select
             aria-label="评审状态筛选"
@@ -469,6 +499,7 @@ export function UiCaseLibraryPane({
           />
           {scope && requirement && (
             <Select
+              labelRender={businessOptionLabel}
               aria-label="需求资料版本"
               value={scope.requirementVersionId}
               onChange={onVersion}
@@ -495,7 +526,7 @@ export function UiCaseLibraryPane({
               title="当前需求不在所选范围"
               description="可在需求目录显示已归档需求，或重新选择需求。"
             />
-          ) : items.length ? (
+          ) : groups.size ? (
             grouped ? (
               groupDirectory(
                 [...groups],
@@ -505,14 +536,14 @@ export function UiCaseLibraryPane({
                 <div key={module.key} className="night-case-module">
                   {module.title && !moduleTitle && (
                     <h3>
-                      <FolderOpenOutlined />
+                      <AppIcon name="stack" />
                       {module.title}
                     </h3>
                   )}
                   {module.rows.map(([id, group]) => {
                     const first = group[0],
                       scene = byScene.get(id);
-                    if (!first) return null;
+                    if (!first && !scene) return null;
                     return (
                       <section className="ui-case-library-scene" key={id}>
                         <header>
@@ -523,10 +554,11 @@ export function UiCaseLibraryPane({
                             onClick={() => toggle(id)}
                           >
                             <RightOutlined />
-                            {first.sceneTitle}
+                            <AppIcon name="folder" />
+                            {first?.sceneTitle ?? scene?.title}
                           </button>
                           <small>
-                            {first.sceneMatches === group.length
+                            {!first || first.sceneMatches === group.length
                               ? group.length + ' 条'
                               : '本页 ' +
                                 group.length +
@@ -552,7 +584,14 @@ export function UiCaseLibraryPane({
                             </div>
                           )}
                         </header>
-                        {!closed.has(id) && group.map(renderCase)}
+                        {!closed.has(id) &&
+                          (group.length ? (
+                            group.map(renderCase)
+                          ) : (
+                            <p className="caption ui-case-library-no-rows">
+                              此场景暂无用例
+                            </p>
+                          ))}
                       </section>
                     );
                   })}

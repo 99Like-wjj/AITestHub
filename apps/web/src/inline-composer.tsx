@@ -1,3 +1,7 @@
+import { businessNumber, humanText } from './business-numbers';
+import { platformIdentifier } from '../../../packages/contracts/src/business-numbers';
+import type { InlineComposerToken } from './workspace-inline-tokens';
+import { plainConversationText } from './workspace-conversation-links';
 import {
   forwardRef,
   useImperativeHandle,
@@ -28,6 +32,24 @@ export interface InlineComposerHandle {
 interface Selection {
   start: number;
   end: number;
+}
+// Preserve original editor offsets for undo and deletion. A pasted legacy
+// locator is masked while resolving, even when the read ultimately fails.
+function editorTokens(value: string, allowed: ReadonlySet<string>) {
+  const tokens = parseInlineComposerTokens(value, allowed);
+  const result: InlineComposerToken[] = [...tokens];
+  for (const match of value.matchAll(platformIdentifier)) {
+    const start = match.index;
+    if (tokens.some((t) => start >= t.start && start < t.end)) continue;
+    result.push({
+      kind: 'reference',
+      start,
+      end: start + match[0].length,
+      raw: match[0],
+      label: humanText(match[0]),
+    });
+  }
+  return result.sort((a, b) => a.start - b.start);
 }
 const rawNode = (node: Node): string =>
   node instanceof HTMLElement && node.dataset.inlineSentinel !== undefined
@@ -222,10 +244,7 @@ export const InlineComposer = forwardRef<
     pendingSelection.current = null;
     const fragment = document.createDocumentFragment();
     let offset = 0;
-    for (const token of parseInlineComposerTokens(
-      props.value,
-      props.allowedReferences,
-    )) {
+    for (const token of editorTokens(props.value, props.allowedReferences)) {
       fragment.append(
         document.createTextNode(props.value.slice(offset, token.start)),
       );
@@ -238,7 +257,7 @@ export const InlineComposer = forwardRef<
         'aria-label',
         token.kind === 'skill'
           ? `Skill：${workspaceSkillLabel(token.skillId ?? token.label)}`
-          : `引用：${token.label}`,
+          : `引用：${humanText(token.label)}`,
       );
       const icon = document.createElement('span');
       icon.className =
@@ -249,7 +268,7 @@ export const InlineComposer = forwardRef<
         document.createTextNode(
           token.kind === 'skill'
             ? workspaceSkillLabel(token.skillId ?? token.label)
-            : token.label,
+            : humanText(token.label),
         ),
       );
       fragment.append(span);
@@ -393,12 +412,17 @@ export const InlineComposer = forwardRef<
           atomicComposerSelection(
             range.start,
             range.end,
-            parseInlineComposerTokens(props.value, props.allowedReferences),
+            editorTokens(props.value, props.allowedReferences),
           );
         if (!current) return;
         event.clipboardData.setData(
           'text/plain',
-          props.value.slice(current.start, current.end),
+          humanText(
+            plainConversationText(
+              props.value.slice(current.start, current.end),
+              (id) => businessNumber(id, '〔对话引用〕'),
+            ),
+          ),
         );
         event.preventDefault();
       }}
@@ -411,12 +435,17 @@ export const InlineComposer = forwardRef<
           atomicComposerSelection(
             range.start,
             range.end,
-            parseInlineComposerTokens(props.value, props.allowedReferences),
+            editorTokens(props.value, props.allowedReferences),
           );
         if (!current || current.start === current.end) return;
         event.clipboardData.setData(
           'text/plain',
-          props.value.slice(current.start, current.end),
+          humanText(
+            plainConversationText(
+              props.value.slice(current.start, current.end),
+              (id) => businessNumber(id, '〔对话引用〕'),
+            ),
+          ),
         );
         event.preventDefault();
         const deletion = atomicComposerDeletion(
@@ -424,7 +453,7 @@ export const InlineComposer = forwardRef<
           current.start,
           current.end,
           'backward',
-          parseInlineComposerTokens(props.value, props.allowedReferences),
+          editorTokens(props.value, props.allowedReferences),
         );
         if (deletion) {
           selection.current = { start: deletion.caret, end: deletion.caret };
@@ -468,7 +497,7 @@ export const InlineComposer = forwardRef<
             current.start,
             current.end,
             event.key === 'Backspace' ? 'backward' : 'forward',
-            parseInlineComposerTokens(props.value, props.allowedReferences),
+            editorTokens(props.value, props.allowedReferences),
           );
           if (deletion) {
             event.preventDefault();
@@ -526,7 +555,7 @@ export function InlineMessageContent({
         />
         {token.kind === 'skill'
           ? workspaceSkillLabel(token.skillId ?? token.label)
-          : token.label}
+          : humanText(token.label)}
       </span>,
     );
     offset = token.end;

@@ -1,3 +1,9 @@
+import {
+  businessNumber,
+  routeLocation,
+  humanText,
+  editableReferences,
+} from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Dropdown, Modal } from 'antd';
@@ -1037,7 +1043,7 @@ function MoveKnowledgeDialog({
       saveLabel="移动"
       allowSave={node.kind === 'space' || Boolean(parentId)}
     >
-      <p>移动只改变目录位置，稳定 UUID、正文修订、来源和历史引用保持不变。</p>
+      <p>移动只改变目录位置，条目编号、正文修订、来源和历史引用保持不变。</p>
       <label className="field-label mt">
         {node.kind === 'space' ? '目标父目录' : '目标子知识库'}
         <select
@@ -1279,6 +1285,7 @@ function CompareDialog({
   const [spaces, setSpaces] = useState<KSpace[]>([]);
   const [spaceId, setSpaceId] = useState(initialSpaceId);
   const [text, setText] = useState(initialText);
+  const editor = editableReferences(text);
   const [asNew, setAsNew] = useState(false);
   const [comparison, setComparison] = useState<Comparison | undefined>(
     initialComparison,
@@ -1567,7 +1574,7 @@ function CompareDialog({
                 <Button
                   onClick={() => {
                     void navigator.clipboard
-                      .writeText(text)
+                      .writeText(editor.display)
                       .catch(() =>
                         setError('未能复制，请直接从本地清单输入框复制。'),
                       );
@@ -1601,9 +1608,11 @@ function CompareDialog({
             本地清单 / 导出包 JSON
             <textarea
               className="field code-input"
-              value={text}
+              value={editor.display}
               rows={7}
-              onChange={(event) => invalidate(event.target.value)}
+              onChange={(event) =>
+                invalidate(editor.original(event.target.value))
+              }
             />
           </label>
           <label className="row mt">
@@ -1673,7 +1682,7 @@ function CompareDialog({
                   <h3>
                     {item.localContent?.title ??
                       item.remoteIndex?.title ??
-                      item.localId}
+                      humanText(item.localId ?? '')}
                   </h3>
                   <span
                     className={`badge ${item.classification === 'conflict' ? 'amber' : item.classification === 'explicitDelete' ? 'red' : ''}`}
@@ -1699,7 +1708,7 @@ function CompareDialog({
                           onClick={() => mapCandidate(item, candidate.id)}
                         >
                           明确映射 {candidate.title} ·{' '}
-                          {candidate.id.slice(0, 8)}
+                          {businessNumber(candidate.id)}
                         </Button>
                       ))}
                     </div>
@@ -1816,7 +1825,8 @@ function CompareDialog({
             ({ receipt: previous, createdAt }) => (
               <details key={previous.selectionId} className="mt">
                 <summary>
-                  {date(createdAt)} · 已处理 {previous.results.length} 项
+                  {date(createdAt)} · {businessNumber(previous.selectionId)} ·
+                  已处理 {previous.results.length} 项
                 </summary>
                 {previous.results.map((item) => (
                   <p key={item.changeId}>
@@ -1843,8 +1853,8 @@ function CompareDialog({
                     {item.code ? `（${item.code}）` : ''}
                     <span className="caption">
                       {' '}
-                      · 条目 {item.entryId ?? '—'} · 修订{' '}
-                      {item.revisionId ?? '—'}
+                      · 条目 {businessNumber(item.entryId, '—')} · 修订{' '}
+                      {businessNumber(item.revisionId, '—')}
                     </span>
                   </p>
                 ))}
@@ -1883,7 +1893,7 @@ function CompareDialog({
                 item.changeId;
               return (
                 <p key={item.changeId}>
-                  <strong>{title}</strong>：
+                  <strong>{humanText(title)}</strong>：
                   {
                     (
                       {
@@ -2086,20 +2096,20 @@ function KnowledgeReferences({
               {ref.url}
             </a>
           ) : ref.kind === 'file' ? (
-            '文件 · ' + ref.fileId
+            '文件 · ' + businessNumber(ref.fileId)
           ) : ref.kind === 'requirementVersion' ? (
-            '需求资料 · ' + ref.requirementVersionId
+            '需求资料 · ' + businessNumber(ref.requirementVersionId)
           ) : (
             '项目知识 · ' +
-            ref.entryId +
-            (ref.revisionId ? ' · 修订 ' + ref.revisionId : '')
+            businessNumber(ref.entryId) +
+            (ref.revisionId ? ' · 修订 ' + businessNumber(ref.revisionId) : '')
           )}
           {ref.note && ' · ' + ref.note}
         </p>
       ))}
       {configurationRefs.map((ref) => (
         <p key={ref.configurationId}>
-          配置 · {ref.configurationId}
+          配置 · {businessNumber(ref.configurationId)}
           {ref.description && ' · ' + ref.description}
         </p>
       ))}
@@ -2153,12 +2163,12 @@ export function KnowledgePage({ project }: { project: Project }) {
     text?: string;
     comparison?: Comparison;
   }>();
-  const [linkedHash, setLinkedHash] = useState(window.location.hash);
+  const [linkedHash, setLinkedHash] = useState(routeLocation.hash);
   const [exporting, setExporting] = useState<Project>();
   const currentProject = useRef(project.id);
   currentProject.current = project.id;
   useEffect(() => {
-    const follow = () => setLinkedHash(window.location.hash);
+    const follow = () => setLinkedHash(routeLocation.hash);
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   }, []);
@@ -2420,7 +2430,7 @@ export function KnowledgePage({ project }: { project: Project }) {
         ],
         operationTarget: { projectId: project.id },
       });
-      window.location.hash =
+      routeLocation.hash =
         'workspace?' +
         new URLSearchParams({ projectId: project.id, draft: key }).toString();
     });
@@ -2946,15 +2956,15 @@ export function KnowledgePage({ project }: { project: Project }) {
             setCompare(undefined);
             if (compare.comparison) {
               const query = new URLSearchParams(
-                window.location.hash.split('?')[1],
+                routeLocation.hash.split('?')[1],
               );
               query.delete('comparisonId');
-              window.history.replaceState(
+              routeLocation.replaceState(
                 null,
                 '',
                 `${window.location.pathname}${window.location.search}#knowledge?${query}`,
               );
-              setLinkedHash(window.location.hash);
+              setLinkedHash(routeLocation.hash);
             }
           }}
           onChanged={() => changed(compare.target.project)}

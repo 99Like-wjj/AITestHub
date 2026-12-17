@@ -12,7 +12,6 @@ import {
   inlineReferenceKey,
   inlineReferenceMarker,
   inlineSkillMarker,
-  replaceConversationReferenceCode,
   parseInlineComposerTokens,
 } from './workspace-inline-tokens';
 import type { ReactNode } from 'react';
@@ -97,9 +96,17 @@ import { uploadPersonalFile } from './file-channel';
 import { AuxiliaryAction } from './auxiliary-action';
 import { currentIdentityOwner, identityContextEpoch } from './identity-context';
 import {
-  encodeConversationReference,
-  decodeConversationReference,
-} from '../../../packages/contracts/src/conversation-reference-code';
+  businessNumber,
+  humanText,
+  resolveBusinessNumber,
+  routeLocation,
+} from './business-numbers';
+import {
+  conversationLocators,
+  PendingConversationReads,
+  plainConversationText,
+  prepareConversationLinks,
+} from './workspace-conversation-links';
 import { downloadConversationMarkdown } from './conversation-download';
 import { ConversationMenu, WorkspaceSidebar } from './workspace-sidebar';
 import { useWorkspaceSidebarPages } from './workspace-sidebar-pages';
@@ -146,9 +153,7 @@ import { taskStateLabels, useAiTask } from './workspace-tasks';
 import {
   workspaceDrafts,
   pendingWorkspaceSends,
-  pendingCreationDrafts,
   clearSubmittedDraft,
-  promoteWorkspaceDraft,
   saveWorkspaceDraft,
   resolveWorkspaceDraftTarget,
   newDraftKey,
@@ -187,12 +192,12 @@ interface UncertainSend {
 }
 
 function conversationFromUrl() {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const result = idSchema.safeParse(query.get('conversationId'));
   return result.success ? result.data : null;
 }
 function newDraftFromUrl() {
-  const encoded = new URLSearchParams(window.location.hash.split('?')[1]).get(
+  const encoded = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
     'draft',
   );
   const result = workspaceDraftKeySchema.safeParse(encoded);
@@ -518,8 +523,6 @@ export function Workspace({
       draftSync.drain();
     };
   }, [draftSync]);
-  const creationDrafts = useRef(pendingCreationDrafts(me.user.id));
-  creationDrafts.current = pendingCreationDrafts(me.user.id);
   const candidateInsertion = useRef<ComposerInsertion | null>(null);
   const creatingRef = useRef(false);
   const sendDispatchInProgress = useRef(false);
@@ -604,7 +607,21 @@ export function Workspace({
   const candidatesControl = useRef<WorkspaceInlineCandidatesHandle | null>(
     null,
   );
-  const codeReads = useRef(new Set<string>());
+  const codeReads = useRef(new PendingConversationReads());
+  const [linkRetry, setLinkRetry] = useState(0);
+  const [linkError, setLinkError] = useState<{ key: string; reason: string }>();
+  const pendingLinkSend = useRef<{
+    key: string;
+    intent: 'normal' | 'interrupt';
+  } | null>(null);
+  const [resolvedSend, setResolvedSend] = useState<{
+    scope: string;
+    intent: 'normal' | 'interrupt';
+    draft: Draft;
+    navigation: number;
+    epoch: number;
+  }>();
+  const locators = useMemo(() => conversationLocators(content), [content]);
   const draftGenerations = useRef(new Map<string, number>());
   const stream = useAiTask(taskId);
   const sendTimings = useRef(
@@ -627,16 +644,9 @@ export function Workspace({
   const mentionKey = mention
     ? `${mention.symbol}:${mention.start}:${mention.end}:${mention.query}`
     : null;
-  const codedReference =
-    mention?.symbol === '@' ? decodeConversationReference(mention.query) : null;
-  const codePrepared = Boolean(
-    codedReference &&
-    references.some(
-      (entry) =>
-        entry.reference.kind === 'conversation' &&
-        entry.reference.conversationId === codedReference.conversationId,
-    ),
-  );
+  const codePrepared =
+    mention?.symbol === '@' &&
+    locators.some((locator) => locator.start === mention.start);
   const candidateOpen = Boolean(
     mention &&
     (accessMode === 'full' || mention.symbol === '/') &&
@@ -646,7 +656,7 @@ export function Workspace({
   const currentGroup = sidebar?.groups.find(
     (group) => group.requirementId === active?.requirementId,
   );
-  const welcomeRequirement = active?.requirementId
+  const activeRequirement = active?.requirementId
     ? (currentGroup?.alias ??
       currentGroup?.generatedName ??
       currentGroup?.formalTitle ??
@@ -835,6 +845,7 @@ export function Workspace({
           ? active.requirementTitle
           : null))
     : null;
+  const welcomeRequirement = activeRequirement ?? composerRequirementLabel;
   const composerRequirementCaption =
     composerRequirementLabel ??
     (composerRequirementId
@@ -1048,7 +1059,7 @@ export function Workspace({
             setUncertain(null);
             setConversationError(undefined);
             setSendError(undefined);
-            window.location.hash = 'workspace';
+            routeLocation.hash = 'workspace';
           }
         } else if (change.type === 'conversationRestored') {
           if (activeRef.current === change.conversationId)
@@ -1122,7 +1133,7 @@ export function Workspace({
         const latest = pending[0]?.key;
         if (latest && latest !== newScopeRef.current) {
           setPendingDraftScope(latest);
-          window.location.hash = newDraftHash(latest, browseRef.current);
+          routeLocation.hash = newDraftHash(latest, browseRef.current);
         }
       })
       .catch(() => {});
@@ -1179,9 +1190,7 @@ export function Workspace({
 
   useEffect(() => {
     const changed = () => {
-      if (
-        window.location.hash.replace(/^#\/?/, '').split('?')[0] !== 'workspace'
-      )
+      if (routeLocation.hash.replace(/^#\/?/, '').split('?')[0] !== 'workspace')
         return;
       const id = conversationFromUrl();
       const next = newDraftFromUrl() ?? newDraftKey(browseRef.current);
@@ -1236,26 +1245,6 @@ export function Workspace({
       (draftGenerations.current.get(scope) ?? 0) + 1,
     );
   }
-  function promoteCreatedDraft(conversationId: string, draft: Draft) {
-    const current = drafts.current.get(conversationId);
-    if (current && current !== draft) return;
-    draftSync.save(conversationId, draft);
-    const consumed = promoteWorkspaceDraft(
-      drafts.current,
-      conversationId,
-      draft,
-    );
-    if (consumed.length) {
-      void draftSync.flush(conversationId).then(() => {
-        if (!draftSync.matchesSaved(conversationId, draft)) return;
-        for (const scope of consumed) {
-          if (drafts.current.has(scope)) continue;
-          replaceDraftGeneration(scope);
-          draftSync.clear(scope, draft);
-        }
-      });
-    }
-  }
   function saveDraft() {
     if (currentIdentityOwner() !== me.user.id || draftLoading) return;
     const key = activeRef.current ?? newScopeRef.current;
@@ -1308,35 +1297,23 @@ export function Workspace({
       setGroupCandidates([]);
       onProjectChange(projectId, true);
     }
-    window.location.hash = newDraftHash(key, projectId);
+    routeLocation.hash = newDraftHash(key, projectId);
   }
   function changeProject(id: string | null) {
     if (id !== browseRef.current) changeComposerTarget(id);
   }
-  function openConversation(id: string) {
+  function openConversation(id: string, draftConsumed = false) {
     if (activeRef.current === id) return;
     conversationNavigation.current += 1;
-    saveDraft();
+    if (!draftConsumed) saveDraft();
     candidateInsertion.current = null;
     activeRef.current = id;
     setDraftLoading(true);
     setActiveId(id);
-    window.location.hash = `workspace?conversationId=${id}`;
+    routeLocation.hash = `workspace?conversationId=${id}`;
   }
-  function currentConversationIsEmpty() {
-    return Boolean(
-      !conversationLoading &&
-      detail?.conversation.id === activeRef.current &&
-      detail.messages.length === 0 &&
-      !detail.conversation.activeTaskStatus &&
-      !taskIdentity.current &&
-      !(
-        sendPreview?.conversationId === activeRef.current &&
-        sendPreview.userMessageId
-      ),
-    );
-  }
-  function openNewDraft() {
+  function openNewDraft(group?: RequirementGroup) {
+    if (creatingRef.current || sending) return;
     saveDraft();
     conversationNavigation.current += 1;
     conversationEpoch.current += 1;
@@ -1354,14 +1331,25 @@ export function Workspace({
     setReferenceOpen(false);
     setActiveCandidateId(undefined);
     const scope = `new:detached:${crypto.randomUUID()}`;
-    const draft: Draft = { content: '', references: [] };
+    const draft: Draft = {
+      content: '',
+      references: [],
+      ...(group
+        ? {
+            operationTarget: {
+              projectId: group.projectId,
+              requirementId: group.requirementId,
+            },
+          }
+        : {}),
+    };
     drafts.current.set(scope, draft);
     setPendingDraftScope(scope);
     setContent('');
     setReferences([]);
     restoreDraftTarget(scope, draft);
     setCaret(0);
-    window.location.hash = newDraftHash(scope, browseRef.current);
+    routeLocation.hash = newDraftHash(scope, browseRef.current);
   }
   function openReferences(tab: ReferenceTab) {
     if (accessMode === 'restricted') return;
@@ -1448,13 +1436,16 @@ export function Workspace({
     setReferences((previous) => {
       const old = previous.find(
         (item) =>
-          JSON.stringify(item.reference) === JSON.stringify(prepared.reference),
+          inlineReferenceKey(item.reference) ===
+          inlineReferenceKey(prepared.reference),
       );
       return old
         ? previous.map((item) =>
             item.id === old.id
               ? {
                   ...item,
+                  reference: prepared.reference,
+                  note: prepared.note,
                   insertions: [
                     ...(item.insertions ?? []),
                     ...(prepared.insertions ?? []),
@@ -1536,103 +1527,133 @@ export function Workspace({
       previous.filter((entry) => entry.id !== reference.id),
     );
   }
-  async function prepareReferenceCode(text: string) {
-    if (accessMode === 'restricted') return;
-    const codes = [
-      ...new Set(text.match(/\bATHC1-[a-f0-9]{32}\b/gi) ?? []),
-    ].slice(0, 30 - references.length);
-    const draftId = activeRef.current ?? newScopeRef.current,
-      epoch = identityContextEpoch(),
-      generation = draftGenerations.current.get(draftId) ?? 0;
-    for (const code of codes) {
-      const decoded = decodeConversationReference(code);
-      if (!decoded || decoded.conversationId === activeRef.current) continue;
-      const key = `${draftId}:${generation}:${code.toLowerCase()}`;
-      if (codeReads.current.has(key)) continue;
-      codeReads.current.add(key);
-      try {
-        const response = await api(
-          `/me/conversations/${decoded.conversationId}/reference`,
-          {},
-          conversationMutationSchema,
-        );
-        if (
-          epoch !== identityContextEpoch() ||
-          generation !== (draftGenerations.current.get(draftId) ?? 0)
-        )
-          return;
-        const prepared: PreparedReference = {
-          id: crypto.randomUUID(),
-          label: response.conversation.alias ?? response.conversation.title,
-          reference: { ...decoded, dataScope },
-          note: '已准备完整会话引用；发送时按当前权限读取，编码不授予访问权限。',
-        };
-        if (
-          mounted.current &&
-          (activeRef.current ?? newScopeRef.current) === draftId
-        ) {
-          const materialized = replaceConversationReferenceCode(
-            composerContent.current,
-            code,
-            inlineReferenceMarker(prepared.label, prepared.reference),
-          );
-          if (!materialized.insertions.length) continue;
-          prepared.insertions = materialized.insertions;
-          updateComposerContent(materialized.text);
-          setReferences((previous) =>
-            previous.some(
-              (item) =>
-                item.reference.kind === 'conversation' &&
-                item.reference.conversationId === decoded.conversationId,
-            ) || previous.length >= 30
-              ? previous
-              : [...previous, prepared],
-          );
-          const trigger = composerTrigger(text, text.length);
-          if (
-            trigger?.symbol === '@' &&
-            trigger.query.toLowerCase() === code.toLowerCase()
-          ) {
-            setDismissedCandidate(
-              `@:${trigger.start}:${trigger.end}:${trigger.query}`,
-            );
-            setReferenceOpen(false);
-            setActiveCandidateId(undefined);
-          }
-        } else {
-          const old = drafts.current.get(draftId) ?? {
-            content: '',
-            references: [],
-            targetProjectId: null,
-          };
-          if (old.references.length < 30) {
-            const materialized = replaceConversationReferenceCode(
-              old.content,
-              code,
-              inlineReferenceMarker(prepared.label, prepared.reference),
-            );
-            if (!materialized.insertions.length) continue;
-            const next = {
-              ...old,
-              content: materialized.text,
-              references: [
-                ...old.references,
-                { ...prepared, insertions: materialized.insertions },
-              ],
-            };
-            drafts.current.set(draftId, next);
-            draftSync.save(draftId, next);
-          }
-        }
-      } catch (error) {
-        if (
-          epoch === identityContextEpoch() &&
-          generation === (draftGenerations.current.get(draftId) ?? 0)
-        )
-          setSendError(`会话引用未准备：${describeError(error)}`);
-      }
+  const linkKey = JSON.stringify([
+    me.user.id,
+    composerScope,
+    content,
+    accessMode,
+    linkRetry,
+  ]);
+  const linkFailure = linkError?.key === linkKey ? linkError.reason : undefined;
+  const blockedReferences =
+    accessMode === 'restricted' && references.length > 0;
+  useEffect(() => {
+    const epoch = identityContextEpoch(),
+      navigation = conversationNavigation.current;
+    let cancelled = false;
+    const current = () =>
+      !cancelled &&
+      mounted.current &&
+      identityContextEpoch() === epoch &&
+      currentIdentityOwner() === me.user.id &&
+      navigation === conversationNavigation.current &&
+      (activeRef.current ?? newScopeRef.current) === composerScope &&
+      composerContent.current === content;
+    if (pendingLinkSend.current?.key !== linkKey)
+      pendingLinkSend.current = null;
+    if (
+      !locators.length ||
+      draftLoading ||
+      composing ||
+      !access.ready ||
+      access.pending
+    ) {
+      if (!locators.length) setLinkError(undefined);
+      return;
     }
-  }
+    const lookup = async () => {
+      if (accessMode !== 'full') throw new Error('受限访问不能读取其他对话。');
+      if (
+        locators.length > 100 ||
+        new Set(locators.map((l) => l.conversationId ?? l.code)).size > 30
+      )
+        throw new Error('本条消息包含过多对话引用，请减少后发送。');
+      const sources = await Promise.all(
+        locators.map((locator) =>
+          codeReads.current.read(
+            [epoch, composerScope, navigation, linkRetry].join(':'),
+            locator,
+            async (target) => {
+              const id =
+                target.conversationId ??
+                (await resolveBusinessNumber(target.code));
+              if (!id) throw new Error('未找到对话或已无权读取。');
+              if (id === activeId)
+                throw new Error('不能引用当前对话，请选择本人其他对话。');
+              if (!current() && identityContextEpoch() !== epoch)
+                throw new Error('账号已切换。');
+              const { conversation } = await api(
+                '/me/conversations/' + id + '/reference',
+                {},
+                conversationMutationSchema,
+              );
+              if (conversation.id !== id)
+                throw new Error('对话来源不匹配，请重试。');
+              return conversation;
+            },
+          ),
+        ),
+      );
+      if (!current()) return;
+      const prepared = prepareConversationLinks(
+        content,
+        references,
+        locators,
+        sources,
+        dataScope,
+      );
+      setLinkError(undefined);
+      composerContent.current = prepared.content;
+      setContent(prepared.content);
+      setReferences(prepared.references);
+      setCaret(prepared.content.length);
+      setReferenceOpen(false);
+      setActiveCandidateId(undefined);
+      const waiting = pendingLinkSend.current;
+      if (waiting?.key === linkKey) {
+        pendingLinkSend.current = null;
+        setResolvedSend({
+          scope: composerScope,
+          intent: waiting.intent,
+          draft: prepared,
+          navigation,
+          epoch,
+        });
+      }
+    };
+    void lookup().catch((error) => {
+      if (!current()) return;
+      pendingLinkSend.current = null;
+      setLinkError({ key: linkKey, reason: describeError(error) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    access.ready,
+    access.pending,
+    composerScope,
+    linkKey,
+    draftLoading,
+    locators,
+    composing,
+    references,
+    dataScope,
+  ]);
+  useEffect(() => {
+    if (!resolvedSend) return;
+    setResolvedSend(undefined);
+    if (
+      resolvedSend.scope === composerScope &&
+      resolvedSend.epoch === identityContextEpoch() &&
+      resolvedSend.navigation === conversationNavigation.current &&
+      accessMode === 'full' &&
+      resolvedSend.draft.content === content &&
+      resolvedSend.draft.references === references
+    ) {
+      void submitMessage(undefined, resolvedSend.intent);
+    }
+  }, [resolvedSend]);
   function attachFiles(files: readonly File[]) {
     if (references.length + uploading.length + files.length > 30) {
       setSendError('每条消息最多30个引用，请减少文件后再选择。');
@@ -1640,15 +1661,27 @@ export function Workspace({
     }
     for (const file of files) void attach(file);
   }
-  async function createConversation(
-    group?: Pick<RequirementGroup, 'projectId' | 'requirementId'>,
-  ): Promise<Conversation | null> {
-    if (creatingRef.current) return null;
+  function consumeFirstDraft(attempt: ConversationCreateAttempt) {
+    if (!attempt.draft) return false;
+    const { key, revisionId } = attempt.draft;
+    const draft = drafts.current.get(key);
+    const consumed = draftSync.consumed(key, revisionId, draft);
+    if (consumed) {
+      drafts.current.delete(key);
+      replaceDraftGeneration(key);
+    }
+    return consumed && !activeRef.current && key === newScopeRef.current;
+  }
+  async function createAndSend(
+    submitted: Draft,
+    firstMessage: Omit<SendMessageInput, 'commandId'>,
+  ) {
+    if (creatingRef.current || activeRef.current) return;
     creatingRef.current = true;
     const epoch = identityContextEpoch(),
       navigation = conversationNavigation.current,
       browsing = browseGeneration.current,
-      previousId = activeRef.current;
+      key = newScopeRef.current;
     const current = () =>
       mounted.current &&
       epoch === identityContextEpoch() &&
@@ -1657,70 +1690,52 @@ export function Workspace({
       current() &&
       navigation === conversationNavigation.current &&
       browsing === browseGeneration.current &&
-      previousId === activeRef.current;
+      !activeRef.current &&
+      key === newScopeRef.current;
     setCreating(true);
     setPending(true);
+    setSendError(undefined);
     setSideError(undefined);
-    let attempt: ConversationCreateAttempt | undefined;
     try {
-      attempt = prepareConversationCreate(me.user.id);
-      if (!previousId)
-        creationDrafts.current.set(
-          attempt.commandId,
-          saveWorkspaceDraft(
-            drafts.current,
-            newScopeRef.current,
-            composerDraft(),
-          ),
-        );
-      const selectedTarget = composerDraft().operationTarget;
-      const chosenGroup =
-        group ??
-        (selectedTarget?.requirementId
-          ? {
-              projectId: selectedTarget.projectId,
-              requirementId: selectedTarget.requirementId,
-            }
-          : undefined);
+      const draft = saveWorkspaceDraft(drafts.current, key, submitted);
+      draftSync.save(key, draft);
+      await draftSync.flush(key);
+      if (!currentView()) return;
+      const draftRevisionId = draftSync.revisionFor(key, draft);
+      if (!draftRevisionId || drafts.current.get(key) !== draft) {
+        setSendError('草稿未同步或已变更，未发送。请核对当前内容后重试。');
+        return;
+      }
+      const target = draft.operationTarget;
+      const attempt = prepareConversationCreate(me.user.id, {
+        key,
+        revisionId: draftRevisionId,
+      });
+      const submittedAt = performance.now();
       const response = await dispatchConversationCreate(attempt, {
-        ...(!previousId ? { modelSelectionDraftKey: newScopeRef.current } : {}),
-        useDefaultTarget: !chosenGroup && selectedTarget === undefined,
-        ...(chosenGroup
-          ? {
-              projectId: chosenGroup.projectId,
-              requirementId: chosenGroup.requirementId,
-            }
+        modelSelectionDraftKey: key,
+        draftRevisionId,
+        firstMessage,
+        useDefaultTarget: target === undefined,
+        ...(target?.requirementId
+          ? { projectId: target.projectId, requirementId: target.requirementId }
           : {}),
       });
-      const draft = creationDrafts.current.get(attempt.commandId);
-      if (current() && draft && !drafts.current.has(response.conversation.id))
-        drafts.current.set(response.conversation.id, draft);
-      creationDrafts.current.delete(attempt.commandId);
-      if (!currentView()) {
-        if (current() && draft)
-          promoteCreatedDraft(response.conversation.id, draft);
-        return null;
+      if (!current() || !response.firstMessage) return;
+      const consumed = consumeFirstDraft(attempt);
+      if (currentView()) {
+        sendTimings.current.set(response.firstMessage.taskId, {
+          submittedAt,
+          acceptedAt: performance.now(),
+        });
+        setPersonalStartId(
+          response.notice ? response.conversation.id : undefined,
+        );
+        openConversation(response.conversation.id, consumed);
       }
-      setPersonalStartId(
-        response.notice ? response.conversation.id : undefined,
-      );
-      openConversation(response.conversation.id);
-      if (draft) promoteCreatedDraft(response.conversation.id, draft);
-      const openedNavigation = conversationNavigation.current;
       await loadSidebar();
-      if (
-        !current() ||
-        activeRef.current !== response.conversation.id ||
-        conversationNavigation.current !== openedNavigation ||
-        browsing !== browseGeneration.current
-      )
-        return null;
-      return response.conversation;
     } catch (error) {
-      if (attempt && !isUncertainMutationError(error))
-        creationDrafts.current.delete(attempt.commandId);
       if (currentView()) setSendError(describeError(error));
-      return null;
     } finally {
       creatingRef.current = false;
       setCreating(false);
@@ -1745,17 +1760,17 @@ export function Workspace({
         currentIdentityOwner() !== me.user.id
       )
         return;
-      const draft = creationDrafts.current.get(attempt.commandId);
-      if (draft && !drafts.current.has(response.conversation.id))
-        drafts.current.set(response.conversation.id, draft);
-      creationDrafts.current.delete(attempt.commandId);
+      const consumed = response.firstMessage
+        ? consumeFirstDraft(attempt)
+        : false;
       if (
         navigation === conversationNavigation.current &&
         browsing === browseGeneration.current
       ) {
-        openConversation(response.conversation.id);
-        if (draft) promoteCreatedDraft(response.conversation.id, draft);
-        setRecoveredDraft(response.conversation.id);
+        openConversation(response.conversation.id, consumed);
+        setRecoveredDraft(
+          response.firstMessage ? undefined : response.conversation.id,
+        );
       }
       await loadSidebar();
     } catch (error) {
@@ -1854,7 +1869,9 @@ export function Workspace({
             {},
             conversationMutationSchema,
           );
-          const code = encodeConversationReference(result.conversation.id);
+          const code = businessNumber(result.conversation.id);
+          if (!/^CHAT-\d{8}-\d{4,}$/.test(code))
+            throw new Error('未取得对话编号，请刷新后重试。');
           if (identityContextEpoch() !== epoch) return;
           try {
             await navigator.clipboard.writeText(code);
@@ -1862,12 +1879,14 @@ export function Workspace({
             if (identityContextEpoch() === epoch)
               setManualReference({
                 code,
-                title: conversation.alias ?? conversation.title,
+                title: humanText(conversation.alias ?? conversation.title),
               });
             return;
           }
           if (identityContextEpoch() === epoch)
-            setReferenceCopied(conversation.alias ?? conversation.title);
+            setReferenceCopied(
+              humanText(conversation.alias ?? conversation.title),
+            );
         } else await downloadConversationMarkdown(conversation.id);
       } catch (error) {
         if (identityContextEpoch() === epoch)
@@ -1886,7 +1905,7 @@ export function Workspace({
         destination?.focus();
       };
       aliasForm.setFieldsValue({
-        alias: conversation.alias ?? conversation.title,
+        alias: humanText(conversation.alias ?? conversation.title),
       });
       setAliasError(undefined);
       setAliasTarget({ type: 'conversation', conversation });
@@ -2233,6 +2252,7 @@ export function Workspace({
     intent: 'normal' | 'interrupt' = sendMode === 'steer'
       ? 'interrupt'
       : 'normal',
+    textOnly = false,
   ) {
     const sendEpoch = identityContextEpoch();
     if (currentIdentityOwner() !== me.user.id) return;
@@ -2248,6 +2268,12 @@ export function Workspace({
       pending
     )
       return;
+    if (uploading.some((entry) => !entry.error) || access.pending) return;
+    if (!textOnly && (locators.length || blockedReferences)) {
+      if (!linkFailure && !blockedReferences && accessMode === 'full')
+        pendingLinkSend.current = { key: linkKey, intent };
+      return;
+    }
     const confirmationConversation = destination?.id ?? activeRef.current;
     if (
       confirmationConversation &&
@@ -2308,7 +2334,7 @@ export function Workspace({
       setModelPickerOpen(true);
       return;
     }
-    const resolved = await resolveComposerDestination({
+    const resolved = resolveComposerDestination({
       activeId: destination?.id ?? activeRef.current,
       conversation:
         destination ??
@@ -2317,13 +2343,47 @@ export function Workspace({
           : null),
       model,
       selectionCurrent,
-      create: () => createConversation(),
     });
-    if (resolved.state !== 'ready') {
+    if (resolved.state === 'unavailable' || resolved.state === 'needsModel') {
       setSendError(resolved.reason);
       if (resolved.state === 'needsModel') setModelPickerOpen(true);
       return;
     }
+    if (!model) return;
+    const selectedReferences =
+      accessMode === 'full' && !textOnly ? references : [];
+    const submittedDraft = composerDraft();
+    const messageInput: Omit<SendMessageInput, 'commandId'> = {
+      content: serializeComposerSkills(
+        composerSkills,
+        textOnly ? plainConversationText(content) : content,
+      ),
+      modelSelection: {
+        modelServiceId: model.modelServiceId,
+        modelEntryId: model.modelEntryId,
+        serviceRevision: model.serviceRevision,
+        ...(effort !== null ? { effort } : {}),
+      },
+      dataScope,
+      accessMode,
+      references: selectedReferences.map((entry) => ({
+        ...entry.reference,
+        dataScope,
+      })),
+      operationTarget: resolveWorkspaceDraftTarget(
+        submittedDraft,
+        accessMode,
+        operationTargetFor(
+          targetProjectId,
+          resolved.state === 'ready' ? resolved.conversation : null,
+        ),
+      ),
+    };
+    if (resolved.state === 'new') {
+      await createAndSend(submittedDraft, messageInput);
+      return;
+    }
+    if (resolved.state !== 'ready') return;
     const active = resolved.conversation;
     if (
       !mounted.current ||
@@ -2339,29 +2399,11 @@ export function Workspace({
     setSending(true);
     setSendError(undefined);
     const commandId = crypto.randomUUID();
-    const submittedDraft = composerDraft();
     drafts.current.set(active.id, submittedDraft);
     try {
       const payload = sendMessageInputSchema.parse({
         commandId,
-        content: serializeComposerSkills(composerSkills, content),
-        modelSelection: {
-          modelServiceId: model.modelServiceId,
-          modelEntryId: model.modelEntryId,
-          serviceRevision: model.serviceRevision,
-          ...(effort !== null ? { effort } : {}),
-        },
-        dataScope,
-        accessMode,
-        references: (accessMode === 'full' ? references : []).map((entry) => ({
-          ...entry.reference,
-          dataScope,
-        })),
-        operationTarget: resolveWorkspaceDraftTarget(
-          submittedDraft,
-          accessMode,
-          operationTargetFor(targetProjectId, active),
-        ),
+        ...messageInput,
       });
       if (inFlight || (pendingMessages.state?.items.length ?? 0) > 0) {
         if (!pendingMessages.controller)
@@ -2389,7 +2431,7 @@ export function Workspace({
             (accessMode === 'full' ? '完全访问' : '受限访问'),
           blockingTaskId,
           intent === 'interrupt',
-          { references: accessMode === 'full' ? references : [] },
+          { references: selectedReferences },
         );
         const clearComposer = clearSubmittedDraft(
           drafts.current,
@@ -2792,13 +2834,7 @@ export function Workspace({
       selectedId={activeId}
       onCreate={(group) => {
         setNavigationOpen(false);
-        if (!group) openNewDraft();
-        else if (!(
-          currentConversationIsEmpty() &&
-          active?.requirementId === group.requirementId &&
-          active.projectId === group.projectId
-        ))
-          void createConversation(group);
+        openNewDraft(group);
       }}
       onOpen={(id) => {
         setNavigationOpen(false);
@@ -2849,7 +2885,9 @@ export function Workspace({
           )}
           <div className="chat-title-context">
             <div className="row wrap">
-              <h2>{active ? (active.alias ?? active.title) : '新对话'}</h2>
+              <h2>
+                {active ? humanText(active.alias ?? active.title) : '新对话'}
+              </h2>
               {automaticTitleTaskId &&
                 titleReadFailure === automaticTitleTaskId && (
                   <span className="caption">自动标题暂未更新</span>
@@ -2859,7 +2897,7 @@ export function Workspace({
               )}
               {referenceCopied && (
                 <span className="caption" role="status">
-                  已复制「{referenceCopied}」的引用编码
+                  已复制「{referenceCopied}」的引用编号
                 </span>
               )}
               {active?.archivedAt && <Tag>已归档，新增消息需先恢复</Tag>}
@@ -2926,7 +2964,7 @@ export function Workspace({
         {manualReference && (
           <div className="workspace-reference-fallback">
             <label htmlFor="manual-conversation-reference" className="caption">
-              会话引用编码 · {manualReference.title}
+              会话引用编号 · {manualReference.title}
             </label>
             <Input
               id="manual-conversation-reference"
@@ -3372,7 +3410,7 @@ export function Workspace({
               )}
             {recoveredDraft && recoveredDraft === activeId && (
               <p className="caption" role="status">
-                对话已找回，草稿待发送。
+                已找回原对话。原回执不含首条消息，请核对草稿。
               </p>
             )}
             {sendError && !uncertain && (
@@ -3388,7 +3426,7 @@ export function Workspace({
                 type="warning"
                 showIcon
                 className="section-alert"
-                title="原对话待核对，消息未发送"
+                title="对话或首条消息受理结果待核对，请查询原回执"
                 description={
                   <Space direction="vertical" style={{ width: '100%' }}>
                     {createRecoveryError && <span>{createRecoveryError}</span>}
@@ -3404,10 +3442,6 @@ export function Workspace({
                         >
                           查询原对话
                         </Button>
-                        <details>
-                          <summary>提交标识</summary>
-                          <code>{attempt.commandId}</code>
-                        </details>
                       </div>
                     ))}
                   </Space>
@@ -3419,15 +3453,7 @@ export function Workspace({
                 type="warning"
                 showIcon
                 title="消息发送结果待核对"
-                description={
-                  <>
-                    {sendError && <p>{sendError}</p>}
-                    <details>
-                      <summary>发送标识</summary>
-                      <code>{uncertain.commandId}</code>
-                    </details>
-                  </>
-                }
+                description={<>{sendError && <p>{sendError}</p>}</>}
                 action={
                   <Button loading={sending} onClick={() => void recoverSend()}>
                     查询同一次发送
@@ -3484,6 +3510,35 @@ export function Workspace({
                   showIcon
                 />
               )}
+            {(locators.length > 0 || blockedReferences) && (
+              <div className="caption composer-reference-status" role="status">
+                {linkFailure || blockedReferences ? (
+                  <>
+                    <span>{linkFailure ?? '受限访问不能携带引用。'}</span>
+                    {accessMode === 'full' && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => setLinkRetry((value) => value + 1)}
+                      >
+                        重试
+                      </Button>
+                    )}
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() =>
+                        void submitMessage(undefined, undefined, true)
+                      }
+                    >
+                      仅发送文字
+                    </Button>
+                  </>
+                ) : (
+                  '正在读取对话，准备完成后才能发送…'
+                )}
+              </div>
+            )}
             <WorkspaceComposerReferences
               hasInlineReferences={referenceCards.length < references.length}
               refs={referenceCards}
@@ -3517,7 +3572,6 @@ export function Workspace({
               onChange={(value, selection) => {
                 updateComposerContent(value);
                 setCaret(selection.start);
-                void prepareReferenceCode(value);
               }}
               onSelect={(selection) => setCaret(selection.start)}
               onFocus={() => setDismissedCandidate(null)}
@@ -3541,7 +3595,6 @@ export function Workspace({
                   attachFiles([...event.clipboardData.files]);
                   return;
                 }
-                void prepareReferenceCode(event.clipboardData.getData('text'));
               }}
               onKeyDown={(event) => {
                 if (
@@ -3701,6 +3754,7 @@ export function Workspace({
                   }
                   sendDisabled={
                     !access.ready ||
+                    Boolean(linkFailure || blockedReferences) ||
                     pending ||
                     creating ||
                     sending ||
@@ -3834,7 +3888,8 @@ function HistoricalModelTask({ taskId }: { taskId: string }) {
       {stream.task ? (
         <>
           <p className="caption">
-            {taskStateLabels[stream.task.status]} · 原任务 {stream.task.id}
+            {taskStateLabels[stream.task.status]} · 原任务{' '}
+            {businessNumber(stream.task.id)}
           </p>
           <ModelRetryStatus task={stream.task} />
           {!stream.task.modelAttempts.length && (

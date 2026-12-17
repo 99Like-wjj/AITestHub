@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  businessNumber,
+  publicLink,
+} from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { fullDiagnosticBlock } from './api-draft';
 import { Alert, Button, Checkbox, Select, Space, Tag } from 'antd';
@@ -287,6 +292,7 @@ export function ApiBatchDiagnostics({
             <span>当前范围没有可执行完整诊断的用例。</span>
           )}
           <Select
+            labelRender={businessOptionLabel}
             aria-label="批量诊断环境"
             placeholder="选择本次共同测试环境"
             style={{ width: '100%' }}
@@ -342,20 +348,20 @@ export function ApiBatchDiagnostics({
                   ))}
                   {row.runId || row.state === 'unconfirmed' ? (
                     <a
-                      href={
+                      href={publicLink(
                         '/#api-regression?' +
-                        new URLSearchParams({
-                          projectId,
-                          ...(row.runId
-                            ? { debugRunId: row.runId }
-                            : { debugCommandId: row.commandId }),
-                        })
-                      }
+                          new URLSearchParams({
+                            projectId,
+                            ...(row.runId
+                              ? { debugRunId: row.runId }
+                              : { debugCommandId: row.commandId }),
+                          }),
+                      )}
                     >
                       查看原诊断
                     </a>
                   ) : (
-                    <small>{row.commandId}</small>
+                    <small>{businessNumber(row.commandId)}</small>
                   )}
                 </li>
               ))}

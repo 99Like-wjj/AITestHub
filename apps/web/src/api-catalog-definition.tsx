@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { Button, Checkbox, Input, Select, Tabs } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import {
@@ -535,6 +536,7 @@ export function ApiCatalogDefinitionEditor({
                 <label className="api-catalog-form-field">
                   <span>认证方式</span>
                   <Select
+                    labelRender={businessOptionLabel}
                     disabled={disabled}
                     value={draft.auth.mode}
                     options={[

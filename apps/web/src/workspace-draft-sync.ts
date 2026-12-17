@@ -207,6 +207,28 @@ export class WorkspaceDraftSync {
     for (const key of this.entries.keys()) void this.flush(key, keepalive);
   }
 
+  revisionFor(key: string, draft: WorkspaceDraft) {
+    const entry = this.entry(key);
+    return !entry.conflicted && this.matchesSaved(key, draft)
+      ? entry.saved?.revisionId
+      : undefined;
+  }
+
+  // First-message admission already consumed this exact revision in the
+  // transaction. Keep any later local edit, and never delete a newer draft.
+  consumed(key: string, revisionId: string, draft?: WorkspaceDraft) {
+    const entry = this.entry(key);
+    if (entry.saved?.revisionId !== revisionId) return false;
+    const matches = draft && this.matchesSaved(key, draft);
+    entry.saved = null;
+    if (matches && (!entry.desired || entry.desired === draft)) {
+      window.clearTimeout(entry.timer);
+      delete entry.desired;
+      return true;
+    }
+    return false;
+  }
+
   matchesSaved(key: string, draft: WorkspaceDraft) {
     const saved = this.entry(key).saved;
     return Boolean(saved && snapshot(saved.draft) === snapshot(draft));

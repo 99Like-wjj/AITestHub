@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useState } from 'react';
 import { Alert, Button, Checkbox, Input, Select, Tag } from 'antd';
 import { z } from 'zod';
@@ -143,6 +144,7 @@ export function ApiCatalogImportDialog({
           <label className="api-catalog-form-field">
             <span>目标功能目录</span>
             <Select
+              labelRender={businessOptionLabel}
               showSearch
               optionFilterProp="label"
               disabled={busy}

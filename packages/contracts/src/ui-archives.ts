@@ -84,7 +84,7 @@ export const uiArchivePreviewSchema = z.strictObject({
     matchReason:z.string().nullable(),
   })),
 });
-export const uiArchiveReceiptSchema = z.strictObject({runId:idSchema,scope:uiArchiveScopeSchema});
+export const uiArchiveReceiptSchema = z.strictObject({runId:idSchema,archiveId:idSchema.optional(),scope:uiArchiveScopeSchema});
 /** All original facts for one registered, completed independent run. */
 export const uiArchiveResultSubmissionSchema = z
   .strictObject({

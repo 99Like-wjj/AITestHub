@@ -1,3 +1,4 @@
+import { publicLink } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Skeleton } from 'antd';
 import type { z } from 'zod';
@@ -139,7 +140,7 @@ function SelectedSources({
       {links.map((link) => (
         <a
           key={link.resultId + link.revisionId}
-          href={resultLocation(projectId, link)}
+          href={publicLink(resultLocation(projectId, link))}
         >
           <IssueSourcePath
             projectId={projectId}

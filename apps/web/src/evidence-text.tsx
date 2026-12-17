@@ -1,6 +1,6 @@
-import { InlineNotice } from './inline-notice';
-import { useMemo, useRef } from 'react';
-import { Alert, Button, Space, Tabs, Tag } from 'antd';
+import { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { Alert, Button, Space, Tabs, Tag, Typography } from 'antd';
+import { humanText } from './business-numbers';
 
 const readJson = (text: string): unknown => {
   try {
@@ -22,302 +22,445 @@ function printable(value: unknown, fallback = '正文请切换至原始流读取
     return fallback;
   }
 }
-const maxEvents = 300;
+const eventRoles = new Map([
+  ['input.message', '测试输入'],
+  ['ai.text', 'AI 回复'],
+  ['message.delta', 'AI 回复'],
+  ['ai.tool', '可见工具事件'],
+  ['tool.start', '工具调用'],
+  ['tool.result', '工具结果'],
+  ['confirmation.card', '确认卡'],
+  ['confirmation.choice', '用户选择'],
+  ['attachment', '附件'],
+  ['done', '结束'],
+  ['task.finished', '结束'],
+  ['interrupted', '中断'],
+  ['unknown', '未知状态'],
+]);
+const stateLabels = new Map([
+  ['finished', '已结束'],
+  ['generating', '生成中'],
+  ['waiting', '等待确认'],
+  ['cancelled', '已取消'],
+  ['interrupted', '已中断'],
+  ['unknown', '结束状态未知'],
+]);
 type EvidenceEvent = {
+  id: string | undefined;
   name: string;
-  time?: string | undefined;
-  summary?: string | undefined;
-  detail: string;
-  body?: string | undefined;
+  time: string | undefined;
+  messageId: string | undefined;
+  body: string | undefined;
+  detail: unknown;
+};
+type Conversation = {
+  events: EvidenceEvent[];
+  invalid?: boolean;
+  state?: string | undefined;
+  reason?: string | undefined;
+  coverage?: string | undefined;
+  session?: string | undefined;
 };
 function structuredEvent(
   value: unknown,
   name: string,
   time?: string,
+  id?: string,
 ): EvidenceEvent {
   const fields = object(value);
   return {
+    id,
     name,
     time: time ?? pickText(fields?.timestamp),
-    summary: pickText(
-      fields?.summary,
-      fields?.delta,
-      fields?.text,
-      fields?.tool,
-    ),
-    detail: printable(value),
+    messageId: pickText(fields?.messageId),
     body:
       name === 'message.delta'
         ? pickText(fields?.delta)
-        : name === 'input.message' || name === 'ai.text'
-          ? pickText(fields?.text)
-          : undefined,
+        : pickText(
+            fields?.text,
+            fields?.choice,
+            fields?.fileName,
+            fields?.summary,
+            fields?.tool,
+            fields?.status,
+          ),
+    detail: value,
   };
 }
-
-function conversationEvidence(
+export function conversationEvidence(
   text: string,
   mediaType: string,
-): { events: EvidenceEvent[]; truncated: boolean; invalid?: boolean } {
+): Conversation {
   const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const events: EvidenceEvent[] = [];
   if (mediaType === 'application/json') {
     const body = object(readJson(normalized));
-    const invalid = { events: [], truncated: false, invalid: true };
+    const invalid = { events: [], invalid: true };
     if (
       body?.schemaVersion !== 'ath.conversation-evidence.v1' ||
       !Array.isArray(body.events)
     )
       return invalid;
-    const events: EvidenceEvent[] = [];
-    for (const item of body.events.slice(0, maxEvents)) {
-      const event = object(item),
-        name = event?.event;
-      if (!event || typeof name !== 'string' || !name || !('data' in event))
-        return invalid;
-      events.push(structuredEvent(event.data, name, pickText(event.timestamp)));
+    for (const item of body.events) {
+      const row = object(item);
+      const name = pickText(row?.event);
+      if (!row || !name || !('data' in row)) return invalid;
+      events.push(
+        structuredEvent(
+          row.data,
+          name,
+          pickText(row.timestamp),
+          pickText(row.eventId),
+        ),
+      );
     }
-    return { events, truncated: body.events.length > maxEvents };
+    return {
+      events,
+      state: pickText(body.state),
+      reason: pickText(body.reason),
+      coverage: pickText(body.coverage),
+      session: pickText(body.session),
+    };
   }
-  if (mediaType !== 'text/event-stream')
-    return { events: [], truncated: false };
-  const events: EvidenceEvent[] = [];
+  if (mediaType !== 'text/event-stream') return { events };
   let name: string | undefined;
+  let id: string | undefined;
   let data: string[] = [];
   for (const line of [...normalized.split('\n'), '']) {
     if (line.startsWith('event:')) name = line.slice(6).trim();
+    else if (line.startsWith('id:')) id = line.slice(3).trim();
     else if (line.startsWith('data:'))
       data.push(line.slice(5).replace(/^ /, ''));
     else if (!line) {
       if (name || data.length) {
-        if (events.length >= maxEvents) return { events, truncated: true };
         const raw = data.join('\n');
-        events.push(structuredEvent(readJson(raw) ?? raw, name || 'message'));
+        events.push(
+          structuredEvent(
+            readJson(raw) ?? raw,
+            name || 'message',
+            undefined,
+            id,
+          ),
+        );
       }
       name = undefined;
+      id = undefined;
       data = [];
     }
   }
-  return { events, truncated: false };
+  return { events };
 }
 
-const eventRoles = new Map([
-  ['input.message', '用户'],
-  ['ai.text', '模型'],
-  ['message.delta', '模型'],
-  ['ai.tool', '工具'],
-  ['tool.start', '工具'],
-  ['tool.result', '工具'],
-  ['task.finished', '结束'],
-  ['done', '结束'],
-]);
-const eventRole = (name: string) => eventRoles.get(name) ?? '事件';
-
-type TranscriptEntry =
-  | {
-      kind: 'message';
-      role: 'user' | 'assistant';
-      time: string | undefined;
-      text: string;
-    }
-  | { kind: 'tools'; events: EvidenceEvent[] };
-
-function transcriptEntries(events: readonly EvidenceEvent[]) {
-  const entries: TranscriptEntry[] = [];
-  for (const event of events) {
-    const previous = entries.at(-1);
+function transcriptEntries(
+  events: readonly EvidenceEvent[],
+  focus: ReadonlySet<string>,
+) {
+  const entries: {
+    event: EvidenceEvent;
+    body: string | undefined;
+    start: number;
+    end: number;
+    selected: boolean;
+  }[] = [];
+  events.forEach((event, index) => {
+    const last = entries.at(-1);
+    const selected = !!event.id && focus.has(event.id);
     if (
-      event.name === 'ai.tool' ||
-      event.name === 'tool.start' ||
-      event.name === 'tool.result'
+      last &&
+      event.name === 'message.delta' &&
+      last.event.name === event.name &&
+      last.event.messageId === event.messageId &&
+      last.body !== undefined &&
+      event.body !== undefined
     ) {
-      if (previous?.kind === 'tools') previous.events.push(event);
-      else entries.push({ kind: 'tools', events: [event] });
-      continue;
-    }
-    if (!event.body) continue;
-    const role = event.name === 'input.message' ? 'user' : 'assistant';
-    if (
-      role === 'assistant' &&
-      previous?.kind === 'message' &&
-      previous.role === role
-    )
-      previous.text += event.body;
-    else
+      last.body += event.body;
+      last.end = index;
+      last.selected ||= selected;
+    } else
       entries.push({
-        kind: 'message',
-        role,
-        time: event.time,
-        text: event.body,
+        event,
+        body: event.body,
+        start: index,
+        end: index,
+        selected,
       });
-  }
+  });
   return entries;
 }
-
-function EvidenceEventDetails({
-  event,
-  index,
+export function conversationSummary(
+  text: string,
+  mediaType: string,
+  eventIds: readonly string[],
+) {
+  const { events } = conversationEvidence(
+    text,
+    mediaType.split(';')[0]?.trim().toLowerCase() ?? '',
+  );
+  const focus = new Set(eventIds);
+  return transcriptEntries(
+    events.filter((event) => event.id && focus.has(event.id)),
+    focus,
+  )
+    .filter((entry) => entry.body)
+    .slice(0, 4)
+    .map(({ event, body }) =>
+      humanText(
+        (eventRoles.get(event.name) ?? '事件') +
+          ' · ' +
+          (body && body.length > 96 ? body.slice(0, 96) + '…' : (body ?? '')),
+      ),
+    );
+}
+const segmentSize = 50;
+function SegmentControls({
+  start,
+  total,
+  onChange,
 }: {
-  event: EvidenceEvent;
-  index: number;
+  start: number;
+  total: number;
+  onChange: (start: number) => void;
 }) {
+  if (total <= segmentSize) return null;
   return (
-    <details className="result-evidence-event">
-      <summary>
-        <time>{event.time ?? `#${index + 1}`}</time>
-        <Tag color="cyan">{eventRole(event.name)}</Tag>
-        <code>{event.name}</code>
-        {event.summary && <span>{event.summary}</span>}
-      </summary>
-      <pre className="message-code">{event.detail}</pre>
-    </details>
+    <Space wrap size="small">
+      <Button size="small" onClick={() => onChange(0)} disabled={start === 0}>
+        首段
+      </Button>
+      <Button
+        size="small"
+        onClick={() => onChange(start - segmentSize)}
+        disabled={start === 0}
+      >
+        上一段
+      </Button>
+      <span>
+        {start + 1}–{Math.min(start + segmentSize, total)} / {total}
+      </span>
+      <Button
+        size="small"
+        onClick={() => onChange(start + segmentSize)}
+        disabled={start + segmentSize >= total}
+      >
+        下一段
+      </Button>
+      <Button
+        size="small"
+        onClick={() =>
+          onChange(Math.floor((total - 1) / segmentSize) * segmentSize)
+        }
+        disabled={start + segmentSize >= total}
+      >
+        末段
+      </Button>
+    </Space>
   );
 }
-
-function EvidenceTranscript({
-  entries,
-  truncated,
+function EventList({
+  events,
+  eventIds,
+  timeline = false,
 }: {
-  entries: readonly TranscriptEntry[];
-  truncated: boolean;
+  events: EvidenceEvent[];
+  eventIds?: readonly string[] | undefined;
+  timeline?: boolean;
 }) {
-  const transcript = useRef<HTMLDivElement>(null);
-  const jump = (role: 'user' | 'assistant') =>
-    transcript.current
-      ?.querySelector(`[data-message-role="${role}"]`)
+  const entries = useMemo(() => {
+    const focus = new Set(eventIds);
+    return timeline
+      ? events.map((event, index) => ({
+          event,
+          start: index,
+          end: index,
+          body: event.body,
+          selected: !!event.id && focus.has(event.id),
+        }))
+      : transcriptEntries(events, focus);
+  }, [events, eventIds, timeline]);
+  const target = entries.findIndex((entry) => entry.selected);
+  const [location, setLocation] = useState({
+    index: Math.max(0, target),
+    sequence: 0,
+  });
+  const start = Math.floor(location.index / segmentSize) * segmentSize;
+  const jump = (index: number) =>
+    setLocation((previous) => ({ index, sequence: previous.sequence + 1 }));
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!location.sequence && target < 0) return;
+    root.current
+      ?.querySelector('[data-entry="' + location.index + '"]')
       ?.scrollIntoView({ block: 'nearest' });
+  }, [location, target]);
+  const firstUser = entries.findIndex(
+    (entry) => entry.event.name === 'input.message',
+  );
+  const firstAI = entries.findIndex((entry) =>
+    ['ai.text', 'message.delta'].includes(entry.event.name),
+  );
   return (
-    <div className="result-evidence-transcript" ref={transcript}>
+    <div
+      ref={root}
+      className={
+        timeline ? 'result-evidence-timeline' : 'result-evidence-transcript'
+      }
+    >
       <Space wrap size="small" className="result-evidence-transcript-toolbar">
+        {!!eventIds?.length && (
+          <Button
+            size="small"
+            disabled={target < 0}
+            onClick={() => jump(target)}
+          >
+            定位本步
+          </Button>
+        )}
         <Button
           size="small"
-          disabled={
-            !entries.some(
-              (entry) => entry.kind === 'message' && entry.role === 'user',
-            )
-          }
-          onClick={() => jump('user')}
+          disabled={firstUser < 0}
+          onClick={() => jump(firstUser)}
         >
           定位测试输入
         </Button>
         <Button
           size="small"
-          disabled={
-            !entries.some(
-              (entry) => entry.kind === 'message' && entry.role === 'assistant',
-            )
-          }
-          onClick={() => jump('assistant')}
+          disabled={firstAI < 0}
+          onClick={() => jump(firstAI)}
         >
           定位 AI 回复
         </Button>
+        <SegmentControls start={start} total={entries.length} onChange={jump} />
       </Space>
-      {truncated && (
-        <InlineNotice
-          title={`对话由前 ${maxEvents} 个已采集事件整理，完整留存内容见原始流。`}
-        />
-      )}
-      {entries.map((entry, index) =>
-        entry.kind === 'tools' ? (
-          <details className="result-evidence-tool-group" key={index}>
-            <summary>工具调用 · {entry.events.length} 条记录</summary>
-            {entry.events.map((event, eventIndex) => (
-              <EvidenceEventDetails
-                key={eventIndex}
-                event={event}
-                index={eventIndex}
-              />
-            ))}
-          </details>
-        ) : (
-          <article
-            className={`result-evidence-dialogue-message role-${entry.role}`}
-            data-message-role={entry.role}
-            key={index}
-          >
-            <div>
-              <strong>{entry.role === 'user' ? '测试输入' : 'AI 回复'}</strong>
-              {entry.time && <time>{entry.time}</time>}
-            </div>
-            <p>{entry.text}</p>
-          </article>
-        ),
-      )}
+      {entries
+        .slice(start, start + segmentSize)
+        .map(({ event, body, start: from, end, selected }, offset) => {
+          const name = eventRoles.get(event.name) ?? '事件';
+          const value = humanText(body ?? printable(event.detail));
+          const time =
+            event.time ??
+            '#' + (from + 1) + (end > from ? '–' + (end + 1) : '');
+          const tag = selected ? <Tag color="purple">本步</Tag> : null;
+          if (
+            timeline ||
+            !['input.message', 'ai.text', 'message.delta'].includes(event.name)
+          )
+            return (
+              <details
+                data-entry={start + offset}
+                key={from}
+                className="result-evidence-event"
+              >
+                <summary>
+                  <time>{time}</time>
+                  <Tag color="cyan">{name}</Tag>
+                  {tag}
+                  <code>{humanText(event.name)}</code>
+                  <span>
+                    {value.slice(0, 120)}
+                    {value.length > 120 ? '…' : ''}
+                  </span>
+                </summary>
+                <pre className="message-code">
+                  {humanText(printable(event.detail))}
+                </pre>
+              </details>
+            );
+          const role = event.name === 'input.message' ? 'user' : 'assistant';
+          return (
+            <article
+              data-entry={start + offset}
+              key={from}
+              className={'result-evidence-dialogue-message role-' + role}
+              data-message-role={role}
+            >
+              <div>
+                <strong>{name}</strong>
+                <time>{time}</time>
+                {tag}
+                <Typography.Text copyable={{ text: value }}>
+                  复制
+                </Typography.Text>
+              </div>
+              <p>{value}</p>
+            </article>
+          );
+        })}
+      <SegmentControls start={start} total={entries.length} onChange={jump} />
     </div>
   );
 }
-
 export function EvidenceConversation({
   text,
   mediaType,
+  eventIds,
 }: {
   text: string;
   mediaType: string;
+  eventIds?: readonly string[] | undefined;
 }) {
-  const { events, truncated, invalid } = useMemo(
+  const { events, state, coverage, reason, session, invalid } = useMemo(
     () => conversationEvidence(text, mediaType),
     [text, mediaType],
   );
-  const entries = useMemo(() => transcriptEntries(events), [events]);
-  const hasDialogue = entries.some((entry) => entry.kind === 'message');
+  const missing = useMemo(() => {
+    const all = new Set(events.map((event) => event.id));
+    return eventIds?.filter((id) => !all.has(id)).length ?? 0;
+  }, [events, eventIds]);
+  const readable = humanText(text);
   return (
     <>
       {invalid && (
         <Alert
           type="warning"
           showIcon
-          title="证据文件不符合当前对话格式，原始内容仍可查看。"
+          title="证据文件不符合当前对话格式，请查看原始流。"
+        />
+      )}
+      <Space wrap>
+        {session && <span>会话 {humanText(session)}</span>}
+        <span>已保存 {events.length} 个事件</span>
+        <Tag>{stateLabels.get(state ?? 'unknown') ?? '结束状态未知'}</Tag>
+        {coverage && (
+          <Tag>{coverage === 'complete' ? '完整采集' : '部分采集'}</Tag>
+        )}
+      </Space>
+      {reason && <Alert type="warning" title={humanText(reason)} />}
+      {!!missing && (
+        <Alert
+          type="warning"
+          title={`本步有 ${missing} 个消息位置未在文件中找到。`}
         />
       )}
       <Tabs
-        defaultActiveKey={
-          hasDialogue ? 'dialogue' : events.length ? 'timeline' : 'raw'
-        }
+        defaultActiveKey={events.length ? 'dialogue' : 'raw'}
         items={[
-          ...(hasDialogue
+          ...(events.length
             ? [
                 {
                   key: 'dialogue',
                   label: '对话',
+                  children: <EventList events={events} eventIds={eventIds} />,
+                },
+                {
+                  key: 'timeline',
+                  label: '事件时间线',
                   children: (
-                    <EvidenceTranscript
-                      entries={entries}
-                      truncated={truncated}
-                    />
+                    <EventList timeline events={events} eventIds={eventIds} />
                   ),
                 },
               ]
             : []),
           {
-            key: 'timeline',
-            label: '事件时间线',
-            children: events.length ? (
-              <div className="result-evidence-timeline">
-                {truncated && (
-                  <InlineNotice
-                    title={`显示前 ${maxEvents} 个事件，原始流可继续查看。`}
-                  />
-                )}
-                {events.map((event, index) => (
-                  <EvidenceEventDetails
-                    key={index}
-                    event={event}
-                    index={index}
-                  />
-                ))}
-              </div>
-            ) : (
-              <Alert
-                type="info"
-                showIcon
-                title="文件中没有可识别的事件序列"
-                description="可切换到原始流查看已保存的字节内容。"
-              />
-            ),
-          },
-          {
             key: 'raw',
             label: '原始流',
-            children: <pre className="message-code">{text}</pre>,
+            children: (
+              <>
+                {readable !== text && (
+                  <p>页面已替换内部编号，原件保留原始内容。</p>
+                )}
+                <pre className="message-code">{readable}</pre>
+              </>
+            ),
           },
         ]}
       />

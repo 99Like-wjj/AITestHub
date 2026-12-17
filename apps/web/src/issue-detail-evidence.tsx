@@ -1,3 +1,4 @@
+import { routeLocation, publicLink } from './business-numbers';
 import { nightTablePagination } from './table-pagination';
 import { useEffect, useState } from 'react';
 import {
@@ -21,6 +22,7 @@ import { api, describeError } from './api';
 import { BeijingTime } from './beijing-time';
 import { EvidenceCanvasPreview } from './evidence-canvas';
 import { EvidenceGallery, type EvidenceType } from './evidence-gallery';
+import { actionOwnership } from '../../../packages/contracts/src/evidence-ownership';
 import { ResultUiSteps, EvidenceGapList, outcomeLabels } from './result-steps';
 import { RequirementQuotes } from './requirement-quotes';
 
@@ -40,7 +42,7 @@ export function resultLocation(
   ordinal?: number,
   report?: ReportProblemReviewScope,
 ) {
-  const returnTo = window.location.hash;
+  const returnTo = routeLocation.hash;
   const params = new URLSearchParams({
     projectId,
     resultId: link.resultId,
@@ -133,16 +135,18 @@ export function HumanReviewEvidence({
           )}
           {entry.resultId && (
             <a
-              href={resultLocation(
-                projectId,
-                {
-                  resultId: entry.resultId,
-                  ...(entry.resultRevisionId
-                    ? { revisionId: entry.resultRevisionId }
-                    : {}),
-                },
-                entry.reportReview?.stepOrdinal,
-                entry.reportReview,
+              href={publicLink(
+                resultLocation(
+                  projectId,
+                  {
+                    resultId: entry.resultId,
+                    ...(entry.resultRevisionId
+                      ? { revisionId: entry.resultRevisionId }
+                      : {}),
+                  },
+                  entry.reportReview?.stepOrdinal,
+                  entry.reportReview,
+                ),
               )}
               className="text-link-button"
             >
@@ -204,7 +208,7 @@ export function IssueDescription({
           return (
             <a
               key={`${index}:${candidate.data}`}
-              href={resultLocation(projectId, link)}
+              href={publicLink(resultLocation(projectId, link))}
               className="text-link-button"
             >
               打开关联测试结果
@@ -333,9 +337,18 @@ export function LinkedResultEvidence({
   ).filter((file) =>
     originalContent?.evidenceRefs.includes(file.manifest.localEvidenceId),
   );
-  const evidence = items.filter((file) =>
-    originEvidence.some((expected) => expected.id === file.evidenceId),
-  );
+  const ownership = originalContent
+    ? actionOwnership(originalContent)
+    : undefined;
+  const evidence = items
+    .filter((file) =>
+      originEvidence.some((expected) => expected.id === file.evidenceId),
+    )
+    .map((item) => ({
+      ...item,
+      source: item.manifest.source,
+      relatedActions: ownership?.owners.get(item.manifest.localEvidenceId),
+    }));
   return (
     <Card
       size="small"
@@ -349,7 +362,11 @@ export function LinkedResultEvidence({
       }
       extra={
         link && (
-          <a href={resultLocation(projectId, link, undefined, report)}>
+          <a
+            href={publicLink(
+              resultLocation(projectId, link, undefined, report),
+            )}
+          >
             打开关联结果 ↗
           </a>
         )
@@ -383,6 +400,7 @@ export function LinkedResultEvidence({
               }
             </span>
           </div>
+          {ownership?.notice && <Alert type="info" title={ownership.notice} />}
           {evidence.length > 0 ? (
             <div className="result-step-evidence night-linked-files">
               <EvidenceGallery
@@ -398,7 +416,10 @@ export function LinkedResultEvidence({
             </p>
           )}
           <EvidenceGapList gaps={originalContent.evidenceGaps ?? []} />
-          <details className="night-source-detail">
+          <details
+            className="night-source-detail"
+            open={!!originalContent.actionEvidence}
+          >
             <summary>实际动作、断言与步骤</summary>
             {scope?.kind === 'UI' ? (
               <ResultUiSteps

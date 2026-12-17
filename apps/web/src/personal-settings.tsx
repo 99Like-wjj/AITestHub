@@ -1,3 +1,4 @@
+import { routeLocation } from './business-numbers';
 import { SkillGuidanceSettings } from './test-configuration';
 import { EditorDrawer } from './editor-drawer';
 
@@ -807,7 +808,7 @@ export function PersonalSettings({
                   className="mt"
                   onClick={() => {
                     onClose();
-                    window.location.hash = 'external-mcp';
+                    routeLocation.hash = 'external-mcp';
                   }}
                 >
                   查看本人外部工具调用

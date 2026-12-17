@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Select } from 'antd';
 import type { z } from 'zod';
@@ -200,6 +201,7 @@ export function ApiSharedScriptPicker({
         <label className="api-catalog-form-field">
           <span>项目共享脚本</span>
           <Select
+            labelRender={businessOptionLabel}
             aria-label="项目共享脚本"
             showSearch
             optionFilterProp="label"
@@ -219,6 +221,7 @@ export function ApiSharedScriptPicker({
         <label className="api-catalog-form-field">
           <span>固定脚本修订</span>
           <Select
+            labelRender={businessOptionLabel}
             aria-label="固定脚本修订"
             value={value.scriptRevisionId || null}
             disabled={disabled || reading || !value.scriptId}
@@ -226,7 +229,11 @@ export function ApiSharedScriptPicker({
               .sort((a, b) => b.revisionNo - a.revisionNo)
               .map((item) => ({
                 value: item.revisionId,
-                label: 'r' + item.revisionNo + ' · ' + item.revisionId,
+                label:
+                  'r' +
+                  item.revisionNo +
+                  ' · ' +
+                  businessNumber(item.revisionId),
               }))}
             onChange={(scriptRevisionId: string) => {
               setScriptText(undefined);

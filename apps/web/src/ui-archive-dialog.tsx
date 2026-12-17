@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Space, Table, Typography } from 'antd';
 import { z } from 'zod';
@@ -423,14 +424,22 @@ export function UiArchiveDialog({
               <p>
                 提交编号{' '}
                 <Typography.Text code copyable>
-                  {partialReceipt.submissionId}
+                  {businessNumber(partialReceipt.submissionId)}
                 </Typography.Text>
               </p>
+              {registration.current?.archiveId && (
+                <p>
+                  归档编号{' '}
+                  <Typography.Text code copyable>
+                    {businessNumber(registration.current.archiveId)}
+                  </Typography.Text>
+                </p>
+              )}
               {registration.current && (
                 <p>
                   执行编号{' '}
                   <Typography.Text code copyable>
-                    {registration.current.runId}
+                    {businessNumber(registration.current.runId)}
                   </Typography.Text>
                 </p>
               )}

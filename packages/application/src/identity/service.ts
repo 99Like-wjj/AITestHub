@@ -518,7 +518,7 @@ export class IdentityService {
           'id' | 'account' | 'display_account' | 'display_name' | 'active'
         >
       >(
-        `SELECT id,account,display_account,display_name,active FROM app.users WHERE active AND ($1='' OR position(lower($1) in lower(account||' '||display_name))>0)
+        `SELECT id,account,display_account,display_name,active FROM app.users WHERE active AND ($1='' OR position(lower($1) in lower(account||' '||display_name||' '||app.business_code(id)))>0)
          ORDER BY account LIMIT 200`,
         [search.slice(0, 100)],
       );
@@ -590,7 +590,7 @@ export class IdentityService {
           SELECT id,account,display_account,display_name,active,is_platform_admin,row_version,removed_at,removed_by
           FROM app.users WHERE ($4::boolean OR removed_at IS NULL)
             AND (NOT $5::boolean OR (is_platform_admin AND active AND removed_at IS NULL))
-            AND ($1='' OR position(lower($1) in lower(account||' '||display_name))>0)
+            AND ($1='' OR position(lower($1) in lower(account||' '||display_name||' '||app.business_code(id)))>0)
         ) SELECT (SELECT count(*)::text FROM matched) total,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id',p.id,'account',COALESCE(NULLIF(p.display_account,''),p.account),

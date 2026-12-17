@@ -1,3 +1,11 @@
+import {
+  businessOptionLabel,
+  humanText,
+  businessNumber,
+  publicLink,
+  resolveBusinessNumber,
+  diagnosticNumber,
+} from './business-numbers';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   Alert,
@@ -668,6 +676,7 @@ export function ApiDraftDebugger({
             ]}
           >
             <Select
+              labelRender={businessOptionLabel}
               loading={loading && !receipt}
               disabled={pending || Boolean(receipt) || uncertain}
               options={environments.map((entry) => ({
@@ -690,6 +699,7 @@ export function ApiDraftDebugger({
               rules={[{ required: true }]}
             >
               <Select
+                labelRender={businessOptionLabel}
                 disabled={pending || Boolean(receipt) || uncertain}
                 options={enabledRows.map((row) => ({
                   value: row.id,
@@ -703,6 +713,7 @@ export function ApiDraftDebugger({
               label="本轮调试数据行（留空则运行全部）"
             >
               <Select
+                labelRender={businessOptionLabel}
                 mode="multiple"
                 disabled={pending || Boolean(receipt) || uncertain}
                 options={enabledRows.map((row) => ({
@@ -770,14 +781,16 @@ export function ApiDraftDebugger({
                 : `本次固定草稿：${draft.content.title} · ${draft.content.steps.length} 个请求`,
               children: (
                 <pre className="message-code">
-                  {JSON.stringify(
-                    singleStep
-                      ? draft.content.steps.find(
-                          (step) => step.stepId === singleStep,
-                        )
-                      : draft.content,
-                    null,
-                    2,
+                  {humanText(
+                    JSON.stringify(
+                      singleStep
+                        ? draft.content.steps.find(
+                            (step) => step.stepId === singleStep,
+                          )
+                        : draft.content,
+                      null,
+                      2,
+                    ),
                   )}
                 </pre>
               ),
@@ -787,7 +800,7 @@ export function ApiDraftDebugger({
       )}
 
       <Typography.Text type="secondary">
-        本次提交标识：{commandId.current}
+        本次提交标识：{businessNumber(commandId.current)}
       </Typography.Text>
     </Space>
   );
@@ -867,7 +880,11 @@ export function ApiDraftDebugger({
                       <dd>{visit.sharedScriptSource.title}</dd>
                       <dt>脚本修订 ID</dt>
                       <dd>
-                        <code>{visit.sharedScriptSource.scriptRevisionId}</code>
+                        <code>
+                          {businessNumber(
+                            visit.sharedScriptSource.scriptRevisionId,
+                          )}
+                        </code>
                       </dd>
                     </dl>
                   )}
@@ -878,23 +895,27 @@ export function ApiDraftDebugger({
         </details>
       )}
       <pre className="message-code">
-        {JSON.stringify(
-          rowSteps.map(({ id, phase, stepId, state, reason }) => ({
-            id,
-            phase,
-            stepId,
-            state,
-            reason,
-          })),
-          null,
-          2,
+        {humanText(
+          JSON.stringify(
+            rowSteps.map(({ id, phase, stepId, state, reason }) => ({
+              id,
+              phase,
+              stepId,
+              state,
+              reason,
+            })),
+            null,
+            2,
+          ),
         )}
       </pre>
       <details>
         <summary>原诊断元数据</summary>
         <dl className="api-proof-metadata">
           <dt>原诊断轮次</dt>
-          <dd>{trace.runId}</dd>
+          <dd>
+            {diagnosticNumber(trace.runId)} · {businessNumber(trace.runId)}
+          </dd>
           <dt>原草稿摘要</dt>
           <dd>{trace.draftHash}</dd>
           <dt>状态</dt>
@@ -906,7 +927,9 @@ export function ApiDraftDebugger({
               : trace.expiresAt}
           </dd>
           <dt>原清理批准引用</dt>
-          <dd>{trace.scope.cleanupApprovalSnapshotId ?? '未使用'}</dd>
+          <dd>
+            {businessNumber(trace.scope.cleanupApprovalSnapshotId, '未使用')}
+          </dd>
           {receipt && (
             <>
               <dt>来源变化</dt>
@@ -919,7 +942,9 @@ export function ApiDraftDebugger({
           )}
         </dl>
         <a
-          href={`/#api-regression?projectId=${encodeURIComponent(projectId)}&debugRunId=${encodeURIComponent(trace.runId)}`}
+          href={publicLink(
+            `/#api-regression?projectId=${encodeURIComponent(projectId)}&debugRunId=${encodeURIComponent(trace.runId)}`,
+          )}
         >
           打开原诊断只读链接
         </a>
@@ -1010,8 +1035,8 @@ export function ApiDraftDebugger({
               )}
             </Space>
             {runId && (
-              <p className="caption" title={runId}>
-                诊断 {runId.slice(0, 8)}
+              <p className="caption" title={diagnosticNumber(runId)}>
+                诊断 {diagnosticNumber(runId)}
               </p>
             )}
           </div>
@@ -1019,6 +1044,7 @@ export function ApiDraftDebugger({
         {trace && trace.scope.items.length > 1 && (
           <div className="api-proto-proof-toolbar">
             <Select
+              labelRender={businessOptionLabel}
               aria-label="数据行证据"
               value={scopeItem?.runItemId ?? null}
               options={trace.scope.items.map((item) => ({
@@ -1243,9 +1269,18 @@ export function CatalogDiagnosticLookup({
       <RecoveryQueryForm
         form={form}
         initialValues={{ kind: 'command' }}
-        onFinish={(values) => {
-          const parsed = idSchema.safeParse(values.id);
-          if (!parsed.success) {
+        onFinish={async (values) => {
+          const input = values.id.trim().toUpperCase();
+          const type = values.kind === 'run' ? /^(?:DBG|RUN)-/ : /^SUB-/;
+          const id = type.test(input)
+            ? await resolveBusinessNumber(input, 'diagnostic').catch(() => null)
+            : null;
+          if (
+            form.getFieldValue('kind') !== values.kind ||
+            form.getFieldValue('id') !== values.id
+          )
+            return;
+          if (!id) {
             setError(
               values.kind === 'run'
                 ? '请输入有效的调试轮次编号。'
@@ -1254,7 +1289,7 @@ export function CatalogDiagnosticLookup({
             return;
           }
           setError(undefined);
-          onLookup(values.kind, parsed.data);
+          onLookup(values.kind, id);
         }}
       >
         <Form.Item name="kind" label="记录类型">
@@ -1265,7 +1300,12 @@ export function CatalogDiagnosticLookup({
           label={lookupKind === 'run' ? '调试轮次编号' : '提交编号'}
           rules={[{ required: true, message: '请输入原记录的编号。' }]}
         >
-          <Input autoComplete="off" placeholder="粘贴原记录的编号" />
+          <Input
+            autoComplete="off"
+            placeholder={
+              lookupKind === 'run' ? '输入 DBG 或 RUN 编号' : '输入 SUB 编号'
+            }
+          />
         </Form.Item>
         <Form.Item className="recovery-query-submit">
           <Button htmlType="submit" type="primary">

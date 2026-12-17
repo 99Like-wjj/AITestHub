@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Space, Typography, Upload } from 'antd';
 import { uploadProjectFile } from './file-channel';
@@ -136,7 +137,7 @@ export function ProjectAttachments({
         .map((id) => (
           <Space key={id}>
             <Button type="link" onClick={() => setPreview(id)}>
-              查看已有授权附件 {id}
+              查看已有授权附件 {businessNumber(id)}
             </Button>
             <Button
               size="small"

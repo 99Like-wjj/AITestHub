@@ -1,3 +1,11 @@
+import {
+  businessOptionLabel,
+  humanText,
+  diagnosticNumber,
+  businessNumber,
+  routeLocation,
+  publicLink,
+} from './business-numbers';
 import { compactSelectAlign } from './compact-select';
 import { createPortal } from 'react-dom';
 import {
@@ -131,10 +139,10 @@ type Dialog = { session: string } & (
 );
 
 function query() {
-  return new URLSearchParams(window.location.hash.split('?')[1]);
+  return new URLSearchParams(routeLocation.hash.split('?')[1]);
 }
 function readApiAssetView(): ApiAssetView {
-  if (window.location.hash.split('?')[0] === '#api-scripts') return 'scripts';
+  if (routeLocation.hash.split('?')[0] === '#api-scripts') return 'scripts';
   const value = query().get('assetTab');
   return apiAssetViews.find((view) => view === value) ?? 'catalog';
 }
@@ -248,7 +256,7 @@ export function ApiCatalogPage({
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   useEffect(() => {
-    if (window.location.hash.split('?')[0] !== '#api-scripts') return;
+    if (routeLocation.hash.split('?')[0] !== '#api-scripts') return;
     onNavigate(apiAssetHash(project.id, 'scripts'));
   }, [onNavigate, project.id]);
   function changeAssetView(view: string) {
@@ -495,7 +503,7 @@ function ApiCatalogView({
       ...(revisionId && { revisionId }),
       ...(tab !== 'document' && { tab }),
     })}`;
-    if (next !== window.location.hash) onNavigate(next);
+    if (next !== routeLocation.hash) onNavigate(next);
   }
   function select(
     id: string | null,
@@ -644,7 +652,7 @@ function ApiCatalogView({
     setRoute((prior) => ({ ...prior, tab }));
     const location = query();
     location.set('tab', tab);
-    window.history.replaceState(null, '', '#api-catalog?' + location);
+    routeLocation.replaceState(null, '', '#api-catalog?' + location);
   }
   function restoreRevision(
     source: NonNullable<ApiCatalogGetResult['revision']>,
@@ -696,7 +704,7 @@ function ApiCatalogView({
     const location = query();
     location.delete('diagnosticRunId');
     location.delete('diagnosticAttemptId');
-    window.history.replaceState(null, '', '#api-catalog?' + location);
+    routeLocation.replaceState(null, '', '#api-catalog?' + location);
     setRoute(routeState(project.id));
     setDialog(undefined);
   }
@@ -1262,7 +1270,9 @@ function ApiCatalogView({
                           {save.uncertain && (
                             <Alert
                               type="warning"
-                              title={'原命令待核对 ' + save.commandId}
+                              title={humanText(
+                                '原命令待核对 ' + save.commandId,
+                              )}
                               description={save.error}
                               showIcon
                             />
@@ -1456,7 +1466,9 @@ function ApiCatalogView({
                   <span>{item.title}</span>
                   <Button
                     type="link"
-                    href={`#api-regression?${new URLSearchParams({ projectId: item.projectId, caseId: item.caseId, history: '1', view: 'workbench' })}`}
+                    href={publicLink(
+                      `#api-regression?${new URLSearchParams({ projectId: item.projectId, caseId: item.caseId, history: '1', view: 'workbench' })}`,
+                    )}
                   >
                     查看诊断记录
                   </Button>
@@ -1578,6 +1590,7 @@ function CatalogRevisionComparison({
       <label className="api-catalog-form-field">
         <span>对比当前查看的 r{revision.revisionNumber}</span>
         <Select
+          labelRender={businessOptionLabel}
           allowClear
           aria-label="选择对比修订"
           value={target}
@@ -1618,13 +1631,17 @@ function CatalogRevisionComparison({
                   <div>
                     <span className="caption">r{compare.revisionNumber}</span>
                     <pre className="api-catalog-result">
-                      {JSON.stringify(other[key], null, 2) ?? '未设置'}
+                      {humanText(
+                        JSON.stringify(other[key], null, 2) ?? '未设置',
+                      )}
                     </pre>
                   </div>
                   <div>
                     <span className="caption">r{revision.revisionNumber}</span>
                     <pre className="api-catalog-result">
-                      {JSON.stringify(current[key], null, 2) ?? '未设置'}
+                      {humanText(
+                        JSON.stringify(current[key], null, 2) ?? '未设置',
+                      )}
                     </pre>
                   </div>
                 </div>
@@ -1646,7 +1663,7 @@ function BodyDocumentation({
       <b>{body.mediaType}</b>
       {body.schema !== undefined && (
         <pre className="api-catalog-result">
-          {JSON.stringify(body.schema, null, 2)}
+          {humanText(JSON.stringify(body.schema, null, 2))}
         </pre>
       )}
       {body.examples.map((example, index) => (
@@ -1656,7 +1673,7 @@ function BodyDocumentation({
             <p className="caption">{example.description}</p>
           )}
           <pre className="api-catalog-result">
-            {JSON.stringify(example.value, null, 2)}
+            {humanText(JSON.stringify(example.value, null, 2))}
           </pre>
         </details>
       ))}
@@ -1712,7 +1729,7 @@ function DefinitionDocument({
                 render: (_value, row) =>
                   row.examples[0] ? (
                     <code title={row.description}>
-                      {JSON.stringify(row.examples[0].value)}
+                      {humanText(JSON.stringify(row.examples[0].value))}
                     </code>
                   ) : (
                     '—'
@@ -1751,7 +1768,7 @@ function DefinitionDocument({
         <details key={name}>
           <summary>公共模型 · {name}</summary>
           <pre className="api-catalog-result">
-            {JSON.stringify(model, null, 2)}
+            {humanText(JSON.stringify(model, null, 2))}
           </pre>
         </details>
       ))}
@@ -1764,37 +1781,37 @@ function DefinitionDocument({
                 {basis.description}{' '}
                 {basis.kind === 'interfaceRevision' ? (
                   <a
-                    href={
+                    href={publicLink(
                       '#api-catalog?' +
-                      new URLSearchParams({
-                        projectId,
-                        endpointId: basis.interfaceId,
-                        revisionId: basis.revisionId,
-                      })
-                    }
+                        new URLSearchParams({
+                          projectId,
+                          endpointId: basis.interfaceId,
+                          revisionId: basis.revisionId,
+                        }),
+                    )}
                   >
                     查看固定接口修订
                   </a>
                 ) : basis.kind === 'diagnostic' ? (
                   <>
                     <a
-                      href={
+                      href={publicLink(
                         '#api-regression?' +
-                        new URLSearchParams({
-                          projectId,
-                          debugRunId: basis.runId,
-                        })
-                      }
+                          new URLSearchParams({
+                            projectId,
+                            debugRunId: basis.runId,
+                          }),
+                      )}
                     >
                       查看原诊断
                     </a>{' '}
-                    <code title={basis.attemptId}>
-                      步骤事实 {basis.attemptId.slice(0, 8)}
+                    <code title={businessNumber(basis.attemptId)}>
+                      步骤事实 {businessNumber(basis.attemptId)}
                     </code>
                   </>
                 ) : basis.kind === 'material' ? (
-                  <code title={basis.requirementVersionId}>
-                    需求材料 {basis.materialId.slice(0, 8)}
+                  <code title={businessNumber(basis.requirementVersionId)}>
+                    需求材料 {businessNumber(basis.materialId)}
                   </code>
                 ) : null}
               </li>
@@ -1826,11 +1843,13 @@ function UsageList({
             className="api-catalog-usage-row"
           >
             <a
-              href={`#api-regression?${new URLSearchParams({ projectId: item.projectId, caseId: item.caseId, revisionId: item.caseRevisionId, view: 'workbench' })}`}
+              href={publicLink(
+                `#api-regression?${new URLSearchParams({ projectId: item.projectId, caseId: item.caseId, revisionId: item.caseRevisionId, view: 'workbench' })}`,
+              )}
             >
               {item.title}
             </a>
-            <code>{item.interfaceRevisionId}</code>
+            <code>{businessNumber(item.interfaceRevisionId)}</code>
           </div>
         ))
       ) : (
@@ -1893,8 +1912,8 @@ function CatalogDiagnosticSourceDialog({
       <div className="api-catalog-stack">
         {error && <Alert type="error" title={error} showIcon />}
         <p className="caption">
-          诊断 {origin.runId.slice(0, 8)} · 步骤事实{' '}
-          {origin.attemptId.slice(0, 8)}
+          诊断 {diagnosticNumber(origin.runId)} · 步骤事实{' '}
+          {businessNumber(origin.attemptId)}
         </p>
         <label className="api-catalog-form-field">
           <span>应用到项目服务键</span>
@@ -2044,6 +2063,7 @@ function CatalogNodeDialog({
           <label className="api-catalog-form-field">
             <span>所属{nodeKind === 'folder' ? '产品模块' : '功能目录'}</span>
             <Select
+              labelRender={businessOptionLabel}
               showSearch
               optionFilterProp="label"
               disabled={busy}
@@ -2210,7 +2230,7 @@ function CatalogMock({
             Mock · {result.status} · {result.mediaType}
           </Tag>
           <pre className="api-catalog-result">
-            {JSON.stringify(result.body, null, 2)}
+            {humanText(JSON.stringify(result.body, null, 2))}
           </pre>
         </>
       )}

@@ -16,6 +16,7 @@ export interface WorkspaceToolRow {
   startedAt: string;
   updatedAt: string;
   external: boolean;
+  externalInvocationId?: string | undefined;
   sequence: string;
   operation?: string | undefined;
   sources: NonNullable<ToolEvent['knowledgeSources']>;
@@ -44,6 +45,8 @@ export function aggregateWorkspaceTools(
         payload.confirmationId ?? previous?.confirmationId ?? null,
       startedAt: previous?.startedAt ?? event.createdAt,
       updatedAt: event.createdAt,
+      externalInvocationId:
+        payload.externalInvocationId ?? previous?.externalInvocationId,
       external:
         payload.name.startsWith('ext_') ||
         payload.externalInvocationId !== undefined ||

@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { InlineNotice } from './inline-notice';
 import { AuxiliaryAction } from './auxiliary-action';
@@ -795,6 +796,7 @@ export function RequirementComposer({
                       : {})}
                   >
                     <Select
+                      labelRender={businessOptionLabel}
                       allowClear
                       showSearch
                       filterOption={false}
@@ -1162,7 +1164,8 @@ export function RequirementComposer({
             )}
             {unconfirmed && (
               <p>
-                请核对原提交结果。提交标识 <code>{submissionId.current}</code>
+                请核对原提交结果。提交标识{' '}
+                <code>{businessNumber(submissionId.current)}</code>
               </p>
             )}
           </>

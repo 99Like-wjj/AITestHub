@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
 import { z } from 'zod';
@@ -308,7 +309,9 @@ export function ProgressCloseDialog({
                 <tr key={target.runId}>
                   <td>
                     <b>{target.name ?? '原 UI 轮次'}</b>
-                    <p className="caption mono">{target.runId}</p>
+                    <p className="caption mono">
+                      {businessNumber(target.runId)}
+                    </p>
                   </td>
                   <td>{target.rowVersion}</td>
                   <td>

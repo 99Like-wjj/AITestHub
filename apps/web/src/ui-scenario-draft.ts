@@ -1,3 +1,4 @@
+import { routeLocation } from './business-numbers';
 import type { Asset } from '../../../packages/contracts/src/assets';
 import { currentIdentityOwner } from './identity-context';
 import { requestNavigation } from './navigation-guard';
@@ -49,7 +50,7 @@ export function openUiScenarioDraft({
       },
       skillIds: ['ath-case-design'],
     });
-    window.location.hash =
+    routeLocation.hash =
       'workspace?' +
       new URLSearchParams({ projectId: scope.projectId, draft }).toString();
   });

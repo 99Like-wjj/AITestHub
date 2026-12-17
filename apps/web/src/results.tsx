@@ -1,3 +1,11 @@
+import { executionProgress } from '../../../packages/contracts/src/execution-progress';
+import {
+  businessOptionLabel,
+  businessNumber,
+  humanText,
+  resolveBusinessNumber,
+  routeLocation,
+} from './business-numbers';
 import {
   MoreOutlined,
   SearchOutlined,
@@ -74,12 +82,12 @@ type Run = z.infer<typeof runStatusSchema>;
 type Receipt = z.infer<typeof resultReceiptStatusSchema>;
 function initialReportId() {
   const value = idSchema.safeParse(
-    new URLSearchParams(window.location.hash.split('?')[1]).get('reportId'),
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get('reportId'),
   );
   return value.success ? value.data : null;
 }
 function reportRevisionFromUrl() {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   if (!query.has('reportId')) return 'current';
   const parsed = idSchema.safeParse(query.get('revisionId'));
   return parsed.success ? parsed.data : 'current';
@@ -114,7 +122,7 @@ export function ResultsPage({
   const [lookupOpen, setLookupOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [originalOutcome, setOriginalOutcome] = useState(() =>
-    new URLSearchParams(window.location.hash.split('?')[1]).get(
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get(
       'originalOutcome',
     ),
   );
@@ -191,7 +199,7 @@ export function ResultsPage({
       ? null
       : selectedResult;
   const queryProject = new URLSearchParams(
-    window.location.hash.split('?')[1],
+    routeLocation.hash.split('?')[1],
   ).get('projectId');
   const contextMatches = !queryProject || queryProject === project.id;
   function load() {
@@ -232,7 +240,7 @@ export function ResultsPage({
   useEffect(() => {
     function update() {
       setOriginalOutcome(
-        new URLSearchParams(window.location.hash.split('?')[1]).get(
+        new URLSearchParams(routeLocation.hash.split('?')[1]).get(
           'originalOutcome',
         ),
       );
@@ -282,7 +290,7 @@ export function ResultsPage({
   }, [revisionId, project.id, reportId, historyRetry]);
   useEffect(() => {
     function followLinkedRecord() {
-      const query = new URLSearchParams(window.location.hash.split('?')[1]);
+      const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
       if (query.get('projectId') && query.get('projectId') !== project.id)
         return;
       const runId = idSchema.safeParse(query.get('runId'));
@@ -307,8 +315,9 @@ export function ResultsPage({
       } else if (runId.success) {
         setDeliveryOpen(false);
         setLookupOpen(true);
-        lookupForm.setFieldsValue({ kind: 'run', id: runId.data });
-        void lookup({ kind: 'run', id: runId.data });
+        const code = businessNumber(runId.data, '');
+        lookupForm.setFieldsValue({ kind: 'run', id: code });
+        void lookup({ kind: 'run', id: code });
       } else setSelectedResult((active) => (active?.linked ? null : active));
     }
     followLinkedRecord();
@@ -317,7 +326,7 @@ export function ResultsPage({
   }, [project.id, userId]);
   function closeResult() {
     if (visibleResult?.linked) {
-      const query = new URLSearchParams(window.location.hash.split('?')[1]);
+      const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
       if (!query.has('reportId')) query.delete('revisionId');
       for (const key of [
         'resultId',
@@ -327,7 +336,7 @@ export function ResultsPage({
         'returnTo',
       ])
         query.delete(key);
-      window.history.replaceState(
+      routeLocation.replaceState(
         null,
         '',
         `#reports${query.size ? `?${query}` : ''}`,
@@ -346,12 +355,21 @@ export function ResultsPage({
     });
     setLookupFeedback({ request, loading: false });
     setSelectedResult((value) => (value?.lookupRequest ? null : value));
-    const parsed = idSchema.safeParse(values.id);
+    const prefix = { run: 'RUN', result: 'RES', submission: 'SUB' }[
+      values.kind
+    ];
+    const code = values.id.trim().toUpperCase();
+    const parsed = idSchema.safeParse(
+      code.startsWith(prefix + '-')
+        ? await resolveBusinessNumber(code).catch(() => null)
+        : null,
+    );
+    if (!lookupGuard.current.accepts(request, currentLookupQuery())) return;
     if (!parsed.success) {
       setLookupFeedback({
         request,
         loading: false,
-        error: '请输入有效的原轮次、结果或提交UUID。',
+        error: '请输入有效的原轮次、结果或提交编号。',
       });
       return;
     }
@@ -395,15 +413,16 @@ export function ResultsPage({
         );
     }
   }
-  function openReport(id: string, snapshot = false) {
+  function openReport(id: string, snapshot = false, notExecuted = false) {
     if (project) {
       const params = new URLSearchParams({
         projectId: project.id,
         reportId: id,
       });
       if (snapshot) params.set('snapshot', '1');
-      if (!initialReportId()) params.set('reportsBack', window.location.hash);
-      window.location.hash = `reports?${params}`;
+      if (notExecuted) params.set('show', 'notExecuted');
+      if (!initialReportId()) params.set('reportsBack', routeLocation.hash);
+      routeLocation.hash = `reports?${params}`;
     }
   }
   async function exportReport(
@@ -451,7 +470,7 @@ export function ResultsPage({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `aitesthub-report-${targetId}-${targetRevision}.html`;
+      link.download = `aitesthub-report-${businessNumber(targetRevision === 'current' ? targetId : targetRevision, 'snapshot')}.html`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       if (targetId === reportId && targetRevision === 'current')
@@ -475,10 +494,19 @@ export function ResultsPage({
       ? (report?.facts ?? null)
       : (historical?.facts ?? null);
   const explicitResult = idSchema.safeParse(
-    new URLSearchParams(window.location.hash.split('?')[1]).get('resultId'),
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get('resultId'),
   );
+  const runProgress =
+    run &&
+    executionProgress({
+      ...run,
+      lastProgressItems:
+        run.lastProgressAt || run.kind === 'API'
+          ? run.completedItems
+          : undefined,
+    });
   const standalone = !!reportId || explicitResult.success;
-  const hashParams = new URLSearchParams(window.location.hash.split('?')[1]);
+  const hashParams = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const prior = hashParams.get('reportsBack');
   const priorQuery = new URLSearchParams(prior?.split('?')[1]);
   const returnHash =
@@ -550,6 +578,7 @@ export function ResultsPage({
   const reportControls = report ? (
     <>
       <Select
+        labelRender={businessOptionLabel}
         aria-label="报告视图"
         optionLabelProp="shortLabel"
         classNames={{ popup: { root: 'context-detail-options' } }}
@@ -557,11 +586,11 @@ export function ResultsPage({
         popupAlign={compactSelectAlign}
         value={revisionId}
         onChange={(id: string) => {
-          const query = new URLSearchParams(window.location.hash.split('?')[1]);
+          const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
           if (id !== 'current') query.set('revisionId', id);
           else query.delete('revisionId');
           query.delete('resultRevisionId');
-          window.location.hash = `reports?${query}`;
+          routeLocation.hash = `reports?${query}`;
         }}
         options={[
           { value: 'current', label: '当前汇总', shortLabel: '当前汇总' },
@@ -608,9 +637,14 @@ export function ResultsPage({
       {standalone && (
         <section className="report-workbench">
           <StandaloneWorkbenchHeader
-            title={reportId ? '测试报告' : '结果与证据'}
+            title={reportId ? '报告复核' : '结果与证据'}
+            objectLabel={
+              facts
+                ? businessNumber(facts.runId, '执行轮次')
+                : businessNumber(visibleResult?.id, '')
+            }
             projectName={project.name}
-            backLabel="返回执行与报告"
+            backLabel="执行记录"
             backHref={returnHash}
           />
           <main className="report-workbench-body">
@@ -750,8 +784,9 @@ export function ResultsPage({
           onRun={(id, delivery = false) => {
             setDeliveryOpen(delivery);
             setLookupOpen(true);
-            lookupForm.setFieldsValue({ kind: 'run', id });
-            void lookup({ kind: 'run', id });
+            const code = businessNumber(id, '');
+            lookupForm.setFieldsValue({ kind: 'run', id: code });
+            void lookup({ kind: 'run', id: code });
           }}
         />
         <Modal
@@ -781,9 +816,9 @@ export function ResultsPage({
             <Form.Item name="kind" label="记录类型">
               <Select
                 options={[
-                  { value: 'run', label: '原执行轮次ID' },
-                  { value: 'result', label: '原结果ID' },
-                  { value: 'submission', label: '本人结果提交ID' },
+                  { value: 'run', label: '原执行轮次编号' },
+                  { value: 'result', label: '原结果编号' },
+                  { value: 'submission', label: '本人结果提交编号' },
                 ]}
               />
             </Form.Item>
@@ -792,7 +827,10 @@ export function ResultsPage({
               label="原记录编号"
               rules={[{ required: true, message: '请输入原记录编号' }]}
             >
-              <Input placeholder="输入原记录 UUID" autoComplete="off" />
+              <Input
+                placeholder="输入 RUN、RES 或 SUB 编号"
+                autoComplete="off"
+              />
             </Form.Item>
             <Form.Item className="recovery-query-submit">
               <Button
@@ -811,7 +849,9 @@ export function ResultsPage({
           {deliveryOpen && run && (
             <Space wrap>
               <DeliveryStatusTag status={run.deliveryStatus} />
-              <span className="caption">执行编号 {run.runId}</span>
+              <span className="caption">
+                执行编号 {businessNumber(run.runId)}
+              </span>
               {run.reportId && (
                 <Button
                   onClick={() => {
@@ -831,7 +871,11 @@ export function ResultsPage({
               column={1}
               bordered
               items={[
-                { key: 'id', label: '原执行', children: run.runId },
+                {
+                  key: 'id',
+                  label: '原执行',
+                  children: businessNumber(run.runId),
+                },
                 {
                   key: 'state',
                   label: '执行状态',
@@ -847,7 +891,24 @@ export function ResultsPage({
                 {
                   key: 'progress',
                   label: '用例进度',
-                  children: `已完成 ${run.completedItems}/${run.totalItems}`,
+                  children: (
+                    <Space wrap>
+                      {runProgress?.label}
+                      {runProgress?.lastReported}
+                      <span>{runProgress?.returned}</span>
+                      {run.reportId && run.notExecutedItems > 0 ? (
+                        <Button
+                          type="link"
+                          onClick={() => openReport(run.reportId!, false, true)}
+                        >
+                          未执行 {run.notExecutedItems}
+                        </Button>
+                      ) : (
+                        <span>未执行 {run.notExecutedItems}</span>
+                      )}
+                      <span>未回传 {run.totalItems - run.reportedItems}</span>
+                    </Space>
+                  ),
                 },
                 {
                   key: 'last-progress',
@@ -928,7 +989,7 @@ export function ResultsPage({
           {receipt && (
             <Card
               size="small"
-              title={`本人原提交 ${receipt.receipt.submissionId}`}
+              title={humanText(`本人原提交 ${receipt.receipt.submissionId}`)}
             >
               <Space wrap>
                 <Tag>当时接收 {receipt.receipt.resultsAccepted} 项</Tag>
@@ -940,7 +1001,9 @@ export function ResultsPage({
               <Typography.Paragraph>
                 当前缺失文件：
                 {receipt.currentDelivery.missingFileIds.length
-                  ? receipt.currentDelivery.missingFileIds.join('、')
+                  ? receipt.currentDelivery.missingFileIds
+                      .map((id) => businessNumber(id))
+                      .join('、')
                   : '无登记缺失文件'}
               </Typography.Paragraph>
               <Table
@@ -948,7 +1011,12 @@ export function ResultsPage({
                 pagination={false}
                 dataSource={receipt.receipt.perItemResults}
                 columns={[
-                  { title: '固定对象', dataIndex: 'objectId' },
+                  {
+                    title: '固定对象',
+                    dataIndex: 'objectId',
+                    render: (value: string | null) =>
+                      businessNumber(value, '—'),
+                  },
                   { title: '原处理状态', dataIndex: 'status' },
                   { title: '说明', dataIndex: 'message' },
                 ]}

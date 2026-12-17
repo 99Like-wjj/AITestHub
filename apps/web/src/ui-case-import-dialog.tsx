@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  businessNumber,
+  humanText,
+} from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { compactSelectAlign } from './compact-select';
 import { useEffect, useRef, useState } from 'react';
@@ -371,15 +376,17 @@ export function UiCaseImportDialog({
                     )?.title;
                     return (
                       <li key={keyFor(item.packageIndex, item.caseLocalId)}>
-                        <b>{label ?? item.caseLocalId}</b>
+                        <b>{label ?? humanText(item.caseLocalId)}</b>
                         <span>
                           {packet?.label ??
                             `第 ${item.packageIndex + 1} 份草稿`}{' '}
-                          · {scene?.title ?? item.sceneLocalId}
+                          · {scene?.title ?? humanText(item.sceneLocalId)}
                         </span>
                         {item.status === 'accepted' ? (
                           <span>
-                            已保存 · {item.assetId} · 修订 {item.revisionId}
+                            已保存 ·{' '}
+                            {item.caseNumber ?? businessNumber(item.assetId)} ·{' '}
+                            {businessNumber(item.revisionId, '修订已登记')}
                           </span>
                         ) : (
                           <span>未保存 · {item.reason}</span>
@@ -459,6 +466,7 @@ export function UiCaseImportDialog({
                           <div className="row wrap">
                             <b>{scene.title}</b>
                             <Select
+                              labelRender={businessOptionLabel}
                               aria-label={`导入目标 · ${scene.title}`}
                               placeholder="请选择目标场景"
                               classNames={{
@@ -527,7 +535,7 @@ export function UiCaseImportDialog({
                               ))}
                             </ul>
                           )}
-                          {scene.cases.map((item) => {
+                          {scene.cases.map((item, caseIndex) => {
                             const id = keyFor(
                               packet.packageIndex,
                               item.caseLocalId,
@@ -554,6 +562,9 @@ export function UiCaseImportDialog({
                                     }))
                                   }
                                 >
+                                  <span className="caption">
+                                    草稿序号 {caseIndex + 1} ·{' '}
+                                  </span>
                                   {item.title}
                                 </Checkbox>
                                 {item.action === 'revise' && (
@@ -583,7 +594,8 @@ export function UiCaseImportDialog({
                                     <ul>
                                       {item.assertions?.map((assertion) => (
                                         <li key={assertion.id}>
-                                          {assertion.id} · {assertion.expected}
+                                          {humanText(assertion.id)} ·{' '}
+                                          {assertion.expected}
                                         </li>
                                       ))}
                                     </ul>

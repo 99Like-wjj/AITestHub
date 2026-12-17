@@ -18,7 +18,7 @@ import {
   Typography,
 } from 'antd';
 import type { Key } from 'react';
-import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import { z } from 'zod';
 import { idSchema } from '../../../packages/contracts/src/base';
 import { apiRegressionQualificationListSchema } from '../../../packages/contracts/src/api-execution';
@@ -62,7 +62,14 @@ import {
   QueryPagination,
 } from './result-list';
 import { PageHeading } from './page-heading';
-import { FilterToggle } from './filter-toggle';
+import { AppIcon } from './app-icon';
+import {
+  businessOptionLabel,
+  businessNumber,
+  businessReference,
+  humanText,
+  routeLocation,
+} from './business-numbers';
 import { PlanScheduleSection, type Schedule } from './plan-schedules';
 import { scheduleListSchema } from '../../../packages/contracts/src/schedules';
 import {
@@ -90,7 +97,7 @@ type PlanHandoff = {
 
 function readPlanHandoff(projectId?: string): PlanHandoff | null {
   if (!projectId) return null;
-  const [path, search] = window.location.hash.replace(/^#\/?/, '').split('?');
+  const [path, search] = routeLocation.hash.replace(/^#\/?/, '').split('?');
   if (path !== 'plans') return null;
   const query = new URLSearchParams(search);
   const linkedProject = query.get('projectId');
@@ -281,7 +288,8 @@ function PlanEditor({
   const [environments, setEnvironments] = useState<TestConfigurationView[]>([]);
   const [caseIds, setCaseIds] = useState<string[]>([]);
   const [refreshCaseIds, setRefreshCaseIds] = useState<string[]>([]);
-  const [excludedHandoffCount, setExcludedHandoffCount] = useState(0);
+  const [excludedHandoff, setExcludedHandoff] = useState<string[]>([]);
+  const [missingEnvironment, setMissingEnvironment] = useState(false);
   const [caseVisible, setCaseVisible] = useState(50);
   const [loading, setLoading] = useState(false);
   const command = usePlanningCommand(
@@ -305,7 +313,8 @@ function PlanEditor({
     setError(undefined);
     setDiscard(false);
     setLoading(true);
-    setExcludedHandoffCount(0);
+    setExcludedHandoff([]);
+    setMissingEnvironment(false);
     setRefreshCaseIds([]);
     setCaseVisible(50);
     form.setFieldsValue({
@@ -376,8 +385,10 @@ function PlanEditor({
                 entry.content.kind === 'environment' &&
                 entry.content.active,
             )
-          )
+          ) {
             form.setFieldValue('environmentId', undefined);
+            setMissingEnvironment(true);
+          }
           setNavigation(map);
           setEnvironments(configs.configurations);
           setEligibility(qualified.items);
@@ -425,7 +436,30 @@ function PlanEditor({
             initialCaseIds.current = selected.map((item) => item.id);
             initialFields.current = JSON.stringify(form.getFieldsValue(true));
             setCaseIds(initialCaseIds.current);
-            setExcludedHandoffCount(handoff.caseIds.length - selected.length);
+            const included = new Set(initialCaseIds.current);
+            const byId = new Map(candidates.map((item) => [item.id, item]));
+            setExcludedHandoff(
+              handoff.caseIds
+                .filter((id) => !included.has(id))
+                .map((id) => {
+                  const candidate = byId.get(id);
+                  const reason = !candidate
+                    ? '已移除或不可用'
+                    : kind === 'API'
+                      ? '没有可回归版本'
+                      : form.getFieldValue('requirementVersionId') !==
+                            versionId ||
+                          candidate.requirementBasis?.currentVersionId !==
+                            versionId
+                        ? '当前需求版本已变化或已归档'
+                        : !current.get(id)?.eligible
+                          ? '缺少执行资格'
+                          : '原批准修订已变化';
+                  return [businessNumber(id, ''), candidate?.title, reason]
+                    .filter(Boolean)
+                    .join(' · ');
+                }),
+            );
           }
         }
       })
@@ -611,7 +645,11 @@ function PlanEditor({
   return (
     <>
       <Modal
-        title={`${plan ? '主动更新' : '新建'} ${kind === 'UI' ? 'UI 固定' : '接口逻辑用例'}计划`}
+        title={
+          handoff?.copy
+            ? '复制计划'
+            : `${plan ? '主动更新' : '新建'} ${kind === 'UI' ? 'UI 固定' : '接口逻辑用例'}计划`
+        }
         open={open}
         zIndex={uiLayers.dialog}
         width={1030}
@@ -659,7 +697,7 @@ function PlanEditor({
             type="info"
             showIcon
             className="section-alert"
-            title="复制为我的计划"
+            title="另存为独立计划"
             description="仅带入当前仍可用的范围和环境。保存会新建计划，不会修改原计划或复制定时配置。"
           />
         )}
@@ -671,11 +709,26 @@ function PlanEditor({
             title="新增或待换版的用例缺少当前执行资格。"
           />
         )}
-        {excludedHandoffCount > 0 && !loading && (
+        {missingEnvironment && !loading && (
           <Alert
             type="warning"
             className="section-alert"
-            title={`带入的 ${excludedHandoffCount} 条用例的批准修订已变化、缺少资格或不在当前需求版本。`}
+            title="原环境已停用或不可读取，请重新选择目标环境。"
+          />
+        )}
+        {excludedHandoff.length > 0 && !loading && (
+          <Alert
+            type="warning"
+            className="section-alert"
+            title={`有 ${excludedHandoff.length} 条用例未带入，请核对范围。`}
+            description={
+              <details>
+                <summary>查看原因</summary>
+                {excludedHandoff.map((value, i) => (
+                  <div key={i}>{value}</div>
+                ))}
+              </details>
+            }
           />
         )}
         {(error || command.error) && (
@@ -725,6 +778,7 @@ function PlanEditor({
               rules={[{ required: true, message: '请选择目标环境' }]}
             >
               <Select
+                labelRender={businessOptionLabel}
                 disabled={locked}
                 options={environments
                   .filter(
@@ -747,6 +801,7 @@ function PlanEditor({
                 rules={[{ required: true, message: '选择明确需求版本' }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   disabled={locked}
                   options={navigation.requirements
                     .filter(
@@ -860,7 +915,7 @@ function PlanEditor({
                     }}
                   />
                   <span className="grow">
-                    {asset.title}
+                    {businessNumber(asset.id, '')} {asset.title}
                     <small>
                       {kind === 'API' && pathOf(asset)}{' '}
                       {kind === 'API' &&
@@ -977,7 +1032,7 @@ function PlanEditor({
                 }}
               />
               <span>
-                历史或已失效引用：{id}
+                历史或已失效引用 · {businessReference(id)}
                 <small>
                   保留已有选择；请明确取消或重新选择，不能静默删项。
                 </small>
@@ -1443,7 +1498,7 @@ export function PlansPage({
   }, [tester, handoff, kind]);
   useEffect(() => {
     const openLinkedPlan = () => {
-      const [path, params] = window.location.hash.split('?');
+      const [path, params] = routeLocation.hash.split('?');
       const query = new URLSearchParams(params);
       const planId = idSchema.safeParse(query.get('planId'));
       if (
@@ -1458,7 +1513,7 @@ export function PlansPage({
         return;
       }
       query.delete('planId');
-      window.history.replaceState(window.history.state, '', '#plans?' + query);
+      routeLocation.replaceState(window.history.state, '', '#plans?' + query);
       void inspect({ id: planId.data });
     };
     openLinkedPlan();
@@ -1568,7 +1623,7 @@ export function PlansPage({
       );
       const link = document.createElement('a');
       link.href = url;
-      link.download = `AITestHub-UI-plan-${current.plan.planRevisionId}.json`;
+      link.download = `AITestHub-UI-plan-${businessReference(current.plan.planRevisionId, 'scope')}.json`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -1639,6 +1694,17 @@ export function PlansPage({
     planFeedback.plan.kind === kind
       ? planFeedback
       : undefined;
+  useEffect(() => {
+    if (!currentPlanFeedback?.refreshed) return;
+    const timer = window.setTimeout(
+      () =>
+        setPlanFeedback((previous) =>
+          previous === currentPlanFeedback ? undefined : previous,
+        ),
+      6000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [currentPlanFeedback]);
   const viewedPlan = uiScope?.plan ?? detail?.plan;
   const viewedRequirements = plans.find(
     (plan) => plan.planRevisionId === viewedPlan?.planRevisionId,
@@ -1652,9 +1718,9 @@ export function PlansPage({
   const scopeGuide = uiScope
     ? `AITestHub 本地 UI 执行范围
 平台：${window.location.origin}
-项目：${project.id}
-计划：${uiScope.plan.id}
-固定计划修订：${uiScope.plan.planRevisionId}
+项目 ${businessReference(project.id)}
+计划 ${businessReference(uiScope.plan.id)}
+固定计划修订 ${businessReference(uiScope.plan.planRevisionId)}
 请通过官方 MCP 当前权限领取此固定范围，核对环境后由本地 UI 执行 Skill 与 Ego 执行并回传。保留真实观察与证据，未知副作用先核实，不重复提交。`
     : '';
   const historyTable = detail && (
@@ -1742,19 +1808,11 @@ export function PlansPage({
             </button>
           ))}
         </div>
-        <FilterToggle
-          label="显示已归档计划"
-          checked={includeArchived}
-          onChange={(value) => {
-            setPage(1);
-            setIncludeArchived(value);
-          }}
-        />
         <ResultFilters
           fullWidth
           search={{
             label: '搜索测试计划',
-            placeholder: '搜索计划名称、编号或关联需求',
+            placeholder: '搜索计划、需求、场景、用例或编号',
             value: search,
             onChange: setSearch,
             onCompositionChange: setComposing,
@@ -1765,7 +1823,21 @@ export function PlansPage({
             setQuery('');
             setIncludeArchived(false);
           }}
-        />
+        >
+          <Select
+            aria-label="计划状态"
+            className="night-plan-filter"
+            value={includeArchived ? 'all' : 'current'}
+            options={[
+              { value: 'current', label: '当前计划' },
+              { value: 'all', label: '含已归档' },
+            ]}
+            onChange={(value) => {
+              setPage(1);
+              setIncludeArchived(value === 'all');
+            }}
+          />
+        </ResultFilters>
       </div>
       <PlanningPendingBanner
         projectId={project.id}
@@ -1880,9 +1952,7 @@ export function PlansPage({
                     </h2>
                     <small className="night-plan-byline">
                       <b>r{plan.revisionNo}</b> ·
-                      <span
-                        title={creatorNames[plan.createdBy] ?? plan.createdBy}
-                      >
+                      <span title={creatorNames[plan.createdBy] ?? '无权查看'}>
                         {creatorNames[plan.createdBy] ?? '名称暂不可读取'}
                       </span>{' '}
                       · <BeijingTime value={plan.createdAt} />
@@ -1919,7 +1989,11 @@ export function PlansPage({
                   </div>
                   <div>
                     {archived && <StatusTag tone="warning">已归档</StatusTag>}
-                    <span>
+                    <span
+                      className={
+                        plan.kind === 'UI' ? 'night-plan-fixed' : undefined
+                      }
+                    >
                       {plan.kind === 'UI'
                         ? '固定已审版本'
                         : '开始时取最新可回归'}
@@ -1939,6 +2013,7 @@ export function PlansPage({
                     {plan.kind === 'UI' ? (
                       <Button
                         className="night-start-plan"
+                        icon={<AppIcon name="share" />}
                         size="small"
                         disabled={!tester || pending || locked || archived}
                         onClick={(event) => {
@@ -1967,11 +2042,6 @@ export function PlansPage({
                         items: [
                           { key: 'history', label: '版本历史' },
                           {
-                            key: 'copy',
-                            label: '复制为我的计划',
-                            disabled: !tester || locked || createPending,
-                          },
-                          {
                             key: 'edit',
                             label: '编辑范围',
                             disabled: !tester || locked || archived,
@@ -1980,6 +2050,11 @@ export function PlansPage({
                             key: 'rename',
                             label: '改名',
                             disabled: !tester || locked || archived,
+                          },
+                          {
+                            key: 'copy',
+                            label: '复制',
+                            disabled: !tester || locked || createPending,
                           },
                           {
                             key: 'archive',
@@ -2039,7 +2114,7 @@ export function PlansPage({
                         title="更多操作"
                         type="text"
                         size="small"
-                        icon={<MoreOutlined />}
+                        icon={<AppIcon name="more" />}
                       />
                     </Dropdown>
                   </div>
@@ -2270,9 +2345,10 @@ export function PlansPage({
                     onClick={() => {
                       const page =
                         viewedPlan.kind === 'API' ? 'api-regression' : 'cases';
-                      window.location.hash = `${page}?${new URLSearchParams({ projectId: project.id, kind: viewedPlan.kind, assetId: item.caseId })}`;
+                      routeLocation.hash = `${page}?${new URLSearchParams({ projectId: project.id, kind: viewedPlan.kind, assetId: item.caseId })}`;
                     }}
                   >
+                    {businessNumber(item.caseId, '')}{' '}
                     {item.title ?? '历史用例（名称当前不可读取）'}
                   </button>
                   {item.scenario && (
@@ -2286,37 +2362,37 @@ export function PlansPage({
             </ol>
             {!uiScope && (
               <details className="caption mt">
-                <summary>技术信息</summary>
+                <summary>业务编号</summary>
                 <div>
                   计划编号{' '}
                   <Typography.Text copyable code>
-                    {detail.plan.id}
+                    {businessReference(detail.plan.id)}
                   </Typography.Text>
                 </div>
                 <div>
                   计划修订编号{' '}
                   <Typography.Text copyable code>
-                    {detail.plan.planRevisionId}
+                    {businessReference(detail.plan.planRevisionId)}
                   </Typography.Text>
                 </div>
                 <div>
                   环境编号{' '}
                   <Typography.Text copyable code>
-                    {detail.plan.environmentId}
+                    {businessReference(detail.plan.environmentId)}
                   </Typography.Text>
                 </div>
                 {detail.display.cases.map((item) => (
                   <div key={item.caseId}>
                     {item.title ?? '历史用例'}{' '}
                     <Typography.Text copyable code>
-                      {item.caseId}
+                      {businessReference(item.caseId)}
                     </Typography.Text>
                     {item.approvalSnapshotId && (
                       <>
                         {' '}
                         · 批准快照{' '}
                         <Typography.Text copyable code>
-                          {item.approvalSnapshotId}
+                          {businessReference(item.approvalSnapshotId)}
                         </Typography.Text>
                       </>
                     )}
@@ -2326,11 +2402,11 @@ export function PlansPage({
             )}
             {uiScope && (
               <details className="caption mt">
-                <summary>固定范围技术信息</summary>
+                <summary>固定范围业务编号</summary>
                 <div>
                   计划修订编号{' '}
                   <Typography.Text copyable code>
-                    {uiScope.plan.planRevisionId}
+                    {businessReference(uiScope.plan.planRevisionId)}
                   </Typography.Text>
                 </div>
                 {uiScope.scope.items.map((item) => (
@@ -2338,7 +2414,7 @@ export function PlansPage({
                     {item.content.title}
                     {' · 批准快照 '}
                     <Typography.Text copyable code>
-                      {item.approvalSnapshotId}
+                      {businessReference(item.approvalSnapshotId)}
                     </Typography.Text>
                   </div>
                 ))}
@@ -2438,7 +2514,13 @@ export function PlansPage({
                 }),
               }}
               columns={[
-                { title: '用例', dataIndex: 'title' },
+                {
+                  title: '用例',
+                  render: (_, item) =>
+                    [businessNumber(item.caseId, ''), item.title]
+                      .filter(Boolean)
+                      .join(' · '),
+                },
                 {
                   title: '当前资格',
                   render: (_, item) => (
@@ -2455,7 +2537,7 @@ export function PlansPage({
                           <Typography.Paragraph
                             key={`${reason.code}:${reason.message}`}
                           >
-                            {reason.message}
+                            {humanText(reason.message)}
                           </Typography.Paragraph>
                         ))
                       : '无已知缺口',
@@ -2471,9 +2553,15 @@ export function PlansPage({
                 description={
                   <>
                     <Typography.Paragraph>
-                      现有轮次：{preview.existingRunIds.join('、') || '无'}
-                      ；排队请求：
-                      {preview.existingRequestIds.join('、') || '无'}
+                      现有轮次{' '}
+                      {preview.existingRunIds
+                        .map((id) => businessNumber(id))
+                        .join('、') || '无'}
+                      <br />
+                      排队请求{' '}
+                      {preview.existingRequestIds
+                        .map((id) => businessNumber(id))
+                        .join('、') || '无'}
                     </Typography.Paragraph>
                     <Checkbox
                       checked={overlapConfirmed}
@@ -2484,7 +2572,7 @@ export function PlansPage({
                         setOverlapConfirmed(event.target.checked)
                       }
                     >
-                      已核对上述精确 ID，仍明确并行提交本轮
+                      已核对上述编号，仍明确并行提交本轮
                     </Checkbox>
                   </>
                 }
@@ -2499,8 +2587,8 @@ export function PlansPage({
                 description={
                   <Space direction="vertical">
                     <Typography.Text>
-                      请求 {queue.request.id}；runId：
-                      {queue.request.runId ?? '尚未产生'}
+                      请求 {businessNumber(queue.request.id)} · 执行轮次{' '}
+                      {businessNumber(queue.request.runId, '尚未产生')}
                     </Typography.Text>
                     {queue.request.reasonCode && (
                       <Typography.Text>
@@ -2519,9 +2607,6 @@ export function PlansPage({
                 }
               />
             )}
-            <Typography.Paragraph type="secondary">
-              本次提交标识：{queueCommand.commandId}
-            </Typography.Paragraph>
           </>
         )}
       </Modal>

@@ -1,22 +1,20 @@
 import type { Conversation } from '../../../packages/contracts/src/conversations';
 
 /** Resolves only a destination. It never submits a message or selects a model. */
-export async function resolveComposerDestination({
+export function resolveComposerDestination({
   activeId,
   conversation,
   model,
   selectionCurrent,
-  create,
 }: {
   activeId: string | null;
   conversation: Conversation | null;
   model: { available: boolean } | undefined;
   selectionCurrent: boolean;
-  create: () => Promise<Conversation | null>;
-}): Promise<
+}):
+  | { state: 'new' }
   | { state: 'ready'; conversation: Conversation }
-  | { state: 'needsModel' | 'unavailable'; reason: string }
-> {
+  | { state: 'needsModel' | 'unavailable'; reason: string } {
   if (!model || !selectionCurrent || !model.available)
     return {
       state: 'needsModel',
@@ -39,11 +37,5 @@ export async function resolveComposerDestination({
       state: 'unavailable',
       reason: '当前会话已归档，请先恢复后再发送。',
     };
-  const destination = conversation ?? (await create());
-  return destination
-    ? { state: 'ready', conversation: destination }
-    : {
-        state: 'unavailable',
-        reason: '本人对话尚未准备完成；若回执待核对，请只读找回原创建。',
-      };
+  return conversation ? { state: 'ready', conversation } : { state: 'new' };
 }

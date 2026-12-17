@@ -1,3 +1,4 @@
+import { businessNumber, publicLink } from './business-numbers';
 import { InlineNotice } from './inline-notice';
 import { useEffect, useState } from 'react';
 import {
@@ -495,18 +496,24 @@ export function FilePreview({
                 : ''}
             </p>
             {selected.provenance.messageId ? (
-              <p>AI消息：{selected.provenance.messageId}</p>
+              <p>AI消息：{businessNumber(selected.provenance.messageId)}</p>
             ) : selected.originMessageId ? (
-              <p>原始消息：{selected.originMessageId}</p>
+              <p>原始消息：{businessNumber(selected.originMessageId)}</p>
             ) : null}
             {associations.associations.map((item, index) => (
               <p key={index}>
-                <a href={`#workspace?conversationId=${item.conversationId}`}>
+                <a
+                  href={publicLink(
+                    `#workspace?conversationId=${item.conversationId}`,
+                  )}
+                >
                   {item.projectName ?? '个人'} /{' '}
                   {item.requirementTitle ?? '未关联需求'} /{' '}
                   {item.conversationTitle}
                 </a>
-                {item.messageId ? ` · 消息 ${item.messageId}` : ''}
+                {item.messageId
+                  ? ` · 消息 ${businessNumber(item.messageId)}`
+                  : ''}
               </p>
             ))}
             {associations.nextCursor && entry ? (
@@ -560,7 +567,7 @@ export function FilePreview({
                 >
                   {source.path} · 版本{source.revision}
                 </Button>{' '}
-                · {source.resourceId}
+                · {businessNumber(source.resourceId)}
               </p>
             ))}
           </details>

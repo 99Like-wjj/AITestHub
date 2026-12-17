@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  humanText,
+  businessNumber,
+} from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -527,7 +532,7 @@ function ConfigurationEditor({
           <Alert
             type="warning"
             showIcon
-            title={`本次保存回执未知：${commandId.current}`}
+            title={humanText(`本次保存回执未知：${commandId.current}`)}
             description="本次提交标识和输入仍保留。可重新读取配置供核对。"
             className="section-alert"
             action={
@@ -662,6 +667,7 @@ function ConfigurationEditor({
                 rules={[{ required: true, message: '请选择启用的环境' }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   disabled={pending}
                   showSearch
                   loading={referencesLoading}
@@ -680,6 +686,7 @@ function ConfigurationEditor({
                 rules={[{ required: true }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   disabled={pending}
                   showSearch
                   optionFilterProp="label"
@@ -692,6 +699,7 @@ function ConfigurationEditor({
                 rules={[{ required: true }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   disabled={pending}
                   showSearch
                   optionFilterProp="label"
@@ -700,6 +708,7 @@ function ConfigurationEditor({
               </Form.Item>
               <Form.Item name="authProfileId" label="认证定义（可不指定）">
                 <Select
+                  labelRender={businessOptionLabel}
                   allowClear
                   disabled={pending}
                   showSearch
@@ -1043,7 +1052,7 @@ function CredentialEditor({
         <Alert
           type="warning"
           showIcon
-          title={`本次凭据保存回执未知：${commandId.current}`}
+          title={humanText(`本次凭据保存回执未知：${commandId.current}`)}
           description="凭据输入已清空。可重新读取配置核对当前版本。"
           className="section-alert"
           action={<Button onClick={() => void onReload()}>重新读取配置</Button>}
@@ -1391,7 +1400,7 @@ export function ProjectConfigurationPage({
     <div className="project-settings-page night-settings">
       <PageHeading primaryLayout title="项目设置" />
       <div className="night-project-id">
-        {project.name}　·　{project.id}
+        {project.name}　·　{businessNumber(project.id)}
       </div>
       <Tabs
         className="project-setting-tabs"

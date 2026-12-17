@@ -1,3 +1,4 @@
+import { humanText, businessNumber } from './business-numbers';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -129,7 +130,7 @@ function configurationDetails(row: TestConfigurationView, refs: References) {
       field(
         '请求体模板',
         <pre className="message-code">
-          {JSON.stringify(auth.bodyTemplate, null, 2)}
+          {humanText(JSON.stringify(auth.bodyTemplate, null, 2))}
         </pre>,
       );
       field('提取位置', auth.extractor.source + ' · ' + auth.extractor.path);
@@ -140,10 +141,15 @@ function configurationDetails(row: TestConfigurationView, refs: References) {
     );
     field('值前缀', auth.destination.prefix || '无');
   }
-  field('配置 ID', <Typography.Text copyable>{row.id}</Typography.Text>);
   field(
-    '不可变修订 ID',
-    <Typography.Text copyable>{row.revisionId}</Typography.Text>,
+    '配置编号',
+    <Typography.Text copyable>{businessNumber(row.id)}</Typography.Text>,
+  );
+  field(
+    '不可变修订编号',
+    <Typography.Text copyable>
+      {businessNumber(row.revisionId)}
+    </Typography.Text>,
   );
   field('当前并发版本', row.rowVersion);
   return items;
@@ -202,15 +208,15 @@ export function ConfigurationRead({
             ),
           },
           {
-            title: '修订 ID',
+            title: '修订编号',
             width: '18%',
             render: (_, row) => (
               <Typography.Text
-                title={row.revisionId}
-                copyable={{ text: row.revisionId }}
+                title={businessNumber(row.revisionId)}
+                copyable={{ text: businessNumber(row.revisionId) }}
                 className="configuration-revision"
               >
-                {row.revisionId.slice(0, 4)}…{row.revisionId.slice(-4)}
+                {businessNumber(row.revisionId)}
               </Typography.Text>
             ),
           },
@@ -303,7 +309,7 @@ export function ConfigurationRead({
                   label: '当前权限可见的非秘密配置',
                   children: (
                     <pre className="message-code">
-                      {JSON.stringify(selected.content, null, 2)}
+                      {humanText(JSON.stringify(selected.content, null, 2))}
                     </pre>
                   ),
                 },

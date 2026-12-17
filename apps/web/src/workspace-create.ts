@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newWorkspaceDraftKeySchema } from '../../../packages/contracts/src/workspace-draft-key';
 import {
   conversationCreateInputSchema,
   conversationCreatedSchema,
@@ -14,6 +15,9 @@ const recordSchema = z.strictObject({
   userId: z.uuid(),
   commandId: z.uuid(),
   state: z.enum(['inFlight', 'unknown']),
+  draft: z
+    .strictObject({ key: newWorkspaceDraftKeySchema, revisionId: z.uuid() })
+    .optional(),
 });
 export type ConversationCreateAttempt = z.infer<typeof recordSchema>;
 export type CreatedConversation = z.infer<typeof conversationCreatedSchema>;
@@ -101,6 +105,7 @@ function acknowledge(record: ConversationCreateAttempt) {
 }
 export function prepareConversationCreate(
   userId: string,
+  draft: NonNullable<ConversationCreateAttempt['draft']>,
 ): ConversationCreateAttempt {
   assertOwner(userId);
   if (pendingConversationCreates(userId).length)
@@ -112,6 +117,7 @@ export function prepareConversationCreate(
   const record: ConversationCreateAttempt = {
     userId,
     commandId: crypto.randomUUID(),
+    draft,
     state: 'inFlight',
   };
   owned.add(key(record));
@@ -143,6 +149,8 @@ export async function dispatchConversationCreate(
     if (
       durable.userId !== record.userId ||
       durable.commandId !== record.commandId ||
+      durable.draft?.key !== input.modelSelectionDraftKey ||
+      durable.draft.revisionId !== input.draftRevisionId ||
       durable.state !== 'inFlight'
     )
       throw storageFailure();
@@ -169,11 +177,12 @@ export async function dispatchConversationCreate(
       conversationCreatedSchema,
     );
     if (
+      !response.firstMessage ||
       identityContextEpoch() !== epoch ||
       currentIdentityOwner() !== record.userId
     )
       throw new ApiError(
-        '账号已变化，原创建结果待原账号核对。',
+        '原创建和首发结果待原账号核对。',
         0,
         'IDENTITY_CONTEXT_CHANGED',
       );

@@ -3,20 +3,20 @@
   <desc id="desc">Project Knowledge, Case Design, Local UI Execution, and API Testing use official MCP to exchange records. Local AI runs the browser with Ego. The platform runs API debugging and regression.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
-    .heading { fill: #173c31; font-size: 25px; font-weight: 650; }
-    .skill-name, .direction { fill: #173c31; font-size: 18px; font-weight: 650; }
-    .skill-id { fill: #476259; font: 14px Consolas, "Liberation Mono", monospace; }
-    .body { fill: #304c41; font-size: 16px; }
-    .skill-description { fill: #304c41; font-size: 15.5px; }
-    .request { fill: #17684f; }
+    .heading { fill: #342857; font-size: 25px; font-weight: 650; }
+    .skill-name, .direction { fill: #342857; font-size: 18px; font-weight: 650; }
+    .skill-id { fill: #4d3e88; font: 14px Consolas, "Liberation Mono", monospace; }
+    .body { fill: #3a3065; font-size: 16px; }
+    .skill-description { fill: #3a3065; font-size: 15.5px; }
+    .request { fill: #6554aa; }
     .response { fill: #285485; }
-    .foot { fill: #344c42; font-size: 16px; }
+    .foot { fill: #3a3065; font-size: 16px; }
   </style>
-  <rect x="1" y="1" width="1198" height="348" rx="16" fill="#f3f8f5" stroke="#b6cfc2"/>
+  <rect x="1" y="1" width="1198" height="348" rx="16" fill="#f6f5fd" stroke="#d6d0ec"/>
   <g class="local">
-    <rect x="14" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <rect x="14" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#d6d0ec"/>
     <text x="34" y="47" class="heading">Companion Skills for local AI</text>
-    <path d="M34 61H383M34 121H383M34 178H383M34 235H383" stroke="#d8e6df"/>
+    <path d="M34 61H383M34 121H383M34 178H383M34 235H383" stroke="#efecfb"/>
     <g class="skill-row">
       <text x="34" y="87" class="skill-name">Project knowledge</text>
       <text x="383" y="87" text-anchor="end" class="skill-id">ath-project-knowledge</text>
@@ -42,17 +42,17 @@
     <text x="600" y="47" class="heading">Official MCP</text>
     <text x="600" y="98" class="direction request">Submitted by the local host</text>
     <text x="600" y="124" class="body">Knowledge updates, case drafts, UI results</text>
-    <path d="M414 142H786M775 134l11 8-11 8" fill="none" stroke="#277457" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M414 142H786M775 134l11 8-11 8" fill="none" stroke="#6554aa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="600" y="203" class="direction response">Returned on request</text>
     <text x="600" y="229" class="body">Receipts, review feedback, scope, and reports</text>
     <path d="M786 247H414M425 239l-11 8 11 8" fill="none" stroke="#366995" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g class="platform">
-    <rect x="795" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#aecbbd"/>
+    <rect x="795" y="12" width="391" height="282" rx="12" fill="#ffffff" stroke="#d6d0ec"/>
     <text x="815" y="47" class="heading">AITestHub project</text>
-    <path d="M815 61H1165" stroke="#d5e3db"/>
-    <path d="M821 91V263" stroke="#94b4a3" stroke-width="2"/>
-    <g fill="#39765c" stroke="#ffffff" stroke-width="2">
+    <path d="M815 61H1165" stroke="#e4dff8"/>
+    <path d="M821 91V263" stroke="#bbb1e3" stroke-width="2"/>
+    <g fill="#6554aa" stroke="#ffffff" stroke-width="2">
       <circle cx="821" cy="91" r="5"/>
       <circle cx="821" cy="134" r="5"/>
       <circle cx="821" cy="177" r="5"/>
@@ -65,7 +65,7 @@
     <text x="837" y="226" class="body">Run results and evidence → test reports</text>
     <text x="837" y="269" class="body">Linked issues → retests after a fix</text>
   </g>
-  <path d="M14 307H1186" stroke="#c7d9ce"/>
+  <path d="M14 307H1186" stroke="#e4dff8"/>
   <text x="32" y="335" class="foot" font-weight="650">File transfer</text>
   <text x="146" y="335" class="foot">MCP registers files and returns references. File contents use an authenticated channel on the same platform.</text>
 </svg>

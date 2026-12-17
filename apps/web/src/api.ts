@@ -1,3 +1,8 @@
+import {
+  prepareBusinessNumbers,
+  humanText,
+  businessNumber,
+} from './business-numbers';
 import type { z } from 'zod';
 import {
   operationNotAccepted,
@@ -244,6 +249,13 @@ export async function api(
       }
     }
   }
+  if (
+    !changesIdentity &&
+    startingIdentity === identityContextEpoch() &&
+    !path.startsWith('/auth/')
+  ) {
+    await prepareBusinessNumbers(value);
+  }
   if (!changesIdentity && startingIdentity !== identityContextEpoch()) {
     if (originalCommand) uncertainIdentityCommand(originalCommand);
     throw new ApiError(
@@ -308,9 +320,11 @@ export function describeError(
   error: unknown,
   includeRequestId = false,
 ): string {
-  if (error instanceof ApiError)
-    return includeRequestId && error.requestId
-      ? `${error.message}（请求 ${error.requestId}）`
-      : error.message;
-  return error instanceof Error ? error.message : '操作未完成。';
+  if (error instanceof ApiError) {
+    const request = includeRequestId ? businessNumber(error.requestId, '') : '';
+    return (
+      humanText(error.message) + (request ? '（请求 ' + request + '）' : '')
+    );
+  }
+  return error instanceof Error ? humanText(error.message) : '操作未完成。';
 }

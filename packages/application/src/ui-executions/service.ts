@@ -396,17 +396,15 @@ export class UiExecutionService {
       const scope = reportExecutionScopeSchema.parse(run.scope_snapshot);
       const gate =
         run.kind === 'UI' ? await uiDeliveryGate(tx, runId) : undefined;
-      const resultCount =
-        report || gate?.versioned
-          ? Number(
-              (
-                await tx.query<{ count: string }>(
-                  'SELECT count(*)::text count FROM app.results WHERE run_id=$1',
-                  [runId],
-                )
-              ).rows[0]?.count ?? '0',
-            )
-          : 0;
+      const totals = (
+        await tx.query<{ reported: number; not_executed: number }>(
+          `SELECT count(*)::integer reported, count(*) FILTER(WHERE v.content->>'originalOutcome'='notExecuted')::integer not_executed
+         FROM app.results r JOIN app.result_revisions v ON v.id=r.current_revision_id
+         WHERE r.run_id=$1 AND r.project_id=$2`,
+          [runId, projectId],
+        )
+      ).rows[0];
+      const resultCount = totals?.reported ?? 0;
       const missing =
         report || gate?.versioned
           ? gate?.versioned
@@ -434,6 +432,8 @@ export class UiExecutionService {
         lastProgressAt: run.last_progress_at?.toISOString() ?? null,
         progressSequence: run.progress_sequence,
         completedItems: run.completed_items,
+        reportedItems: resultCount,
+        notExecutedItems: totals?.not_executed ?? 0,
         totalItems: scope.items.length,
         executionProvenance: run.execution_provenance,
         rowVersion: run.row_version,

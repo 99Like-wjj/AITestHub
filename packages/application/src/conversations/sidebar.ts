@@ -19,7 +19,19 @@ const visibleParent = `EXISTS (
   WHERE g.owner_id=$1 AND g.project_id=c.project_id AND g.requirement_id=c.requirement_id
     AND NOT g.hidden AND g.archived_at IS NULL
 )`;
-const unarchived = `c.owner_id=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+// Suppress only empty legacy placeholders, without rewriting their history.
+// Use the same predicate before ordering, counting and pagination.
+export const hasConversationHistory = `(
+  c.alias IS NOT NULL OR c.default_title NOT IN ('新聊天','新对话') OR c.pinned_at IS NOT NULL
+  OR EXISTS (SELECT 1 FROM app.ai_messages h WHERE h.conversation_id=c.id AND h.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM app.ai_tasks h WHERE h.conversation_id=c.id)
+  OR EXISTS (SELECT 1 FROM app.ai_workspace_drafts h WHERE h.owner_id=c.owner_id AND h.conversation_id=c.id)
+  OR EXISTS (SELECT 1 FROM app.resource_references h WHERE h.reference_type='conversation' AND h.reference_id=c.id)
+  OR EXISTS (SELECT 1 FROM app.agent_workspace_entries h WHERE h.conversation_id=c.id AND h.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM app.agent_schedules h WHERE h.conversation_id=c.id)
+  OR EXISTS (SELECT 1 FROM app.agent_schedule_occurrences h WHERE h.conversation_id=c.id)
+)`;
+const unarchived = `c.owner_id=$1 AND ${hasConversationHistory} AND c.deleted_at IS NULL AND c.archived_at IS NULL
   AND (c.project_id=$2 OR c.project_id IS NULL)`;
 const personal = 'c.project_id IS NULL AND c.requirement_id IS NULL';
 const taskJoin = `LEFT JOIN app.ai_tasks t ON t.conversation_id=c.id AND t.owner_id=$1

@@ -1,4 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  businessOptionLabel,
+  businessNumber,
+  routeLocation,
+  publicLink,
+} from './business-numbers';
+import { executionProgress } from '../../../packages/contracts/src/execution-progress';
+import './report-directory.css';
 import { NightPaneGrip } from './night-pane';
 import { groupDirectory } from './asset-directory';
 import type { ReactNode } from 'react';
@@ -20,7 +28,6 @@ import {
   Descriptions,
   Drawer,
   Empty,
-  Pagination,
   Table,
   Select,
   Typography,
@@ -48,8 +55,13 @@ import { ReportReviewPanel, reportProblemLabel } from './report-review';
 import { issueStateLabels } from './issue-context';
 import type { Project } from './types';
 import { BeijingTime } from './beijing-time';
-import { DeliveryStatusTag, StatusTag } from './semantic-status';
-import { ResultFilters, ResultPagination } from './result-list';
+import { runStateSchema } from '../../../packages/contracts/src/domain';
+import {
+  DeliveryStatusTag,
+  StatusTag,
+  executionStateLabels,
+} from './semantic-status';
+import { ResultFilters } from './result-list';
 import { storedExplorerSetting, storeExplorerSetting } from './explorer-tree';
 
 type Report = z.infer<typeof reportDetailSchema>['report'];
@@ -66,7 +78,6 @@ type ReportSelection = {
   returnTo?: string;
 };
 
-const pageSize = 20;
 const statusKeys = [
   'passed',
   'failed',
@@ -81,10 +92,6 @@ const readingSchema = z.object({
     .enum(['all', 'pending', 'retest', 'confirmed', 'dismissed'])
     .default('all'),
   scenario: z.string().nullable().default(null),
-  search: z.string().default(''),
-  page: z.number().int().positive().default(1),
-  closed: z.array(z.string()).default([]),
-  unreported: z.string().nullable().default(null),
 });
 function savedReading(key: string) {
   try {
@@ -114,7 +121,11 @@ function frozenDirectory(item: Item) {
 function scenarioKey(item: Item) {
   const scope = item.scopeItem;
   return 'scenarioId' in scope
-    ? JSON.stringify([scope.requirementVersionId, scope.scenarioId])
+    ? JSON.stringify([
+        requirementKey(item),
+        frozenDirectory(item)?.module?.id,
+        scope.scenarioId,
+      ])
     : JSON.stringify([
         scope.requirementId,
         scope.requirementVersionId,
@@ -123,9 +134,11 @@ function scenarioKey(item: Item) {
 }
 function requirementKey(item: Item) {
   const directory = frozenDirectory(item);
-  return directory
-    ? (item.scopeItem.requirementVersionId ?? directory.requirementId)
-    : '';
+  return (
+    item.scopeItem.requirementVersionId ??
+    directory?.requirementId ??
+    ('requirementId' in item.scopeItem ? item.scopeItem.requirementId : '')
+  );
 }
 function moduleKey(item: Item) {
   return JSON.stringify([
@@ -134,30 +147,26 @@ function moduleKey(item: Item) {
     frozenDirectory(item)?.module?.id,
   ]);
 }
+function branchKeys(item: Item) {
+  return [
+    'requirement:' + requirementKey(item),
+    moduleKey(item),
+    scenarioKey(item),
+  ];
+}
 function revealPath(previous: Set<string>, item: Item) {
   const next = new Set(previous);
-  next.delete('requirement:' + requirementKey(item));
-  next.delete(moduleKey(item));
-  next.delete(scenarioKey(item));
+  for (const key of branchKeys(item)) next.add(key);
   return next;
 }
 function itemNumber(item: Item) {
-  return `#${item.scopeItem.ordinal + 1}`;
+  return '#' + String(item.scopeItem.ordinal + 1).padStart(2, '0');
 }
 function caseReference(item: Item) {
-  const scope = item.scopeItem;
-  return 'localItemId' in scope ? scope.localItemId : scope.caseId;
+  return businessNumber(item.scopeItem.caseId, '');
 }
 function observed(item: Item) {
-  return (
-    !!item.result &&
-    item.result.reportedOutcome !== 'notExecuted' &&
-    (item.result.content.actualObservations.trim().length > 0 ||
-      (item.result.content.stepObservations?.length ?? 0) > 0 ||
-      (item.result.content.observations?.length ?? 0) > 0 ||
-      (item.result.content.actualActions?.length ?? 0) > 0 ||
-      item.result.content.evidenceRefs.length > 0)
-  );
+  return !!item.result && item.result.reportedOutcome !== 'notExecuted';
 }
 function matchesReview(problems: Candidate[], filter: ReviewFilter) {
   if (filter === 'all') return true;
@@ -211,11 +220,6 @@ function reviewStep(item: Item, requested?: number) {
     ? ordinal
     : undefined;
 }
-function displayCoverage(rows: Item[]) {
-  const covered = rows.filter(observed).length;
-  return `${covered}/${rows.length} 已执行`;
-}
-
 function reportEvidenceCoverage(facts: Facts) {
   const missing = new Set(facts.missingFileIds);
   const files = new Map(
@@ -239,6 +243,9 @@ function reportEvidenceCoverage(facts: Facts) {
   let refs = 0,
     gaps = 0;
   const distinct = new Set<string>();
+  let actionCount = 0,
+    viewportCount = 0,
+    legacyCount = 0;
   for (const row of facts.items) {
     const {
       scopeItem: { content },
@@ -278,6 +285,16 @@ function reportEvidenceCoverage(facts: Facts) {
       if (file) distinct.add(file.fileId);
     }
     gaps += result?.content.evidenceGaps?.length ?? 0;
+    if (facts.kind === 'UI' && result) {
+      const actions = result.content.actionEvidence?.actions;
+      actionCount += result.content.actualActions?.length ?? 0;
+      if (!actions) legacyCount += result.content.actualActions?.length ?? 0;
+      for (const action of actions ?? []) {
+        if (action.viewport && available([action.viewport.evidenceRef]))
+          viewportCount++;
+        gaps += action.gaps?.length ?? 0;
+      }
+    }
   }
   return {
     steps,
@@ -289,6 +306,9 @@ function reportEvidenceCoverage(facts: Facts) {
     refs,
     gaps,
     distinct: distinct.size,
+    actionCount,
+    viewportCount,
+    legacyCount,
   };
 }
 
@@ -328,18 +348,25 @@ export function ReportWorkbench({
     report.id +
     ':' +
     (archived ? viewedRevisionId : 'current');
-  const [initial] = useState(() => savedReading(readingKey));
+  const [initial] = useState(() => {
+    const showSkipped =
+      new URLSearchParams(routeLocation.hash.split('?')[1]).get('show') ===
+      'notExecuted';
+    if (showSkipped || selection || originalOutcome)
+      return readingSchema.parse({
+        filter: showSkipped ? 'notExecuted' : 'all',
+      });
+    return savedReading(readingKey);
+  });
   const [filter, setFilter] = useState<Filter>(initial.filter);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(
     initial.reviewFilter,
   );
   const [scenario, setScenario] = useState<string | null>(initial.scenario);
-  const [search, setSearch] = useState(initial.search);
-  const [page, setPage] = useState(initial.page);
-  const [closed, setClosed] = useState(() => new Set(initial.closed));
-  const [unreportedItemId, setUnreportedItemId] = useState<string | null>(
-    initial.unreported,
-  );
+  const [search, setSearch] = useState('');
+  const [opened, setOpened] = useState(() => new Set<string>());
+  const [searchClosed, setSearchClosed] = useState(() => new Set<string>());
+  const [unreportedItemId, setUnreportedItemId] = useState<string | null>(null);
   const [railClosed, setRailClosed] = useState(
     () => storedExplorerSetting(preference + ':rail') === 'closed',
   );
@@ -347,9 +374,8 @@ export function ReportWorkbench({
   const [directoryClosed, setDirectoryClosed] = useState(false);
   const [showMetrics, setShowMetrics] = useState(
     () =>
-      new URLSearchParams(window.location.hash.split('?')[1]).get(
-        'snapshot',
-      ) === '1',
+      new URLSearchParams(routeLocation.hash.split('?')[1]).get('snapshot') ===
+      '1',
   );
   const [showFilters, setShowFilters] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -366,45 +392,30 @@ export function ReportWorkbench({
     return map;
   }, [submitted, report.humanRetests, archived]);
   const resultPane = useRef<HTMLElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   const railToggleRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const railActivation = useRef<'keyboard' | 'pointer' | null>(null);
   const railReturnY = useRef<number | null>(null);
   useEffect(() => {
+    const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
+    if (
+      query.get('show') === 'notExecuted' &&
+      query.get('reportId') === report.id
+    ) {
+      if (filter === 'notExecuted') return;
+      query.delete('show');
+      routeLocation.replaceState(window.history.state, '', '#reports?' + query);
+    }
     storeExplorerSetting(
       readingKey,
-      JSON.stringify({
-        filter,
-        reviewFilter,
-        scenario,
-        search,
-        page,
-        closed: [...closed],
-        unreported: unreportedItemId,
-      }),
+      JSON.stringify({ filter, reviewFilter, scenario }),
     );
-  }, [
-    readingKey,
-    filter,
-    reviewFilter,
-    scenario,
-    search,
-    page,
-    closed,
-    unreportedItemId,
-  ]);
-  useLayoutEffect(() => {
-    if (listRef.current)
-      listRef.current.scrollTop = Number(
-        storedExplorerSetting(readingKey + ':scroll') ?? '0',
-      );
-  }, [readingKey]);
+  }, [readingKey, report.id, filter, reviewFilter, scenario]);
   useLayoutEffect(() => {
     if (!locateRequest) return;
     activeRowRef.current?.focus({ preventScroll: true });
     activeRowRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [locateRequest]);
+  }, [locateRequest, selection?.id, unreportedItemId]);
   useLayoutEffect(() => {
     const activation = railActivation.current;
     const button = railToggleRef.current;
@@ -476,19 +487,11 @@ export function ReportWorkbench({
           item.scopeItem.scenario?.title,
           itemNumber(item),
           caseReference(item),
-          item.result?.id,
+          businessNumber(item.result?.id, ''),
           'dataRow' in item.scopeItem
             ? item.scopeItem.dataRow?.name
             : undefined,
         ].some((part) => part?.toLocaleLowerCase().includes(needle))),
-  );
-  const currentPage = Math.min(
-    page,
-    Math.max(1, Math.ceil(matched.length / pageSize)),
-  );
-  const pageItems = matched.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
   );
   const linked = selection
     ? facts.items.find((item) => item.result?.id === selection.id)
@@ -503,18 +506,28 @@ export function ReportWorkbench({
       facts.items.find(
         (item) => item.scopeItem.runItemId === unreportedItemId,
       ) ??
+      (filter === 'notExecuted' ? matched[0] : undefined) ??
       facts.items[0]);
   const originalLabel = statusKeys.find((key) => key === originalOutcome);
   useLayoutEffect(() => {
-    if (!requestedOriginal || !focused) return;
-    setFilter('all');
-    setReviewFilter('all');
-    setScenario(null);
-    setSearch('');
-    setPage(1 + Math.floor(facts.items.indexOf(focused) / pageSize));
-    setClosed((previous) => revealPath(previous, focused));
+    const target = requestedOriginal ? focused : linked;
+    if (!target) return;
+    if (requestedOriginal || !matched.includes(target)) {
+      setFilter('all');
+      setReviewFilter('all');
+      setScenario(null);
+      setSearch('');
+    }
+    if (!needle || !matched.includes(target))
+      setOpened((previous) => revealPath(previous, target));
     setLocateRequest((value) => value + 1);
-  }, [requestedOriginal, originalOutcome, focused?.scopeItem.runItemId]);
+  }, [
+    requestedOriginal,
+    originalOutcome,
+    linked?.result?.id,
+    selection?.initialStep,
+    selection?.initialAction,
+  ]);
   const focusedRevision = linked ? selection?.revisionId : undefined;
   const previousRevision =
     focusedRevision && focused?.result?.revisionId !== focusedRevision;
@@ -530,13 +543,13 @@ export function ReportWorkbench({
       setScenario(null);
       setSearch('');
     }
-    const destination = index < 0 ? facts.items.indexOf(focused) : index;
-    setPage(Math.floor(destination / pageSize) + 1);
-    setClosed((previous) => revealPath(previous, focused));
+    setSearchClosed(new Set());
+    setOpened((previous) => revealPath(previous, focused));
     setLocateRequest((value) => value + 1);
   }
   function toggleScene(id: string) {
-    setClosed((previous) => {
+    const toggle = needle ? setSearchClosed : setOpened;
+    toggle((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -551,11 +564,12 @@ export function ReportWorkbench({
     setRailClosed(next);
   }
   function setHash(update: (query: URLSearchParams) => void) {
-    const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
     query.delete('originalOutcome');
     query.delete('snapshot');
+    query.delete('show');
     update(query);
-    window.location.hash = `reports?${query}`;
+    routeLocation.hash = `reports?${query}`;
   }
   useLayoutEffect(() => {
     resultPane.current?.scrollTo(0, 0);
@@ -571,8 +585,9 @@ export function ReportWorkbench({
         : (current + step + matched.length) % matched.length;
     const item = matched[destination];
     if (!item) return;
-    setPage(1 + Math.floor(destination / pageSize));
-    setClosed((previous) => revealPath(previous, item));
+
+    setSearchClosed(new Set());
+    if (!needle) setOpened((previous) => revealPath(previous, item));
     focus(item);
     setLocateRequest((n) => n + 1);
   }
@@ -626,7 +641,7 @@ export function ReportWorkbench({
     });
   }
   function issueLink(id: string) {
-    const current = new URLSearchParams(window.location.hash.split('?')[1]);
+    const current = new URLSearchParams(routeLocation.hash.split('?')[1]);
     current.delete('returnTo');
     current.delete('fromIssueId');
     current.delete('reportsBack');
@@ -672,9 +687,12 @@ export function ReportWorkbench({
           ref={active ? activeRowRef : undefined}
           onClick={() => focus(item)}
         >
-          <span className="night-report-no">{item.scopeItem.ordinal + 1}</span>
+          <span className="night-report-no">
+            {String(item.scopeItem.ordinal + 1).padStart(2, '0')}
+          </span>
           <span className="night-item-text">
             <strong>{item.scopeItem.content.title}</strong>
+            {caseReference(item) && <span>{caseReference(item)}</span>}
             {'dataRow' in item.scopeItem && item.scopeItem.dataRow && (
               <span>{item.scopeItem.dataRow.name}</span>
             )}
@@ -751,6 +769,7 @@ export function ReportWorkbench({
             frozenDirectory(item)?.module?.title,
             scope.scenario?.title,
             itemNumber(item),
+            caseReference(item),
             previousRevision ? '历史采集修订' : '采集 r' + result.revisionNo,
           ]
             .filter(Boolean)
@@ -758,12 +777,14 @@ export function ReportWorkbench({
         </div>
         {facts.kind === 'API' && scope.caseId && scope.caseRevisionId && (
           <a
-            href={`#api-regression?${new URLSearchParams({
-              projectId: project.id,
-              caseId: scope.caseId,
-              revisionId: scope.caseRevisionId,
-              view: 'workbench',
-            })}`}
+            href={publicLink(
+              `#api-regression?${new URLSearchParams({
+                projectId: project.id,
+                caseId: scope.caseId,
+                revisionId: scope.caseRevisionId,
+                view: 'workbench',
+              })}`,
+            )}
           >
             查看本轮冻结用例修订
           </a>
@@ -824,7 +845,7 @@ export function ReportWorkbench({
                         issues.map((issue) => (
                           <a
                             key={issue.id}
-                            href={issueLink(issue.id)}
+                            href={publicLink(issueLink(issue.id))}
                             title={issue.number + ' · ' + issue.title}
                           >
                             {issue.number} ·{' '}
@@ -941,7 +962,7 @@ export function ReportWorkbench({
               fileAvailable:
                 file.fileAvailable ?? file.lastKnownFileStatus === 'verified',
               manifest: file.manifest,
-              source: 'original',
+              source: file.manifest.source,
             }))}
           issues={issues}
           issueHref={issueLink}
@@ -990,14 +1011,17 @@ export function ReportWorkbench({
       </>
     );
   }
-  const scenePageGroups = [...groups]
-    .map(([id, group]) => ({
-      id,
-      label: group.label,
-      total: group.rows,
-      visible: pageItems.filter((row) => scenarioKey(row) === id),
-    }))
-    .filter((group) => group.visible.length > 0);
+  // Group only matching rows in a single pass. Never split a scene at a page boundary.
+  const sceneGroups = groupDirectory(matched, (item) => ({
+    key: scenarioKey(item),
+    title: item.scopeItem.scenario?.title ?? '独立单接口用例',
+  })).map((group) => ({
+    id: group.key,
+    label: group.title,
+    visible: group.rows,
+  }));
+  const expanded = (key: string) =>
+    needle ? !searchClosed.has(key) : opened.has(key);
   const directoryCounts = new Map<string, number>();
   for (const item of matched) {
     for (const key of ['requirement:' + requirementKey(item), moduleKey(item)])
@@ -1009,10 +1033,10 @@ export function ReportWorkbench({
         type="button"
         className={className + ' night-directory-toggle'}
         title={title}
-        aria-expanded={!closed.has(key)}
+        aria-expanded={expanded(key)}
         onClick={() => toggleScene(key)}
       >
-        <DownOutlined rotate={closed.has(key) ? -90 : 0} />
+        <DownOutlined rotate={expanded(key) ? 0 : -90} />
         <span>{title}</span>
         <small>{directoryCounts.get(key) ?? 0}</small>
       </button>
@@ -1021,7 +1045,17 @@ export function ReportWorkbench({
   const coverage = [...groups.values()].filter((group) =>
     group.rows.some(observed),
   ).length;
-  const evidenceCoverage = reportEvidenceCoverage(facts);
+  const evidenceCoverage = useMemo(
+    () => reportEvidenceCoverage(facts),
+    [facts],
+  );
+  const progress = executionProgress({
+    state: facts.executionState,
+    totalItems: facts.statistics.denominator,
+    reportedItems: facts.statistics.reportedItems,
+    notExecutedItems: facts.statistics.reported.notExecuted,
+    lastProgressItems: facts.lastProgressItems,
+  });
   const failures = facts.items.filter(
     (item) => item.result?.reportedOutcome === 'failed',
   );
@@ -1068,8 +1102,8 @@ export function ReportWorkbench({
     setScenario(null);
     setSearch('');
     setReviewFilter('all');
-    setPage(Math.floor(failures.indexOf(target) / pageSize) + 1);
-    setClosed((previous) => revealPath(previous, target));
+
+    setOpened((previous) => revealPath(previous, target));
     focus(target, !!exclude);
     setLocateRequest((n) => n + 1);
   }
@@ -1202,7 +1236,9 @@ export function ReportWorkbench({
           description="仍可在有权限时单独打开原链接结果。"
           action={
             <Button
-              href={`#reports?${new URLSearchParams({ projectId: project.id, resultId: selection.id, ...(selection.revisionId ? { resultRevisionId: selection.revisionId } : {}) })}`}
+              href={publicLink(
+                `#reports?${new URLSearchParams({ projectId: project.id, resultId: selection.id, ...(selection.revisionId ? { resultRevisionId: selection.revisionId } : {}) })}`,
+              )}
             >
               查看原结果
             </Button>
@@ -1250,7 +1286,6 @@ export function ReportWorkbench({
                       : undefined
                   }
                   onClick={() => {
-                    setPage(1);
                     setFilter(key);
                   }}
                 >
@@ -1284,11 +1319,11 @@ export function ReportWorkbench({
             <ResultFilters
               search={{
                 label: '搜索范围、用例或场景',
-                placeholder: '搜索用例或场景',
+                placeholder: '搜索编号、用例或场景',
                 value: search,
                 onChange: (value) => {
+                  setSearchClosed(new Set());
                   setSearch(value);
-                  setPage(1);
                 },
               }}
               onReset={() => {
@@ -1296,7 +1331,6 @@ export function ReportWorkbench({
                 setScenario(null);
                 setReviewFilter('all');
                 setSearch('');
-                setPage(1);
               }}
               summary={`${matched.length}/${facts.statistics.denominator} 项`}
             >
@@ -1313,10 +1347,10 @@ export function ReportWorkbench({
                 ]}
                 onChange={(value) => {
                   setFilter(value);
-                  setPage(1);
                 }}
               />
               <Select
+                labelRender={businessOptionLabel}
                 aria-label="按场景筛选"
                 allowClear
                 placeholder="全部场景"
@@ -1327,7 +1361,6 @@ export function ReportWorkbench({
                 }))}
                 onChange={(value?: string) => {
                   setScenario(value ?? null);
-                  setPage(1);
                 }}
               />
               <Select
@@ -1336,28 +1369,18 @@ export function ReportWorkbench({
                 options={reviewFilters}
                 onChange={(value) => {
                   setReviewFilter(value);
-                  setPage(1);
                 }}
               />
             </ResultFilters>
           </div>
-          <div
-            className="night-report-tree"
-            ref={listRef}
-            onScroll={(event) =>
-              storeExplorerSetting(
-                readingKey + ':scroll',
-                String(event.currentTarget.scrollTop),
-              )
-            }
-          >
-            {!scenePageGroups.length && (
+          <div className="night-report-tree">
+            {!sceneGroups.length && (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description="没有匹配结果"
               />
             )}
-            {groupDirectory(scenePageGroups, (group) => {
+            {groupDirectory(sceneGroups, (group) => {
               const entry = group.visible[0];
               const directory = entry && frozenDirectory(entry);
               return directory && entry
@@ -1367,7 +1390,15 @@ export function ReportWorkbench({
                       directory.requirementId,
                     title: directory.title + ' · v' + directory.versionNo,
                   }
-                : undefined;
+                : entry && requirementKey(entry)
+                  ? {
+                      key: requirementKey(entry),
+                      title: businessNumber(
+                        requirementKey(entry),
+                        '需求快照未记录名称',
+                      ),
+                    }
+                  : undefined;
             }).map((requirement) => (
               <div key={requirement.key} className="report-requirement-group">
                 {requirement.title &&
@@ -1376,7 +1407,8 @@ export function ReportWorkbench({
                     requirement.title,
                     'report-directory-requirement',
                   )}
-                {!closed.has('requirement:' + requirement.key) &&
+                {(!requirement.title ||
+                  expanded('requirement:' + requirement.key)) &&
                   groupDirectory(
                     requirement.rows,
                     (group) =>
@@ -1399,26 +1431,34 @@ export function ReportWorkbench({
                           module.title,
                           'report-directory-module',
                         )}
-                      {!closed.has(
-                        JSON.stringify(['module', requirement.key, module.key]),
-                      ) &&
+                      {(!module.title ||
+                        expanded(
+                          JSON.stringify([
+                            'module',
+                            requirement.key,
+                            module.key,
+                          ]),
+                        )) &&
                         module.rows.map((group) => (
                           <section key={group.id}>
                             <button
                               type="button"
                               className="report-scene-label"
                               title={group.label}
-                              aria-expanded={!closed.has(group.id)}
+                              aria-expanded={expanded(group.id)}
                               onClick={() => toggleScene(group.id)}
                             >
                               <DownOutlined
-                                rotate={closed.has(group.id) ? -90 : 0}
+                                rotate={expanded(group.id) ? 0 : -90}
                               />
                               <span>{group.label}</span>
-                              <small>{displayCoverage(group.total)}</small>
+                              <small
+                                title={`已执行 ${group.visible.filter(observed).length}/${group.visible.length}`}
+                              >
+                                {group.visible.length}
+                              </small>
                             </button>
-                            {!closed.has(group.id) &&
-                              group.visible.map(renderRow)}
+                            {expanded(group.id) && group.visible.map(renderRow)}
                           </section>
                         ))}
                     </div>
@@ -1426,22 +1466,6 @@ export function ReportWorkbench({
               </div>
             ))}
           </div>
-          {matched.length > pageSize && (
-            <ResultPagination summary={`共 ${matched.length} 项结果`}>
-              <Pagination
-                size="small"
-                simple
-                current={currentPage}
-                pageSize={pageSize}
-                total={matched.length}
-                showSizeChanger={false}
-                onChange={(value) => {
-                  setPage(value);
-                  listRef.current?.scrollTo(0, 0);
-                }}
-              />
-            </ResultPagination>
-          )}
         </section>
         {!directoryClosed && (
           <NightPaneGrip side="left" label="结果目录宽度" min={200} />
@@ -1451,16 +1475,12 @@ export function ReportWorkbench({
           aria-label="执行结果"
           ref={resultPane}
         >
-          {focused && !pageItems.includes(focused) && (
+          {focused && !matched.includes(focused) && (
             <Alert
               className="section-alert"
               type="info"
               showIcon
-              title={
-                matched.includes(focused)
-                  ? '当前结果位于其他页。'
-                  : `当前结果不在筛选范围内，已匹配 ${matched.length} / ${facts.items.length} 项。`
-              }
+              title={`当前结果不在筛选范围内，已匹配 ${matched.length} / ${facts.items.length} 项。`}
               action={
                 <Button size="small" onClick={locateFocused}>
                   定位当前结果
@@ -1476,6 +1496,32 @@ export function ReportWorkbench({
                 focused.result.reportedOutcome !== originalLabel &&
                 ' · 当前上报已更正'}
             </div>
+          )}
+          {filter === 'notExecuted' && matched.length > 0 && (
+            <section className="report-skipped-summary" aria-label="未执行原因">
+              <h3>未执行原因 · {matched.length} 项</h3>
+              {matched.map((item) => (
+                <article key={item.scopeItem.runItemId}>
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      focus(item);
+                      setOpened((previous) => revealPath(previous, item));
+                      setLocateRequest((value) => value + 1);
+                    }}
+                  >
+                    {itemNumber(item)} {caseReference(item)}{' '}
+                    {item.scopeItem.content.title}
+                  </button>
+                  <p>
+                    {item.result?.content.reason ||
+                      item.result?.content.actualObservations ||
+                      '未说明原因'}
+                  </p>
+                </article>
+              ))}
+            </section>
           )}
           {detail(focused)}
         </section>
@@ -1511,6 +1557,12 @@ export function ReportWorkbench({
         <p className="caption">
           统计时间 <BeijingTime value={facts.capturedAt} detail />
         </p>
+        <p className="row wrap">
+          <strong>{progress.label}</strong>
+          {progress.lastReported && <span>{progress.lastReported}</span>}
+          <span>{progress.returned}</span>
+          <DeliveryStatusTag status={facts.deliveryStatus} />
+        </p>
         <div className="report-metrics">
           <button
             type="button"
@@ -1519,7 +1571,6 @@ export function ReportWorkbench({
             onClick={() => {
               setFilter('all');
               setShowMetrics(false);
-              setPage(1);
             }}
           >
             <span>执行范围</span>
@@ -1533,7 +1584,6 @@ export function ReportWorkbench({
               onClick={() => {
                 setFilter(key);
                 setShowMetrics(false);
-                setPage(1);
               }}
             >
               <span>
@@ -1545,6 +1595,18 @@ export function ReportWorkbench({
           ))}
         </div>
         <div className="report-evidence-coverage" aria-label="观察与证据覆盖">
+          {facts.kind === 'UI' && (
+            <div>
+              <span>视口主图可读的实际动作</span>
+              <strong>
+                {evidenceCoverage.viewportCount}/{evidenceCoverage.actionCount}{' '}
+                步
+              </strong>
+              {evidenceCoverage.legacyCount > 0 && (
+                <small>{evidenceCoverage.legacyCount} 步未登记主图来源</small>
+              )}
+            </div>
+          )}
           <div>
             <span>关键观察</span>
             <strong>
@@ -1601,10 +1663,8 @@ export function ReportWorkbench({
                       setReviewFilter('all');
                       setScenario(null);
                       setSearch('');
-                      setPage(
-                        1 + Math.floor(facts.items.indexOf(item) / pageSize),
-                      );
-                      setClosed((previous) => revealPath(previous, item));
+
+                      setOpened((previous) => revealPath(previous, item));
                       setDirectoryClosed(false);
                       focus(item);
                       setLocateRequest((value) => value + 1);
@@ -1662,11 +1722,15 @@ export function ReportWorkbench({
                   size="small"
                   column={{ xs: 1, sm: 2 }}
                   items={[
-                    { key: 'run', label: '执行编号', children: facts.runId },
+                    {
+                      key: 'run',
+                      label: '执行编号',
+                      children: businessNumber(facts.runId),
+                    },
                     {
                       key: 'source',
                       label: '来源修订',
-                      children: facts.scope.sourceRevisionId,
+                      children: businessNumber(facts.scope.sourceRevisionId),
                     },
                     {
                       key: 'build',
@@ -1677,7 +1741,8 @@ export function ReportWorkbench({
                       key: 'env',
                       label: '冻结环境',
                       children:
-                        facts.environmentName ?? facts.scope.environmentId,
+                        facts.environmentName ??
+                        businessNumber(facts.scope.environmentId),
                     },
                     {
                       key: 'observations',
@@ -1687,7 +1752,14 @@ export function ReportWorkbench({
                     {
                       key: 'state',
                       label: '执行状态',
-                      children: facts.executionState,
+                      children: (() => {
+                        const state = runStateSchema.safeParse(
+                          facts.executionState,
+                        );
+                        return state.success
+                          ? executionStateLabels[state.data]
+                          : '未记录执行状态';
+                      })(),
                     },
                     {
                       key: 'versions',
@@ -1697,7 +1769,7 @@ export function ReportWorkbench({
                           ...new Set(
                             facts.scope.items.flatMap((item) =>
                               item.requirementVersionId
-                                ? [item.requirementVersionId]
+                                ? [businessNumber(item.requirementVersionId)]
                                 : [],
                             ),
                           ),
@@ -1729,6 +1801,7 @@ export function ReportWorkbench({
                       manifest: row.manifest,
                       originalName: row.originalName,
                       fileStatus: row.lastKnownFileStatus,
+                      addition: row.addition,
                       ...(row.fileAvailable !== undefined
                         ? { fileAvailable: row.fileAvailable }
                         : {}),

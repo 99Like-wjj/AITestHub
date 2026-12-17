@@ -28,8 +28,8 @@ export function validateSkillRuleSources(value) {
       Object.keys(source).sort().join('|') !==
         'archives|name|ruleVersion|sections|skillId|version' ||
       !expected.delete(source.skillId) ||
-      !/^\d+\.\d+\.\d+$/.test(source.version ?? '') ||
-      !/^\d+\.\d+\.\d+$/.test(source.ruleVersion ?? '') ||
+      !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(source.version ?? '') ||
+      !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(source.ruleVersion ?? '') ||
       typeof source.name !== 'string' ||
       !source.name ||
       !source.sections ||

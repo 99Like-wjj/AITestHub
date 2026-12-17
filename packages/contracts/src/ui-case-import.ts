@@ -126,6 +126,7 @@ export const uiCaseImportReceiptSchema = z.strictObject({
       sceneId: idSchema,
       assetId: idSchema,
       revisionId: idSchema,
+      caseNumber: z.string().regex(/^UI-\d{3,}$/).optional(),
     }),
     selector.merge(sceneSelector).extend({
       status: z.literal('rejected'),

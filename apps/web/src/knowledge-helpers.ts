@@ -72,7 +72,7 @@ export function parseKnowledgeDraft(draft: KnowledgeDraft): KnowledgeContent {
     };
     const field = labels[String(parsed.error.issues[0]?.path[0])] ?? '知识内容';
     throw new Error(
-      `${field}的格式或长度不符合要求。请检查必填项、UUID及条目限制。`,
+      `${field}的格式或长度不符合要求。请检查必填项、编号及条目限制。`,
     );
   }
   return parsed.data;
@@ -121,7 +121,7 @@ export function parseKnowledgeManifest(
       );
     items = exported.data.entries.map((entry) => {
       const id = entry.entryId ?? entry.entry?.id;
-      if (!id) throw new Error('导出包缺少稳定条目UUID，不能按名称推断身份。');
+      if (!id) throw new Error('导出包缺少稳定条目编号，不能按名称推断身份。');
       return {
         operation: 'upsert' as const,
         localId: id,

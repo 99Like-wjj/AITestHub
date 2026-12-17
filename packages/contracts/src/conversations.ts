@@ -37,6 +37,12 @@ export const aiToolFailureReasonSchema = z.enum([
   'invalidUtf8Text',
   'documentSizeLimit',
   'toolNotDispatched',
+  'toolUnavailable',
+  'invalidToolArguments',
+  'toolPermissionDenied',
+  'toolDependencyUnresolved',
+  'toolDefinitionUnavailable',
+  'useApiAutomation',
 ]);
 export const executionOriginSchema = z.enum([
   'fixture',
@@ -88,22 +94,6 @@ export const operationTargetSchema = z.strictObject({
   requirementId: idSchema.optional(),
   objectIds: z.array(idSchema).max(100).optional(),
 });
-export const conversationCreateInputSchema = z
-  .strictObject({
-    commandId: commandIdSchema,
-    modelSelectionDraftKey: newWorkspaceDraftKeySchema.optional(),
-    requirementId: idSchema.optional(),
-    projectId: idSchema.optional(),
-    useDefaultTarget: z.boolean().default(true),
-  })
-  .superRefine((input, context) => {
-    if (Boolean(input.requirementId) !== Boolean(input.projectId))
-      context.addIssue({
-        code: 'custom',
-        path: ['requirementId'],
-        message: '会话归属必须同时指定项目及需求，或保持个人无项目',
-      });
-  });
 export const conversationUpdateInputSchema = z.strictObject({
   commandId: commandIdSchema,
   rowVersion: persistedRowVersionSchema,
@@ -165,6 +155,24 @@ export const sendMessageInputSchema = legacySendMessageInputSchema.extend({
   modelSelection: modelSelectionV2Schema,
   accessMode: workspaceAccessModeSchema.optional(),
 });
+export const conversationCreateInputSchema = z
+  .strictObject({
+    commandId: commandIdSchema,
+    modelSelectionDraftKey: newWorkspaceDraftKeySchema,
+    draftRevisionId: idSchema,
+    firstMessage: sendMessageInputSchema.omit({ commandId: true }),
+    requirementId: idSchema.optional(),
+    projectId: idSchema.optional(),
+    useDefaultTarget: z.boolean().default(true),
+  })
+  .superRefine((input, context) => {
+    if (Boolean(input.requirementId) !== Boolean(input.projectId))
+      context.addIssue({
+        code: 'custom',
+        path: ['requirementId'],
+        message: '会话归属必须同时指定项目及需求，或保持个人无项目',
+      });
+  });
 export const taskStateSchema = z.enum([
   'accepted',
   'running',
@@ -256,7 +264,7 @@ export const aiReplyCoverageSchema = z.strictObject({
   unresolved: z.array(z.strictObject({
     name: z.string().min(1).max(200),
     operation: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).optional(),
-  })).min(1).max(30),
+  })).min(1),
 });
 export type AiReplyCoverage = z.infer<typeof aiReplyCoverageSchema>;
 export const conversationTaskNoticesSchema = z.strictObject({
@@ -288,6 +296,8 @@ export const conversationMutationSchema = z.strictObject({
 });
 export const conversationCreatedSchema = conversationMutationSchema.extend({
   notice: z.string().nullable(),
+  // Legacy creation receipts predate atomic first-message admission.
+  firstMessage: taskAcceptedSchema.optional(),
 });
 export const conversationCreateReceiptSchema = z.strictObject({
   commandId: commandIdSchema,
@@ -447,7 +457,7 @@ const referenceAvailabilitySchema = z.enum([
 ]);
 export const aiToolSelectionPayloadSchema = z.strictObject({
   type: z.literal('toolSelection'),
-  tools: z.array(z.string().regex(/^ath_[a-z0-9_-]{1,60}$/)).max(30),
+  tools: z.array(z.string().regex(/^ath_[a-z0-9_-]{1,60}$/)),
   otherToolCount: z.number().int().nonnegative(),
   logicalStep: z.number().int().positive().optional(),
   schemaBytes: z.number().int().nonnegative().optional(),

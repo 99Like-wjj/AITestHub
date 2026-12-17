@@ -1,3 +1,9 @@
+import {
+  businessNumberQuerySchema,
+  businessNumberResultSchema,
+} from '../../../contracts/src/business-numbers.js';
+import { visibleBusinessNumbers } from '../business-numbers.js';
+import { requireProject } from '../access/policy.js';
 import { z } from 'zod';
 import { prepareRequirementVersionResourceInputSchema as prepareRequirementVersionInputSchema } from '../../../contracts/src/preparation.js';
 import { registerRequirementStateTools } from './requirement-state.js';
@@ -22,6 +28,30 @@ export function registerInternalTools(
   db: Database,
   admitRequirementName?: RequirementNameAdmission,
 ): void {
+  registry.add(
+    'ath_business_numbers',
+    '仅查询当前获准项目内的对象编号。内部参数用 id，向用户展示 code，跨需求引用使用 reference。',
+    'resolve',
+    businessNumberQuerySchema.extend({
+      op: z.literal('resolve'),
+      projectId: idSchema,
+    }),
+    'read',
+    (actor, input) =>
+      db.transaction(async (tx) => {
+        await requireProject(tx, actor, input.projectId, 'project.read');
+        return businessNumberResultSchema.parse({
+          numbers: await visibleBusinessNumbers(
+            tx,
+            actor,
+            input.references,
+            input.projectId,
+          ),
+        });
+      }),
+    undefined,
+    true,
+  );
   const requirements = new RequirementService(
     db,
     undefined,

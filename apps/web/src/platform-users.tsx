@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { DirectoryAccount, DirectoryAccountStatus } from './directory-account';
 import { EditorDrawer } from './editor-drawer';
 import { ManagementIdentityTag } from './management-identity-tag';
@@ -395,7 +396,7 @@ export function PlatformUsers({
           className="section-alert"
           type="warning"
           showIcon
-          title={`账号移除回执待核对：${intent.userId}`}
+          title={humanText(`账号移除回执待核对：${intent.userId}`)}
           description="只查询原操作；暂未查到不代表原操作未发生。不会自动换标识再次移除。"
           action={
             <Button

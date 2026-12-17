@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Empty, Input, Modal, Select, Spin, Tabs } from 'antd';
@@ -305,6 +306,7 @@ function AllowedUserPicker({
   return (
     <>
       <Select
+        labelRender={businessOptionLabel}
         aria-label="可使用此服务的账号"
         mode="multiple"
         showSearch
@@ -316,7 +318,10 @@ function AllowedUserPicker({
           ...options,
           ...value
             .filter((id) => !options.some((option) => option.value === id))
-            .map((id) => ({ value: id, label: `已授权账号 ${id}` })),
+            .map((id) => ({
+              value: id,
+              label: `已授权账号 ${businessNumber(id, '无权查看')}`,
+            })),
         ]}
         disabled={disabled}
         placeholder="搜索姓名或账号；空名单不向普通账号开放"
@@ -972,7 +977,7 @@ function ServiceEditor({
                 </div>
                 <details className="model-entry-metadata">
                   <summary>模型行标识</summary>
-                  <code>{row.id}</code>
+                  <code>{businessNumber(row.id)}</code>
                 </details>
               </section>
             ))}
@@ -981,6 +986,7 @@ function ServiceEditor({
             <label className="field-label">
               访问权限
               <Select
+                labelRender={businessOptionLabel}
                 disabled={commands.blocked || discovering}
                 value={draft.accessPolicy}
                 onChange={(accessPolicy) => patch('accessPolicy', accessPolicy)}
@@ -1216,6 +1222,7 @@ function AuxiliarySettings({
           <label className="field-label">
             服务
             <Select
+              labelRender={businessOptionLabel}
               allowClear
               disabled={commands.blocked}
               value={draft.modelServiceId}
@@ -1233,6 +1240,7 @@ function AuxiliarySettings({
           <label className="field-label">
             具体模型
             <Select
+              labelRender={businessOptionLabel}
               allowClear
               value={draft.modelEntryId}
               options={rows}
@@ -1510,7 +1518,7 @@ export function PlatformModelSettings() {
           {commands.records.map((record) => (
             <div className="between model-recovery-row" key={record.commandId}>
               <code>
-                {record.operation} · {record.commandId}
+                {record.operation} · {businessNumber(record.commandId)}
               </code>
               <button
                 className="btn small"

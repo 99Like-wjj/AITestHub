@@ -136,6 +136,8 @@ export const runStatusSchema = z.strictObject({
   progressClosedAt: z.string().nullable(),
   lastProgressAt: z.string().nullable(),
   progressSequence: z.string(),
+  reportedItems: z.number().int().nonnegative(),
+  notExecutedItems: z.number().int().nonnegative(),
   completedItems: z.number().int().min(0),
   totalItems: z.number().int().min(0),
   executionProvenance: z.enum([
@@ -197,6 +199,11 @@ export const resultDetailSchema = z.strictObject({
         fileId: idSchema,
         manifest: evidenceManifestItemSchema,
         source: z.enum(['original', 'manualAddition']),
+        addition: z.strictObject({
+          author: z.string(),
+          createdAt: timestampSchema,
+          revisionNo: z.number().int().positive().nullable(),
+        }).optional(),
       }),
     ),
   }),
@@ -216,6 +223,7 @@ export const reportFactsSchema = z.strictObject({
   environmentName: z.string().optional(),
   kind: z.enum(['UI', 'API']),
   executionState: z.string(),
+  lastProgressItems: count.optional(),
   cleanupState: cleanupStateSchema,
   executionProvenance: z.enum([
     'local-ai',
@@ -269,6 +277,9 @@ export const reportFactsSchema = z.strictObject({
       ]),
       originalName: z.string(),
       downloadPath: z.string(),
+      addition: z.strictObject({
+        author: z.string(), createdAt: timestampSchema, revisionNo: z.number().int().positive().nullable(),
+      }).optional(),
       fileAvailable: z.boolean().optional(),
     }),
   ),
@@ -427,5 +438,5 @@ export const executionRecordListSchema = z.strictObject({
 });
 
 export const executionRecordSearchResultSchema = executionRecordListSchema.extend({
-  records: z.array(executionRecordSchema.extend({ planId: idSchema.nullable() })),
+  records: z.array(executionRecordSchema.extend({ planId: idSchema.nullable(), lastProgressItems: count.optional() })),
 });

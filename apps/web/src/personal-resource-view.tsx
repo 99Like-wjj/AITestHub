@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Select, Skeleton, Space } from 'antd';
 import type { z } from 'zod';
@@ -112,6 +113,7 @@ export function PersonalResourceView({
           <h3>{resource.originalName}</h3>
           {links.length > 1 && (
             <Select
+              labelRender={businessOptionLabel}
               aria-label="关联文件"
               value={entryId}
               onChange={setEntryId}

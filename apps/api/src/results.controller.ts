@@ -1,3 +1,4 @@
+import { lookupBusinessNumbers } from '../../../packages/application/src/business-numbers.js';
 import { Controller, Get, Post, Inject, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -289,8 +290,18 @@ export class ResultsController {
   @Get('reports/:reportId/export')
   async export(@Req() req: Request, @Res() res: Response) {
     const id = idSchema.parse(req.params.reportId);
+    const actor = await this.actor(req, res);
+    const ref = req.query.revisionId
+      ? idSchema.parse(req.query.revisionId)
+      : id;
+    const fileCode =
+      (
+        await lookupBusinessNumbers(this.reports.db, actor, {
+          references: [ref],
+        })
+      ).numbers[0]?.reference ?? 'snapshot';
     const html = await this.reports.exportHtml(
-      await this.actor(req, res),
+      actor,
       this.project(req),
       id,
       req.query.revisionId ? idSchema.parse(req.query.revisionId) : undefined,
@@ -298,7 +309,7 @@ export class ResultsController {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="aitesthub-report-${id}.html"`,
+      `attachment; filename="aitesthub-report-${fileCode}.html"`,
     );
     return res.send(html);
   }

@@ -1,3 +1,4 @@
+import { AppIcon } from './app-icon';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
@@ -40,6 +41,8 @@ export type ExplorerNode = {
     | 'ui-case'
     | 'knowledge-space'
     | 'knowledge-entry';
+  icon?: 'grid' | 'file' | 'stack' | 'folder';
+  caseNumber?: string;
   detail?: string;
   count?: ReactNode;
   archived?: boolean;
@@ -98,7 +101,12 @@ export function findExplorerPath(
 
 function searchNodes(nodes: readonly ExplorerNode[], keyword: string) {
   return nodes.flatMap((node): ExplorerNode[] => {
-    const text = [node.title, node.id, node.detail, node.searchText]
+    const text = [
+      node.title,
+      node.icon || node.kind === 'ui-case' ? node.caseNumber : node.id,
+      node.detail,
+      node.searchText,
+    ]
       .filter(Boolean)
       .join(' ')
       .toLocaleLowerCase();
@@ -291,7 +299,10 @@ export function ExplorerTree({
   function renderBranch(branch: readonly ExplorerNode[], path: string[]) {
     return branch.map((node) => {
       const expanded = isExpanded(node);
-      const label = [...path, node.title];
+      const label = [
+        ...path,
+        [node.caseNumber, node.title].filter(Boolean).join(' '),
+      ];
       const hasChildren = hasBranch(node);
       const action = renderAction?.(node);
       const Icon =
@@ -348,11 +359,22 @@ export function ExplorerTree({
             ) : (
               <span className="explorer-chevron" aria-hidden />
             )}
-            <Icon
-              aria-hidden
-              className={`explorer-icon${node.children || node.hasUnloadedChildren ? ' explorer-folder' : ''}`}
-            />
-            <span className="explorer-title">{node.title}</span>
+            {node.icon ? (
+              <AppIcon name={node.icon} className="explorer-icon" />
+            ) : (
+              <Icon
+                aria-hidden
+                className={`explorer-icon${node.children || node.hasUnloadedChildren ? ' explorer-folder' : ''}`}
+              />
+            )}
+            {node.caseNumber ? (
+              <span className="explorer-case-caption">
+                <small>{node.caseNumber}</small>
+                <span className="explorer-title">{node.title}</span>
+              </span>
+            ) : (
+              <span className="explorer-title">{node.title}</span>
+            )}
             {(node.count !== undefined || node.detail || node.archived) && (
               <small className="explorer-meta">
                 {node.archived ? '已归档' : (node.count ?? node.detail)}

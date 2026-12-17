@@ -1,3 +1,4 @@
+import type { ModelToolLimits } from '../../../packages/model-adapters/src/index.js';
 import { randomUUID } from 'node:crypto';
 import type { BindToolsInput } from '@langchain/core/language_models/chat_models';
 import { tool } from 'langchain';
@@ -20,8 +21,7 @@ const coreTools = [
 // Cap the schemas supplied together, independently of each provider's token budget.
 export const ordinaryToolSchemaBytes = 48 * 1024;
 export const largeToolSchemaBytes = 128 * 1024;
-const additionalToolsLimit = 6;
-const requestedToolsLimit = 3;
+
 const catalogPageSize = 40;
 
 const defaultTools = [
@@ -32,6 +32,10 @@ const defaultTools = [
 ];
 
 const relatedTools = [
+  {
+    terms: /编号|业务号|[A-Z]{2,10}-\d{8}-\d{4,}|UI-\d{3,}/iu,
+    names: ['ath_business_numbers'],
+  },
   {
     terms: /报告|报表|复盘|执行结果|测试结果|统计|\breports?\b|\bresults?\b/iu,
     names: ['ath_reports', 'ath_ui_executions', 'ath_problems'],
@@ -141,7 +145,17 @@ export function createModelToolSelection(
   authorize: () => Promise<void>,
   emit: (event: AiHostEvent) => void,
   actions: ReadonlyMap<string, ModelBusinessAction> = new Map(),
+  limits: ModelToolLimits = {},
 ) {
+  const requestedToolsLimit = Math.max(
+    1,
+    Math.min(availableNames.length, limits.maxDefinitions ?? Infinity),
+  );
+  const recent = new Map<string, number>();
+  let round = 0;
+  let reducedMaximum = Infinity;
+  let ranked: string[] = [];
+  const incompatible = new Set<string>();
   const authorizedNames = new Set(availableNames);
   const requested = new Set<string>();
   const sizes = new WeakMap<NamedTool, number>();
@@ -153,6 +167,7 @@ export function createModelToolSelection(
   let planNext: (() => Set<string>) | undefined;
   const eligibleName = (name: string) =>
     authorizedNames.has(name) &&
+    !incompatible.has(name) &&
     (skillAllowed || name !== SHARED_SKILL_RULE_TOOL_NAME);
   const discovery = tool(
     async ({ names, query, offset = 0 }) => {
@@ -219,7 +234,7 @@ export function createModelToolSelection(
                 ? offset + catalogPageSize
                 : null,
             instruction:
-              'The catalog lists individual actions. Ask for up to three exact names. Only attached functions are executable.',
+              'The catalog lists individual actions. Request exact names within the given schema limit. Only attached functions are executable.',
           });
         }
         discoveredInStep = true;
@@ -258,7 +273,7 @@ export function createModelToolSelection(
           .optional(),
       }),
       description:
-        'List eligible tool names (continue with nextOffset) or request up to 3 exact definitions once per model step. The reply separates selected, deferred, and unavailable tools. Use only tools with definitions attached to the current request. Existing permissions, write safety and human approvals still apply.',
+        'List eligible tool names (continue with nextOffset) or request exact definitions once per model step. The reply separates selected, deferred, and unavailable tools. Use only tools with definitions attached to the current request. Existing permissions, write safety and human approvals still apply.',
     },
   );
 
@@ -306,9 +321,32 @@ export function createModelToolSelection(
     },
     recordAcceptedCalls(names: readonly string[]) {
       if (!names.some((name) => name !== AI_TOOL_DISCOVERY_NAME)) return;
-      for (const name of names) requested.delete(name);
+      round++;
+      for (const name of names) {
+        requested.delete(name);
+        if (actions.get(name)?.access === 'read') {
+          recent.delete(name);
+          recent.set(name, round);
+        }
+      }
+      for (const [name, last] of recent)
+        if (round - last >= 2) recent.delete(name);
       discoveryQueries.clear();
       discoveryPaused = false;
+    },
+    incompatible(name: string) {
+      return incompatible.has(name);
+    },
+    reduce<T extends NamedTool>(tools: readonly T[], remember = false) {
+      const max = Math.floor(tools.length / 2);
+      if (remember && max > 0) reducedMaximum = Math.min(max, reducedMaximum);
+      const names = new Set(tools.map((t) => t.name));
+      const keep = new Set(
+        ranked.filter((name) => names.has(name)).slice(0, max),
+      );
+      const subset = tools.filter((t) => keep.has(t.name));
+      currentNames = subset.map((t) => t.name);
+      return subset;
     },
     select<T extends NamedTool>(
       candidates: readonly T[],
@@ -388,48 +426,59 @@ export function createModelToolSelection(
           : defaultTools),
       ];
       const routed = priorities.flatMap(preferred);
-      planNext = () => {
-        const selected = new Set<string>(
-          coreTools.filter(
-            (name) =>
-              byName.has(name) &&
-              (name !== AI_TOOL_DISCOVERY_NAME || !discoveryPaused),
-          ),
+      // Keep requested and recently used operations ahead of suggestions.
+      // A very small model can alternate discovery and a single operation.
+      const plan = () => {
+        const selected = new Set<string>();
+        const suggested = limits.maxDefinitionBytes ?? ordinaryToolSchemaBytes;
+        const maximum = limits.maxDefinitionBytes ?? largeToolSchemaBytes;
+        const count = Math.min(
+          limits.maxDefinitions ?? Infinity,
+          reducedMaximum,
         );
-        let bytes = candidates.reduce(
-          (total, candidate) =>
-            total + (selected.has(candidate.name) ? size(candidate) : 0),
-          1,
-        );
-        let additionalCount = 0;
-        for (const name of [...[...requested].reverse(), ...routed]) {
+        const prioritized = [...[...requested].reverse(), ...explicit];
+        const order = new Set([
+          ...prioritized,
+          ...(skillRequested ? [SHARED_SKILL_RULE_TOOL_NAME] : []),
+          ...priorityActions.flatMap(preferred),
+          ...[...recent.keys()].reverse(),
+          ...coreTools,
+          ...routed,
+        ]);
+        let bytes = 1;
+        let isolated = false;
+        for (const name of order) {
+          if (selected.size >= count) break;
           const candidate = byName.get(name);
           if (
             !candidate ||
-            selected.has(name) ||
-            !eligibleName(name) ||
-            name === AI_TOOL_DISCOVERY_NAME
+            (!eligibleName(name) && name !== AI_TOOL_DISCOVERY_NAME) ||
+            (name === AI_TOOL_DISCOVERY_NAME && discoveryPaused)
           )
             continue;
-          const total = bytes + size(candidate);
-          if (total > ordinaryToolSchemaBytes) {
-            const explicitlyNeeded = requested.has(name) || explicit.has(name);
-            if (
-              !explicitlyNeeded ||
-              additionalCount !== 0 ||
-              total > largeToolSchemaBytes
-            )
-              continue;
-            selected.add(name);
-            break;
+          let cost: number;
+          try {
+            cost = size(candidate);
+          } catch {
+            incompatible.add(name);
+            continue;
           }
+          const total = cost + bytes;
+          if (total > maximum) continue;
+          if (total > suggested && !coreTools.includes(name)) {
+            if (!prioritized.includes(name) || selected.size > 0) continue;
+            isolated = true;
+          }
+          if (isolated && !coreTools.includes(name) && selected.size > 0)
+            continue;
           selected.add(name);
           bytes = total;
-          if (++additionalCount === additionalToolsLimit) break;
         }
         return selected;
       };
-      const selected = planNext();
+      planNext = plan;
+      const selected = plan();
+      ranked = [...selected];
       discoveredInStep = false;
       // Stable registration order keeps repeated schema prefixes reusable.
       const tools = candidates.filter((candidate) =>

@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  prepareBusinessRoute,
+  routeLocation,
+} from './business-numbers';
 import { compactSelectAlign } from './compact-select';
 import {
   Component,
@@ -189,9 +194,7 @@ const personalSettingsTabs = new Set([
 ]);
 
 function readSettingsTab() {
-  const tab = new URLSearchParams(window.location.hash.split('?')[1]).get(
-    'tab',
-  );
+  const tab = new URLSearchParams(routeLocation.hash.split('?')[1]).get('tab');
   return tab === null ? 'profile' : personalSettingsTabs.has(tab) ? tab : null;
 }
 
@@ -215,13 +218,11 @@ function workspaceReturnHash(value: string | null) {
 }
 
 function readPage() {
-  const candidate =
-    window.location.hash.replace(/^#\/?/, '').split('?')[0] ?? '';
+  const candidate = routeLocation.hash.replace(/^#\/?/, '').split('?')[0] ?? '';
   if (candidate === 'api-scripts') return 'api-catalog';
   if (
     candidate === 'cases' &&
-    new URLSearchParams(window.location.hash.split('?')[1]).get('kind') ===
-      'API'
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get('kind') === 'API'
   )
     return 'api-regression';
   return !candidate
@@ -232,7 +233,7 @@ function readPage() {
 }
 function readLinkedProjectId() {
   const parsed = idSchema.safeParse(
-    new URLSearchParams(window.location.hash.split('?')[1]).get('projectId'),
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get('projectId'),
   );
   return parsed.success ? parsed.data : null;
 }
@@ -242,7 +243,7 @@ function readStandaloneRoute():
   | { kind: 'case' | 'issue' | 'builder'; projectId: string }
   | null {
   const page = readPage();
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   if (page === 'reports')
     return ['reportId', 'resultId'].some(
       (key) => idSchema.safeParse(query.get(key)).success,
@@ -275,7 +276,7 @@ function readStandaloneRoute():
 
 function readCaseScope(): CaseScope | null {
   if (readPage() !== 'cases') return null;
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const projectId = idSchema.safeParse(query.get('projectId'));
   const requirementId = idSchema.safeParse(query.get('requirementId'));
   const requirementVersionId = idSchema.safeParse(query.get('versionId'));
@@ -328,10 +329,10 @@ function SignedIn({
   onPasswordChanged: () => void;
 }) {
   const [page, setPage] = useState(() =>
-    !window.location.hash && !me.projects.length ? 'workspace' : readPage(),
+    !routeLocation.hash && !me.projects.length ? 'workspace' : readPage(),
   );
   const [standaloneRoute, setStandaloneRoute] = useState(readStandaloneRoute);
-  const currentHash = useRef(window.location.hash);
+  const currentHash = useRef(routeLocation.hash);
   const workspaceMounted = useRef(page === 'workspace');
   const navigationGranted = useRef(false);
   const [projectId, setProjectId] = useState<string | null>(() => {
@@ -381,11 +382,9 @@ function SignedIn({
   const [settingsInitialTab, setSettingsInitialTab] = useState(readSettingsTab);
   const lastWorkspaceHash = useRef(
     readPage() === 'workspace'
-      ? workspaceReturnHash(window.location.hash)
+      ? workspaceReturnHash(routeLocation.hash)
       : workspaceReturnHash(
-          new URLSearchParams(window.location.hash.split('?')[1]).get(
-            'returnTo',
-          ),
+          new URLSearchParams(routeLocation.hash.split('?')[1]).get('returnTo'),
         ),
   );
   const restoreWorkspaceFocus = useRef(false);
@@ -432,20 +431,20 @@ function SignedIn({
 
   useEffect(() => {
     const listener = () => {
-      const nextHash = window.location.hash;
+      const nextHash = routeLocation.hash;
       if (
         !navigationGranted.current &&
         nextHash !== currentHash.current &&
         hasNavigationBlocker()
       ) {
-        window.history.replaceState(
+        routeLocation.replaceState(
           null,
           '',
           `${window.location.pathname}${window.location.search}${currentHash.current}`,
         );
         requestNavigation(() => {
           navigationGranted.current = true;
-          window.location.hash = nextHash;
+          routeLocation.hash = nextHash;
         });
         return;
       }
@@ -496,7 +495,7 @@ function SignedIn({
   }, [me.projects]);
   useEffect(() => {
     function followPersonalTarget() {
-      const query = new URLSearchParams(window.location.hash.split('?')[1]);
+      const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
       if (readPage() === 'workspace' && query.get('panel') === 'resources') {
         openSettings('resources');
       }
@@ -543,25 +542,25 @@ function SignedIn({
               },
             )}`
           : key;
-      if (window.location.hash === `#${nextHash}`) return;
+      if (routeLocation.hash === `#${nextHash}`) return;
       navigationGranted.current = true;
-      window.location.hash = nextHash;
+      routeLocation.hash = nextHash;
     });
   }
   function openSettings(tab = 'profile') {
     requestNavigation(() => {
       const selectedTab = personalSettingsTabs.has(tab) ? tab : 'profile';
       if (readPage() === 'workspace')
-        lastWorkspaceHash.current = workspaceReturnHash(window.location.hash);
+        lastWorkspaceHash.current = workspaceReturnHash(routeLocation.hash);
       setSettingsInitialTab(selectedTab);
       const query = new URLSearchParams({
         tab: selectedTab,
         returnTo: lastWorkspaceHash.current.slice(1),
       });
       const hash = `#personal-settings?${query.toString()}`;
-      if (window.location.hash === hash) return;
+      if (routeLocation.hash === hash) return;
       navigationGranted.current = true;
-      window.location.hash = hash;
+      routeLocation.hash = hash;
     });
   }
   async function toggleAppearance() {
@@ -589,7 +588,7 @@ function SignedIn({
     requestNavigation(() => {
       restoreWorkspaceFocus.current = true;
       navigationGranted.current = true;
-      window.location.hash = lastWorkspaceHash.current;
+      routeLocation.hash = lastWorkspaceHash.current;
     });
   }
   function changeSettingsTab(tab: string) {
@@ -601,7 +600,7 @@ function SignedIn({
     });
     const hash = `#personal-settings?${query.toString()}`;
     currentHash.current = hash;
-    window.history.replaceState(
+    routeLocation.replaceState(
       null,
       '',
       `${window.location.pathname}${window.location.search}${hash}`,
@@ -646,7 +645,7 @@ function SignedIn({
         (explicit && page !== 'workspace' && linked && linked !== value) ||
         (explicit && standaloneRoute?.kind === 'report' && !selectedProject)
       ) {
-        window.location.hash = page;
+        routeLocation.hash = page;
       }
     });
   }
@@ -668,6 +667,7 @@ function SignedIn({
 
   const projectSelect = me.projects.length ? (
     <Select
+      labelRender={businessOptionLabel}
       ref={projectSelector}
       aria-label="当前项目"
       className="project-select"
@@ -778,7 +778,7 @@ function SignedIn({
         onRefresh={onRefresh}
         onPasswordChanged={() => {
           navigationGranted.current = true;
-          window.location.hash = lastWorkspaceHash.current;
+          routeLocation.hash = lastWorkspaceHash.current;
           onPasswordChanged();
         }}
         onLogout={onLogout}
@@ -856,11 +856,11 @@ function SignedIn({
         onNavigate={(hash) => {
           if (
             !/^#(?:api-catalog|api-regression)(?:\?|$)/.test(hash) ||
-            window.location.hash === hash
+            routeLocation.hash === hash
           )
             return;
           navigationGranted.current = true;
-          window.location.hash = hash;
+          routeLocation.hash = hash;
         }}
       />
     );
@@ -873,11 +873,11 @@ function SignedIn({
         onNavigate={(hash) => {
           if (
             !/^#(?:api-catalog|api-regression)(?:\?|$)/.test(hash) ||
-            window.location.hash === hash
+            routeLocation.hash === hash
           )
             return;
           navigationGranted.current = true;
-          window.location.hash = hash;
+          routeLocation.hash = hash;
         }}
       />
     );
@@ -1172,7 +1172,7 @@ function SignedIn({
           if (targetProjectId) setProjectId(targetProjectId);
           setNotificationsOpen(false);
           const target = new URL(path, window.location.origin);
-          window.location.hash = target.hash;
+          routeLocation.hash = target.hash;
           if (
             target.hash.split('?')[0] === '#workspace' &&
             new URLSearchParams(target.hash.split('?')[1]).get('panel') ===
@@ -1260,6 +1260,7 @@ export function Root() {
     const serial = ++meRequest.current;
     try {
       const response = await api('/me', signal ? { signal } : {}, meSchema);
+      await prepareBusinessRoute();
       if (
         !signal?.aborted &&
         requestEpoch === epoch.current &&

@@ -22,6 +22,7 @@ import { requireProject } from '../access/policy.js';
 import { OperationService } from '../operations/service.js';
 import { assertSafeResultContent } from '../results/safety.js';
 import { assertLocalUiActor } from '../results/delivery-access.js';
+import { assertActionManifest } from '../results/action-evidence.js';
 import { assertResultStepEvidenceReferences } from '../results/result-scope.js';
 import { DomainError, forbidden } from '../errors.js';
 import { audit } from '../events.js';
@@ -289,6 +290,7 @@ export class UiArchiveService {
             });
             continue;
           }
+          await assertActionManifest(tx, input.runId, item);
           const resultId = randomUUID(),
             revisionId = randomUUID();
           await tx.query(
@@ -496,6 +498,7 @@ export class UiArchiveService {
             412,
           );
         const runId = randomUUID();
+        const archiveId = randomUUID();
         const scopeFields = {
           schemaVersion: 'ath.ui-archive-scope.v1',
           sourceType: 'uiArchive',
@@ -538,7 +541,7 @@ export class UiArchiveService {
           VALUES($1,$2,$3,'UI','uiArchive',$1,$4,$5,$6,$7,'completed',$8,$9,$10,$11,$12,$13,$14)`,
           [
             runId,
-            randomUUID(),
+            archiveId,
             projectId,
             input.environmentId,
             preview.environment.revisionId,
@@ -569,7 +572,7 @@ export class UiArchiveService {
         await audit(tx, actor, 'run.ui-archive.registered', runId, projectId, {
           items: scope.items.length,
         });
-        return uiArchiveReceiptSchema.parse({ runId, scope });
+        return uiArchiveReceiptSchema.parse({ runId, archiveId, scope });
       },
       projectId,
     );

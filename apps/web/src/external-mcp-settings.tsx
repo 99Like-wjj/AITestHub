@@ -1,3 +1,9 @@
+import {
+  humanText,
+  businessNumber,
+  resolveBusinessNumber,
+  routeLocation,
+} from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { formatBeijingTime } from './beijing-time';
 import { Segmented } from 'antd';
@@ -241,7 +247,7 @@ function EditDialog({
         {children}
         <details className="caption mt" open={command.uncertain}>
           <summary>原操作标识</summary>
-          <span className="mono">{command.commandId}</span>
+          <span className="mono">{businessNumber(command.commandId)}</span>
         </details>
       </EditorDrawer>
       {discard && (
@@ -352,7 +358,10 @@ function GrantPicker({
               onChange={() => onChange(value.filter((item) => item !== id))}
             />
             <span>
-              已选账号<small>{id}（当前搜索未返回，保留明确选择）</small>
+              已选账号
+              <small>
+                {businessNumber(id)}（当前搜索未返回，保留明确选择）
+              </small>
             </span>
           </label>
         ))}
@@ -519,13 +528,15 @@ function ServiceEditor({
           </p>
           <p className="caption mt">
             例如 publicSearch:{' '}
-            {JSON.stringify({
-              queryArgument: 'query',
-              resultsPath: ['structuredContent', 'hits'],
-              titleField: 'title',
-              urlField: 'url',
-              snippetField: 'snippet',
-            })}
+            {humanText(
+              JSON.stringify({
+                queryArgument: 'query',
+                resultsPath: ['structuredContent', 'hits'],
+                titleField: 'title',
+                urlField: 'url',
+                snippetField: 'snippet',
+              }),
+            )}
             。只支持唯一query参数的已登记工具；来源只返回标题、网址与摘要，不自动访问链接。搜索词须每次由本人核对公开性。
           </p>
         </details>
@@ -717,7 +728,8 @@ function CatalogDialog({
   return (
     <Dialog title="本人当前远端工具目录" wide onClose={onClose}>
       <p className="caption">
-        目录 {catalog.catalogId} · 配置r{catalog.configRevision} · 本人凭据版本
+        目录 {businessNumber(catalog.catalogId)} · 配置r{catalog.configRevision}{' '}
+        · 本人凭据版本
         {catalog.credentialVersion}
       </p>
       <details className="mt">
@@ -726,13 +738,13 @@ function CatalogDialog({
           未批准项不会预选为只读。请管理员明确选择effect与所需项目权限，保存后仍需本人重查目录。
         </p>
         <pre className="code mt">
-          {JSON.stringify(approvalTemplate, null, 2)}
+          {humanText(JSON.stringify(approvalTemplate, null, 2))}
         </pre>
         <button
           className="btn small mt"
           onClick={() =>
             void navigator.clipboard
-              .writeText(JSON.stringify(approvalTemplate, null, 2))
+              .writeText(humanText(JSON.stringify(approvalTemplate, null, 2)))
               .then(() => setCopied('已复制待审批模板，尚未批准任何新工具。'))
               .catch(() => setCopied('剪贴板不可用，请手动复制上面的模板。'))
           }
@@ -748,7 +760,9 @@ function CatalogDialog({
             <p>{tool.description}</p>
             <details className="mt">
               <summary>真实Schema与批准标记</summary>
-              <pre className="code mt">{JSON.stringify(tool, null, 2)}</pre>
+              <pre className="code mt">
+                {humanText(JSON.stringify(tool, null, 2))}
+              </pre>
             </details>
           </div>
           <span className={`badge ${tool.approved ? '' : 'amber'}`}>
@@ -1250,8 +1264,7 @@ export function ExternalMcpInvocationsPanel({
     setGroup(next);
     setSelected(undefined);
     setLookupIssue('');
-    if (invocationId && next !== 'lookup')
-      window.location.hash = 'external-mcp';
+    if (invocationId && next !== 'lookup') routeLocation.hash = 'external-mcp';
   };
   const selectedRows = standalone
     ? items.filter((i) => i.id === selected)
@@ -1264,7 +1277,8 @@ export function ExternalMcpInvocationsPanel({
             {row.destinationName} / {row.toolName}
           </h3>
           <p className="caption">
-            {row.id} · {new Date(row.updatedAt).toLocaleString('zh-CN')}
+            {businessNumber(row.id)} ·{' '}
+            {new Date(row.updatedAt).toLocaleString('zh-CN')}
           </p>
         </div>
         <span className={`badge ${row.state === 'unknown' ? 'amber' : ''}`}>
@@ -1274,12 +1288,12 @@ export function ExternalMcpInvocationsPanel({
       <p className="caption mt">
         接收方：{row.endpoint}
         <br />
-        固定目标：{row.projectId ?? '个人无项目'}
+        固定目标：{businessNumber(row.projectId, '个人无项目')}
         {row.operationTarget?.requirementId
-          ? ` · 需求 ${row.operationTarget.requirementId}`
+          ? ` · 需求 ${businessNumber(row.operationTarget.requirementId)}`
           : ''}
         {row.operationTarget?.objectIds?.length
-          ? ` · 对象 ${row.operationTarget.objectIds.join('、')}`
+          ? ` · 对象 ${row.operationTarget.objectIds.map((id) => businessNumber(id)).join('、')}`
           : ''}
         <br />
         精确摘要：<span className="mono">{row.scopeDigest}</span>
@@ -1292,7 +1306,7 @@ export function ExternalMcpInvocationsPanel({
         >
           <summary>本次实际外发参数</summary>
           <pre className="code mt">
-            {JSON.stringify(row.arguments, null, 2)}
+            {humanText(JSON.stringify(row.arguments, null, 2))}
           </pre>
         </details>
       ) : (
@@ -1380,7 +1394,9 @@ export function ExternalMcpInvocationsPanel({
       {row.result !== null && (
         <details className="mt">
           <summary>查看已保存的真实工具回执</summary>
-          <pre className="code mt">{JSON.stringify(row.result, null, 2)}</pre>
+          <pre className="code mt">
+            {humanText(JSON.stringify(row.result, null, 2))}
+          </pre>
         </details>
       )}
       <div className="row mt">
@@ -1435,11 +1451,13 @@ export function ExternalMcpInvocationsPanel({
           {group === 'lookup' && (
             <form
               className="row mt wrap"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const target = lookup.trim();
-                if (!z.uuid().safeParse(target).success) {
-                  setLookupIssue('请输入完整的原调用 ID。');
+                const target = /^CALL-/i.test(lookup.trim())
+                  ? await resolveBusinessNumber(lookup).catch(() => null)
+                  : null;
+                if (!target) {
+                  setLookupIssue('请输入完整的原调用编号。');
                   return;
                 }
                 setLookupIssue('');
@@ -1447,14 +1465,14 @@ export function ExternalMcpInvocationsPanel({
                   setSelected(target);
                   void load();
                 } else
-                  window.location.hash =
+                  routeLocation.hash =
                     'external-mcp?invocationId=' + encodeURIComponent(target);
               }}
             >
               <input
-                aria-label="原调用 ID"
+                aria-label="原调用编号"
                 className="field grow"
-                placeholder="输入原调用 ID"
+                placeholder="输入原调用编号"
                 value={lookup}
                 onChange={(e) => setLookup(e.target.value)}
               />
@@ -1466,7 +1484,7 @@ export function ExternalMcpInvocationsPanel({
           )}
           {group !== 'lookup' && items.length === 100 && (
             <p className="caption">
-              当前分类仅展示最近 100 条，可按原调用 ID 查询历史。
+              当前分类仅展示最近 100 条，可按原调用编号 查询历史。
             </p>
           )}
           {rows.length > 0 ? (
@@ -1481,8 +1499,8 @@ export function ExternalMcpInvocationsPanel({
                     <strong>
                       {row.destinationName} / {row.toolName}
                     </strong>
-                    <small title={row.id}>
-                      {row.id.slice(-8)} ·{' '}
+                    <small title={businessNumber(row.id)}>
+                      {businessNumber(row.id)} ·{' '}
                       {formatBeijingTime(row.updatedAt, true)}
                     </small>
                   </span>
@@ -1840,7 +1858,7 @@ function ManualCall({
             <summary>当前工具说明与输入Schema</summary>
             <p className="caption mt">{tool.description}</p>
             <pre className="code mt">
-              {JSON.stringify(tool.inputSchema, null, 2)}
+              {humanText(JSON.stringify(tool.inputSchema, null, 2))}
             </pre>
           </details>
         )}
@@ -1856,7 +1874,7 @@ function ManualCall({
         )}
         <details className="caption mt" open={command.uncertain}>
           <summary>原提交标识</summary>
-          <span className="mono">{command.commandId}</span>
+          <span className="mono">{businessNumber(command.commandId)}</span>
         </details>
       </Dialog>
       {review && (
@@ -1904,7 +1922,7 @@ function ManualCall({
             {review.payload.expectedSnapshot.credentialVersion}
           </p>
           <pre className="code mt">
-            {JSON.stringify(review.payload.arguments, null, 2)}
+            {humanText(JSON.stringify(review.payload.arguments, null, 2))}
           </pre>
           {review.isPublicSearch && (
             <label className="checkrow mt">
@@ -1954,14 +1972,14 @@ export function ExternalMcpDecisionsPage() {
   }, []);
   const [id, setId] = useState(
     () =>
-      new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(
+      new URLSearchParams(routeLocation.hash.split('?')[1] ?? '').get(
         'invocationId',
       ) ?? undefined,
   );
   useEffect(() => {
     const changed = () =>
       setId(
-        new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(
+        new URLSearchParams(routeLocation.hash.split('?')[1] ?? '').get(
           'invocationId',
         ) ?? undefined,
       );
@@ -2005,7 +2023,7 @@ export function ExternalMcpDecisionsPage() {
                       setPending(pendingCalls(me.user.id));
                     }
                     setId(receipt.invocation.id);
-                    window.location.hash = `external-mcp?invocationId=${receipt.invocation.id}`;
+                    routeLocation.hash = `external-mcp?invocationId=${receipt.invocation.id}`;
                     setLookupError('');
                   })
                   .catch((error) =>
@@ -2032,7 +2050,7 @@ export function ExternalMcpDecisionsPage() {
           }}
           onCreated={(value) => {
             setId(value);
-            window.location.hash = `external-mcp?invocationId=${value}`;
+            routeLocation.hash = `external-mcp?invocationId=${value}`;
           }}
         />
       )}

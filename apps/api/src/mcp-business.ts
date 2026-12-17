@@ -1,3 +1,5 @@
+import { businessNumberQuerySchema } from '../../../packages/contracts/src/business-numbers.js';
+import { lookupBusinessNumbers } from '../../../packages/application/src/business-numbers.js';
 import type { McpServer, CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ActorContext } from '../../../packages/contracts/src/identity.js';
@@ -21,6 +23,20 @@ export function registerBusinessMcpTools(
   call: SecureCall,
   services: BusinessServices,
 ): void {
+  server.registerTool(
+    'ath_business_numbers',
+    {
+      description:
+        '在本人当前权限内批量查询业务编号。references 只接受完整业务引用或内部标识。展示用 code，跨范围交接用 reference，机器参数用 id。未返回的记录不可用。',
+      inputSchema: businessNumberQuerySchema,
+      annotations: {
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (input) => call(() => lookupBusinessNumbers(db, actor, input)),
+  );
   const registry = createBusinessRegistry(db, services);
   registerReportReads(
     registry,
@@ -61,7 +77,15 @@ export function registerBusinessMcpTools(
           const pending = await confirmations.propose(actor, prepared);
           if (pending.status !== 'waitingConfirmation')
             return { status: pending.status, confirmation: pending };
-          const locator = pending.id.slice(0, 8);
+          const locator = (
+            await lookupBusinessNumbers(db, actor, { references: [pending.id] })
+          ).numbers[0]?.reference;
+          if (!locator)
+            return {
+              status: pending.status,
+              confirmation: pending,
+              instruction: '请在原会话核对原提案，暂未取得操作编号。',
+            };
           return {
             status: 'waitingConfirmation',
             confirmation: pending,

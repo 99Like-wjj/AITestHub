@@ -1,3 +1,8 @@
+import {
+  businessNumber,
+  businessReference,
+  routeLocation,
+} from './business-numbers';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NightPaneGrip } from './night-pane';
 import { EditorDrawer } from './editor-drawer';
@@ -168,6 +173,7 @@ export function UiCaseStageBadge({ stage }: { stage: CaseStage['stage'] }) {
 export function UiCaseWorkbench({
   scope,
   projectName,
+  requirementNumber,
   userId,
   assets,
   requestedCase,
@@ -192,6 +198,7 @@ export function UiCaseWorkbench({
 }: {
   scope: CaseScope;
   projectName: string;
+  requirementNumber: string;
   userId: string;
   assets: Asset[];
   requestedCase: string | undefined;
@@ -381,7 +388,12 @@ export function UiCaseWorkbench({
       (filter === 'all' || caseStage(asset) === filter) &&
       [
         asset.title,
-        asset.id,
+        businessNumber(asset.id, ''),
+        businessNumber(asset.parentId, ''),
+        businessNumber(
+          (asset.module ?? sceneModules.get(asset.parentId ?? ''))?.id,
+          '',
+        ),
         scenarios.get(asset.parentId ?? '') ?? '',
         asset.module?.title ?? '',
       ].some((value) =>
@@ -404,7 +416,12 @@ export function UiCaseWorkbench({
   if (filter === 'all') {
     for (const scene of sceneAssets) {
       if (
-        [scene.title, scene.module?.title ?? ''].some((part) =>
+        [
+          scene.title,
+          businessNumber(scene.id, ''),
+          businessNumber(scene.module?.id, ''),
+          scene.module?.title ?? '',
+        ].some((part) =>
           part.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
         )
       )
@@ -1192,10 +1209,11 @@ export function UiCaseWorkbench({
       ) : (
         <StandaloneWorkbenchHeader
           title="用例评审"
-          projectName={
-            projectName + '　/　' + scope.title + ' · v' + scope.versionNo
-          }
-          backLabel="返回 UI 用例管理"
+          projectName={projectName}
+          objectLabel={[requirementNumber, scope.title, 'v' + scope.versionNo]
+            .filter(Boolean)
+            .join(' · ')}
+          backLabel="用例管理"
           onBack={onBack}
           backDisabled={busy || approving}
         />
@@ -1514,7 +1532,10 @@ export function UiCaseWorkbench({
                       <div className="night-scene-group" key={module.key}>
                         {module.title && (
                           <h3 className="ui-case-directory-module">
-                            <span>{module.title}</span>
+                            <span>
+                              <AppIcon name="stack" />
+                              {module.title}
+                            </span>
                             {canWrite && !readonly && !earlier && (
                               <ModuleActionMenu
                                 title={module.title}
@@ -1535,7 +1556,7 @@ export function UiCaseWorkbench({
                           return (
                             <details key={parentId ?? 'unknown'} open>
                               <summary>
-                                <AppIcon name="folder-closed" />
+                                <AppIcon name="folder" />
                                 {parentId ? (
                                   <button
                                     type="button"
@@ -1601,7 +1622,7 @@ export function UiCaseWorkbench({
                                   >
                                     <strong>{asset.title}</strong>
                                     <span className="ui-case-directory-revision">
-                                      {asset.id.slice(0, 8)} · r
+                                      {businessNumber(asset.id)} · r
                                       {asset.revisionNo}
                                     </span>
                                     <UiCaseStageBadge
@@ -1735,13 +1756,13 @@ export function UiCaseWorkbench({
                                       .join(' / ')}
                                   </span>
                                   <Typography.Text
-                                    title={active.id}
+                                    title={businessReference(active.id)}
                                     copyable={{
-                                      text: active.id,
+                                      text: businessReference(active.id),
                                       tooltips: ['复制用例编号', '已复制'],
                                     }}
                                   >
-                                    {active.id.slice(0, 8)}
+                                    {businessNumber(active.id)}
                                   </Typography.Text>
                                   {earlier ? (
                                     <Tag>历史修订</Tag>
@@ -1986,7 +2007,7 @@ export function UiCaseWorkbench({
         }}
         onOk={() => {
           if (!chosenApprovals.length) return;
-          window.location.hash = uiPlanHandoffHash(
+          routeLocation.hash = uiPlanHandoffHash(
             scope.projectId,
             planVersionId,
             chosenApprovals,

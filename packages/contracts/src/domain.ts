@@ -937,6 +937,35 @@ export const resultSummarySchema = z.strictObject({
   impact: z.string().trim().min(1).max(4000).optional(),
   focusActionOrdinal: z.number().int().min(1).max(1000).optional(),
 });
+/** Explicit actual-action ownership, independent of frozen steps. Older results have no capture proof. */
+export const actionEvidenceSchema = z.strictObject({
+  version: z.literal(1),
+  actions: z.array(z.strictObject({
+    actionId: localIdSchema,
+    actionOrdinal: z.number().int().min(1).max(1000),
+    evidenceRefs: uniqueList(localIdSchema, 1000),
+    viewport: z.strictObject({
+      evidenceRef: localIdSchema,
+      captureId: localIdSchema,
+      width: z.number().positive(),
+      height: z.number().positive(),
+      deviceScaleFactor: z.number().positive(),
+      pixelWidth: z.number().int().positive(),
+      pixelHeight: z.number().int().positive(),
+      capturedAt: timestampSchema,
+    }).optional(),
+    conversations: z.array(z.strictObject({
+      evidenceRef: localIdSchema,
+      eventIds: z.array(localIdSchema).min(1).max(10000)
+        .refine((ids) => new Set(ids).size === ids.length, '消息定位不能重复'),
+    })).max(100).optional(),
+    gaps: z.array(z.strictObject({
+      kind: z.enum(['viewport','conversation']),
+      state: z.enum(['notCaptured','incomplete','pendingUpload','uploadFailed']),
+      reason: z.string().trim().min(1).max(2000),
+    })).max(100).optional(),
+  })).max(1000),
+});
 export const resultItemSchema = z.strictObject({
   runItemId: idSchema,
   localResultId: localIdSchema,
@@ -944,6 +973,7 @@ export const resultItemSchema = z.strictObject({
   resultSummary: resultSummarySchema.optional(),
   blockages: z.array(uiBlockageSchema).min(1).max(100).optional(),
   actualObservations: safeTextSchema,
+  actionEvidence: actionEvidenceSchema.optional(),
   actualActions: z.array(z.string().max(10_000)).max(1000).optional(),
   reason: z.string().max(10_000).optional(),
   basis: z.array(basisRefSchema).max(100).optional(),

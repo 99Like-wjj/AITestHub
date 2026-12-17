@@ -1,3 +1,7 @@
+import { readingCopy } from '../business-numbers.js';
+import { actionOwnership } from '../../../contracts/src/evidence-ownership.js';
+import { executionProgress } from '../../../contracts/src/execution-progress.js';
+import type { ResultItem } from '../../../contracts/src/domain.js';
 import { randomUUID } from 'node:crypto';
 import {
   resultItemSchema,
@@ -77,9 +81,20 @@ export async function reportFacts(
     status: string;
     deleted_at: Date | null;
     original_name: string;
+    author: string | null;
+    added_at: Date | null;
+    revision_no: number | null;
   }>(
-    `SELECT e.id,e.local_evidence_id,e.file_id,e.manifest,f.status,f.deleted_at,f.original_name FROM app.run_evidence e
-     JOIN app.file_resources f ON f.id=e.file_id WHERE e.run_id=$1 ORDER BY e.created_at,e.id`,
+    `SELECT e.id,e.local_evidence_id,e.file_id,e.manifest,f.status,f.deleted_at,f.original_name,a.author,a.added_at,a.revision_no
+     FROM app.run_evidence e JOIN app.file_resources f ON f.id=e.file_id
+     LEFT JOIN LATERAL (
+       SELECT u.display_name author,l.created_at added_at,v.revision_no
+       FROM app.result_evidence_links l JOIN app.users u ON u.id=l.created_by
+       LEFT JOIN app.result_revisions v ON v.id=l.added_revision_id AND v.result_id=l.result_id
+       WHERE l.evidence_id=e.id AND l.source='manualAddition'
+       ORDER BY l.created_at,l.result_id LIMIT 1
+     ) a ON e.manifest->>'source'='manualAddition'
+     WHERE e.run_id=$1 ORDER BY e.created_at,e.id`,
     [runId],
   );
 
@@ -184,6 +199,7 @@ export async function reportFacts(
     ...(environment?.name ? { environmentName: environment.name } : {}),
     kind: run.kind,
     executionState: run.state,
+    ...(run.last_progress_at ? { lastProgressItems: run.completed_items } : {}),
     cleanupState: run.cleanup_state,
     executionProvenance: run.execution_provenance,
     scope,
@@ -204,6 +220,15 @@ export async function reportFacts(
       lastKnownFileStatus: row.status,
       fileAvailable: row.status === 'verified' && row.deleted_at === null,
       originalName: row.original_name,
+      ...(row.added_at && row.author
+        ? {
+            addition: {
+              author: row.author,
+              createdAt: row.added_at.toISOString(),
+              revisionNo: row.revision_no,
+            },
+          }
+        : {}),
       downloadPath: `/api/v1/files/${row.file_id}/content`,
     })),
     missingFileIds,
@@ -532,15 +557,74 @@ export class ReportService {
       passed: '通过',
       failed: '失败',
       blocked: '阻塞',
-      inconclusive: '无法判断',
+      inconclusive: '证据不足',
       notExecuted: '未执行',
     };
+    const counts = facts.statistics.reported;
+    const progress = executionProgress({
+      state: facts.executionState,
+      totalItems: facts.statistics.denominator,
+      reportedItems: facts.statistics.reportedItems,
+      notExecutedItems: counts.notExecuted,
+      lastProgressItems: facts.lastProgressItems,
+    });
+    const stateLabels = new Map([
+      ['completed', '本轮已结束'],
+      ['running', '执行中'],
+      ['terminated', '已终止'],
+      ['interrupted', '已中断'],
+      ['recoveryRequired', '需核对恢复'],
+      ['stopping', '终止中'],
+      ['queued', '排队中'],
+      ['prepared', '已准备'],
+    ]);
+    const status =
+      stateLabels.get(facts.executionState) ?? facts.executionState;
+    const files = new Map(
+      facts.evidence.map((file) => [file.localEvidenceId, file]),
+    );
+    const gapState = {
+      notCaptured: '未采集',
+      incomplete: '未采齐',
+      pendingUpload: '待上传',
+      uploadFailed: '上传失败',
+    };
+    function actions(content: ResultItem) {
+      const ownership = actionOwnership(content);
+      const parts = (content.actualActions ?? []).map((label, index) => {
+        const action = content.actionEvidence?.actions[index];
+        const attachments = [...(ownership.refs[index] ?? [])].map((ref) => {
+          const row = files.get(ref);
+          const owners = ownership.owners.get(ref) ?? [];
+          const tag =
+            action?.viewport?.evidenceRef === ref
+              ? '视口主图'
+              : row?.manifest.type === 'conversation'
+                ? '对话'
+                : '材料';
+          const fileName = row
+            ? row.originalName + ' · ' + row.fileId
+            : '文件未登记';
+          return `<li>${tag} · ${escape(fileName)}${owners.length > 1 ? ' · 共用步骤 ' + owners.join('、') : ''}</li>`;
+        });
+        const gaps = (action?.gaps ?? []).map(
+          (gap) =>
+            `<li>${gap.kind === 'viewport' ? '主图' : '对话'} · ${gapState[gap.state]} · ${escape(gap.reason)}</li>`,
+        );
+        return `<li>${escape(label)}<ul>${attachments.join('')}${gaps.join('')}</ul></li>`;
+      });
+      return `${content.reason ? '<p>' + escape(content.reason) + '</p>' : ''}${ownership.notice ? '<p>' + escape(ownership.notice) + '</p>' : ''}${parts.length ? '<ol>' + parts.join('') + '</ol>' : ''}`;
+    }
     const rows = facts.items
       .map(
         ({ scopeItem, result }) =>
-          `<tr><td>${escape(scopeItem.scenario?.title ?? (facts.kind === 'API' ? '独立单接口用例' : '未记录场景'))}</td><td>${escape(scopeItem.content.title)}${'dataRow' in scopeItem && scopeItem.dataRow ? `<br>数据行：${escape(scopeItem.dataRow.name)} · ${escape(scopeItem.dataRow.id)}` : ''}<br>需求版本：${escape(scopeItem.requirementVersionId ?? '未关联需求')}<br>批准快照：${escape(scopeItem.approvalSnapshotId)}</td><td>${escape(result ? outcomes[result.initialOutcome] : '未上报')}</td><td>${escape(result ? outcomes[result.reportedOutcome] : '未上报')}</td><td>${escape(result ? (result.finalOutcome ? outcomes[result.finalOutcome] : '尚无人工最终结论') : '未上报')}</td><td><pre>${escape(result?.content.actualObservations)}</pre></td></tr>`,
+          `<tr><td>${escape(scopeItem.scenario?.title ?? (facts.kind === 'API' ? '独立单接口用例' : '未记录场景'))}</td><td>${escape(scopeItem.caseId)} ${escape(scopeItem.content.title)}${'dataRow' in scopeItem && scopeItem.dataRow ? `<br>数据行：${escape(scopeItem.dataRow.name)} · ${escape(scopeItem.dataRow.id)}` : ''}<br>需求版本：${escape(scopeItem.requirementVersionId ?? '未关联需求')}<br>批准快照：${escape(scopeItem.approvalSnapshotId)}</td><td>${escape(result ? outcomes[result.initialOutcome] : '未上报')}</td><td>${escape(result ? outcomes[result.reportedOutcome] : '未上报')}</td><td>${escape(result ? (result.finalOutcome ? outcomes[result.finalOutcome] : '尚无人工最终结论') : '未上报')}</td><td><pre>${escape(result?.content.actualObservations)}</pre>${result ? actions(result.content) : ''}</td></tr>`,
       )
       .join('');
-    return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AITestHub 执行报告</title><style>body{font:15px system-ui;margin:32px;color:#172b27;background:#fff}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b9c9c4;padding:9px;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}h1{color:#14756b}</style><h1>AITestHub 执行报告</h1><p>报告 ${escape(id)} · 导出修订 ${escape(report.revisionId)} · 生成时间 ${escape(facts.capturedAt)}</p><p>测试类型 ${testType} · 执行 ${escape(facts.executionState)} · 声明数据交付 ${escape(facts.deliveryStatus)}</p><p>固定范围 ${facts.statistics.denominator}，已报告 ${facts.statistics.reportedItems}，未报告 ${facts.statistics.reported.notReported}，待传文件 ${facts.missingFileIds.length}。</p>${contextHtml}<table><thead><tr><th>场景</th><th>用例</th><th>初始判断</th><th>当前上报判断</th><th>人工最终结论</th><th>实际观察</th></tr></thead><tbody>${rows}</tbody></table>${handlingHtml}<h2>文件清单</h2><ul>${facts.evidence.map((file) => `<li>${escape(file.originalName)} · ${escape(file.lastKnownFileStatus)} · ${escape(file.manifest.captureCompleteness)} · ${escape(file.fileId)}</li>`).join('')}</ul><p>请登录平台下载有权限访问的证据原件。</p></html>`;
+    const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AITestHub 执行报告</title><style>body{font:15px system-ui;margin:32px;color:#172b27;background:#fff}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b9c9c4;padding:9px;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}h1{color:#14756b}</style><h1>AITestHub 执行报告</h1><p>报告 ${escape(id)} · 导出修订 ${escape(report.revisionId)} · 生成时间 ${escape(facts.capturedAt)}</p><p>测试类型 ${testType} · 执行 ${escape(status)} · 声明数据交付 ${escape(facts.deliveryStatus)}</p><p>固定范围 ${facts.statistics.denominator} · ${progress.label} · ${progress.returned}${progress.lastReported ? ' · ' + progress.lastReported : ''} · 待传文件 ${facts.missingFileIds.length}。</p><p>当前上报 · 通过 ${counts.passed} · 失败 ${counts.failed} · 证据不足 ${counts.inconclusive} · 阻塞 ${counts.blocked} · 未执行 ${counts.notExecuted} · 未回传 ${counts.notReported}。</p>${contextHtml}<table><thead><tr><th>场景</th><th>用例</th><th>初始判断</th><th>当前上报判断</th><th>人工最终结论</th><th>实际观察</th></tr></thead><tbody>${rows}</tbody></table>${handlingHtml}<h2>文件清单</h2><ul>${facts.evidence.map((file) => `<li>${escape(file.originalName)} · ${escape(file.lastKnownFileStatus)} · ${escape(file.manifest.captureCompleteness)} · ${escape(file.fileId)}${file.addition ? ' · 人工补证 ' + escape(file.addition.author) + ' · ' + escape(file.addition.createdAt) + ' · ' + (file.addition.revisionNo ? '采集 r' + file.addition.revisionNo : '未登记关联修订') : ''}</li>`).join('')}</ul><p>请登录平台下载有权限访问的证据原件。</p></html>`;
+    return this.db.transaction(async (tx) => {
+      await requireProject(tx, actor, projectId, 'project.read');
+      return readingCopy(tx, actor, html);
+    });
   }
 }

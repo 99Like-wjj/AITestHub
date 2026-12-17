@@ -3,7 +3,7 @@
   <desc id="desc">产品与测试核对需求，设计和评审用例，执行后查看报告。发现需修复的问题时，开发可以从待办或关联报告接手，核对证据，修复后提交新的复测，由测试人员验证。</desc>
   <defs>
     <marker id="green-arrow" viewBox="0 0 11 12" refX="9" refY="6" markerWidth="11" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M1.5 1.5 9 6l-7.5 4.5" fill="none" stroke="#377258" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.5 1.5 9 6l-7.5 4.5" fill="none" stroke="#6554aa" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <marker id="blue-arrow" viewBox="0 0 11 12" refX="9" refY="6" markerWidth="11" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1.5 1.5 9 6l-7.5 4.5" fill="none" stroke="#39668d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -11,21 +11,21 @@
   </defs>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
-    .lane-title { fill: #173e30; font-size: 20px; font-weight: 650; }
+    .lane-title { fill: #342857; font-size: 20px; font-weight: 650; }
     .dev-title { fill: #294d6b; }
-    .stage-title { fill: #16392c; font-size: 20px; font-weight: 650; }
-    .stage-detail { fill: #365045; font-size: 15.5px; }
-    .test-stage rect { fill: white; stroke: #accbbb; stroke-width: 1.4; }
+    .stage-title { fill: #342857; font-size: 20px; font-weight: 650; }
+    .stage-detail { fill: #3a3065; font-size: 15.5px; }
+    .test-stage rect { fill: white; stroke: #d6d0ec; stroke-width: 1.4; }
     .dev-stage rect { fill: white; stroke: #adc3d6; stroke-width: 1.4; }
     .dev-stage .stage-title { fill: #234b6b; }
     .dev-stage .stage-detail { fill: #364e61; }
     .connection { fill: none; stroke-width: 2.5; stroke-linecap: round; }
-    .test-link { stroke: #377258; marker-end: url(#green-arrow); }
+    .test-link { stroke: #6554aa; marker-end: url(#green-arrow); }
     .dev-link { stroke: #39668d; marker-end: url(#blue-arrow); }
     .handoff { fill: #385567; font-size: 16px; font-weight: 600; }
   </style>
-  <rect x="1" y="1" width="1182" height="318" rx="15" fill="#ffffff" stroke="#c3d4ca"/>
-  <rect x="12" y="12" width="1160" height="122" rx="12" fill="#eef6f1"/>
+  <rect x="1" y="1" width="1182" height="318" rx="15" fill="#ffffff" stroke="#d6d0ec"/>
+  <rect x="12" y="12" width="1160" height="122" rx="12" fill="#f6f5fd"/>
   <rect x="12" y="186" width="1160" height="122" rx="12" fill="#eef3f8"/>
   <text x="29" y="83" class="lane-title">产品与测试</text>
   <text x="29" y="254" class="lane-title dev-title">开发人员</text>

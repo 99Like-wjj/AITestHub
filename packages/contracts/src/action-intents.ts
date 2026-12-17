@@ -24,7 +24,7 @@ export const mcpActionIntentReplySchema = actionIntentChatReplySchema.extend({
 
 export function parseActionIntentReply(input: string) {
   const match =
-    /^(确认(?:执行)?|取消(?:执行)?)(?:\s+([0-9a-f-]{8,36}))?$/iu.exec(
+    /^(确认(?:执行)?|取消(?:执行)?)(?:\s+(ACT-\d{8}-\d{4,}|[0-9a-f-]{8,36}))?$/iu.exec(
       input.normalize('NFKC').trim(),
     );
   if (!match) return null;

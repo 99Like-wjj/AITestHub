@@ -1,3 +1,4 @@
+import { humanText, businessNumber, publicLink } from './business-numbers';
 import { useState } from 'react';
 import {
   MenuFoldOutlined,
@@ -143,7 +144,7 @@ function IssueHistory({
               <details>
                 <summary>变更明细</summary>
                 <pre className="code">
-                  {JSON.stringify(event.payload, null, 2)}
+                  {humanText(JSON.stringify(event.payload, null, 2))}
                 </pre>
               </details>
             </li>
@@ -188,10 +189,10 @@ function VerificationBody({
       ))}
       {verification.runId && (
         <a
-          href={
+          href={publicLink(
             '#reports?' +
-            new URLSearchParams({ projectId, runId: verification.runId })
-          }
+              new URLSearchParams({ projectId, runId: verification.runId }),
+          )}
         >
           查看本轮执行记录 ↗
         </a>
@@ -656,7 +657,9 @@ export function IssueWorkbench(props: Props) {
         <section className="night-issue-files" aria-label="证据与附件">
           <div className="issue-pane-heading">
             <h2>证据与附件</h2>
-            {returnReport && <a href={returnReport}>返回来源测试报告</a>}
+            {returnReport && (
+              <a href={publicLink(returnReport)}>返回来源测试报告</a>
+            )}
           </div>
           <div className="night-issue-evidence-scroll">
             {activeLink ? (
@@ -850,7 +853,7 @@ export function IssueWorkbench(props: Props) {
                       onSelect({ kind: 'problem', id: row.problemId })
                     }
                   >
-                    查看原问题决定 {row.problemId.slice(0, 8)}
+                    查看原问题决定 {businessNumber(row.problemId)}
                   </Button>
                 </p>
               ))}
@@ -866,7 +869,8 @@ export function IssueWorkbench(props: Props) {
               {data.merges.map((row) => (
                 <div key={row.id}>
                   <small>
-                    合并关系 · {row.sourceId} → {row.masterId}
+                    合并关系 · {businessNumber(row.sourceId)} →{' '}
+                    {businessNumber(row.masterId)}
                   </small>
                   {row.undoneAt ? (
                     <p>
@@ -891,7 +895,8 @@ export function IssueWorkbench(props: Props) {
                 </div>
               ))}
               <p className="caption">
-                对象标识 {issue.id} · 数据版本 {issue.rowVersion}
+                对象标识 {businessNumber(issue.id)} · 数据版本{' '}
+                {issue.rowVersion}
               </p>
             </div>
           </details>

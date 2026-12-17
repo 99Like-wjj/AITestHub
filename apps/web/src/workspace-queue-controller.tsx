@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Dropdown, Tooltip } from 'antd';
 import {
@@ -284,7 +285,7 @@ export function WorkspacePendingMessages({
                   allowedReferences={
                     new Set(item.input.references.map(inlineReferenceKey))
                   }
-                  renderText={(text) => text}
+                  renderText={humanText}
                 />
               </span>
               {item.state !== 'queued' && (

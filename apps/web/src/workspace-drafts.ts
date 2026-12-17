@@ -62,7 +62,6 @@ export interface PendingWorkspaceSend {
 
 const owners = new Map<string, Map<string, WorkspaceDraft>>();
 const sends = new Map<string, Map<string, PendingWorkspaceSend>>();
-const creations = new Map<string, Map<string, WorkspaceDraft>>();
 let savedEpoch = -1;
 let observing = false;
 
@@ -75,8 +74,6 @@ export function workspaceDrafts(ownerId: string) {
       owners.clear();
       for (const pending of sends.values()) pending.clear();
       sends.clear();
-      for (const pending of creations.values()) pending.clear();
-      creations.clear();
       savedEpoch = identityContextEpoch();
     });
   }
@@ -85,8 +82,6 @@ export function workspaceDrafts(ownerId: string) {
     owners.clear();
     for (const pending of sends.values()) pending.clear();
     sends.clear();
-    for (const pending of creations.values()) pending.clear();
-    creations.clear();
     savedEpoch = identityContextEpoch();
   }
   let drafts = owners.get(ownerId);
@@ -107,16 +102,6 @@ export function pendingWorkspaceSends(ownerId: string) {
   return pending;
 }
 
-export function pendingCreationDrafts(ownerId: string) {
-  workspaceDrafts(ownerId);
-  let pending = creations.get(ownerId);
-  if (!pending) {
-    pending = new Map();
-    creations.set(ownerId, pending);
-  }
-  return pending;
-}
-
 /** A late acknowledgement can clear only the exact submitted draft object. */
 export function clearSubmittedDraft(
   drafts: Map<string, WorkspaceDraft>,
@@ -126,26 +111,6 @@ export function clearSubmittedDraft(
   if (drafts.get(key) !== expected) return false;
   drafts.delete(key);
   return true;
-}
-
-/** Move only the exact prepared draft into its accepted conversation. A late
- * creation receipt cannot replace edits already made in either draft. */
-export function promoteWorkspaceDraft(
-  drafts: Map<string, WorkspaceDraft>,
-  conversationId: string,
-  expected: WorkspaceDraft,
-): string[] {
-  const current = drafts.get(conversationId);
-  if (current && current !== expected) return [];
-  drafts.set(conversationId, expected);
-  const consumed: string[] = [];
-  for (const [key, draft] of drafts) {
-    if (key.startsWith('new:') && draft === expected) {
-      drafts.delete(key);
-      consumed.push(key);
-    }
-  }
-  return consumed;
 }
 
 export const newDraftKey = (projectId: string | null) =>

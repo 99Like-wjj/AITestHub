@@ -1,3 +1,4 @@
+import { publicLink } from './business-numbers';
 import { Alert, Button, Space, Tag } from 'antd';
 
 type RequirementBasis = {
@@ -38,17 +39,21 @@ export function RequirementBasisNotice({
     <Space wrap>
       <Button
         size="small"
-        href={requirementMaterialsHref(
-          projectId,
-          basis.requirementId,
-          basis.basisVersionId,
+        href={publicLink(
+          requirementMaterialsHref(
+            projectId,
+            basis.requirementId,
+            basis.basisVersionId,
+          ),
         )}
       >
         查看采用的资料
       </Button>
       <Button
         size="small"
-        href={requirementMaterialsHref(projectId, basis.requirementId)}
+        href={publicLink(
+          requirementMaterialsHref(projectId, basis.requirementId),
+        )}
       >
         查看当前需求资料
       </Button>

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { businessNumber, humanText } from './business-numbers';
 import { Button, Collapse, Descriptions, Space } from 'antd';
 import { uiLayers } from './ui-layers';
 import type { EvidenceType } from './evidence-gallery';
@@ -21,12 +23,16 @@ export function EvidenceViewer({
   evidenceType,
   source,
   onClose,
+  eventIds,
 }: {
   fileId: string | null;
   evidenceType?: EvidenceType | undefined;
   source?: EvidenceSource | undefined;
   onClose: () => void;
+  eventIds?: readonly string[] | undefined;
 }) {
+  const [wideFile, setWideFile] = useState<string | null>(null);
+  const fullWidth = !!fileId && wideFile === fileId;
   const state = usePrivateFilePreview(fileId);
   const metadata = state.file;
   const mediaType = previewMediaType(metadata?.mediaType ?? '');
@@ -38,17 +44,24 @@ export function EvidenceViewer({
             key={fileId}
             text={text}
             mediaType={mediaType}
+            eventIds={eventIds}
           />
         )
       : evidenceType === 'requestResponse' && mediaType === 'application/json'
-        ? (text: string) => <EvidenceRequestResponse text={text} />
+        ? (text: string) => <EvidenceRequestResponse text={humanText(text)} />
         : undefined;
   return (
     <DetailDrawer
       wide
+      fullWidth={fullWidth}
+      extra={
+        <Button onClick={() => setWideFile(fullWidth ? null : fileId)}>
+          {fullWidth ? '恢复宽度' : '全宽阅读'}
+        </Button>
+      }
       zIndex={uiLayers.evidence}
       open={fileId !== null}
-      title={metadata?.originalName ?? '证据私有预览'}
+      title={humanText(metadata?.originalName ?? '证据私有预览')}
       meta={
         <Space wrap>
           {evidenceType && <span>{evidenceTypeLabels[evidenceType]}</span>}
@@ -63,7 +76,14 @@ export function EvidenceViewer({
       onClose={onClose}
       footer={
         <Space>
-          <Button onClick={onClose}>关闭</Button>
+          <Button
+            onClick={() => {
+              setWideFile(null);
+              onClose();
+            }}
+          >
+            返回原位
+          </Button>
           <PrivateFilePreviewDownload state={state} />
         </Space>
       }
@@ -90,7 +110,11 @@ export function EvidenceViewer({
                     column={1}
                     bordered
                     items={[
-                      { key: 'id', label: '文件 ID', children: metadata.id },
+                      {
+                        key: 'id',
+                        label: '文件编号',
+                        children: businessNumber(metadata.id),
+                      },
                       {
                         key: 'status',
                         label: '字节状态',

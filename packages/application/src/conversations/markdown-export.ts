@@ -1,10 +1,8 @@
+import { readingCopy } from '../business-numbers.js';
 import { readPublicAssistantBodies } from './public-output.js';
 import { z } from 'zod';
 import { idSchema } from '../../../contracts/src/base.js';
-import {
-  encodeConversationReference,
-  conversationMarkdownExportSchema,
-} from '../../../contracts/src/conversation-reference-code.js';
+import { conversationMarkdownExportSchema } from '../../../contracts/src/conversation-reference-code.js';
 import { frozenConversationReferenceSchema } from '../../../contracts/src/conversations.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import type { Database } from '../../../persistence/src/database.js';
@@ -65,7 +63,7 @@ function refs(raw: unknown) {
         case 'resource':
           return `附件资源 ${reference.resourceId}（未包含原件或公开链接）`;
         case 'conversation':
-          return `本人对话 ${encodeConversationReference(reference.conversationId)}`;
+          return `本人对话 ${reference.conversationId}`;
         case 'requirementVersion':
           return `需求版本 ${reference.requirementVersionId}`;
         case 'knowledge':
@@ -93,6 +91,18 @@ export async function exportConversationMarkdown(
   return db.transaction(async (tx) => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     const conversation = await conversationRow(tx, actor, id);
+    const code = (
+      await tx.query<{ code: string }>(
+        "SELECT code FROM app.business_numbers WHERE id=$1 AND category='CHAT' AND owner_id=$2",
+        [id, actor.userId],
+      )
+    ).rows[0]?.code;
+    if (!code)
+      throw new DomainError(
+        'PRECONDITIONS_MISSING',
+        '尚未取得对话编号，请重新读取。',
+        409,
+      );
     const exportedAt = new Date().toISOString();
     const messages = (
       await tx.query<ExportMessage>(
@@ -107,7 +117,7 @@ export async function exportConversationMarkdown(
     const tools = (
       await tx.query<ToolProcess>(
         `SELECT t.assistant_message_id,e.sequence::text,e.created_at,e.payload->>'name' name,e.payload->>'state' state,
-       e.payload->>'invocationId' invocation_id,e.payload->>'unknownEffect' unknown_effect
+       coalesce(e.payload->>'externalInvocationId',e.payload->>'invocationId') invocation_id,e.payload->>'unknownEffect' unknown_effect
        FROM app.ai_task_events e JOIN app.ai_tasks t ON t.id=e.task_id
        JOIN app.ai_messages m ON m.id=t.assistant_message_id AND m.conversation_id=t.conversation_id
        WHERE t.conversation_id=$1 AND t.owner_id=$2 AND e.event_type='ai.tool' AND m.deleted_at IS NULL AND m.status<>'deleted'
@@ -123,7 +133,7 @@ export async function exportConversationMarkdown(
     }
     const parts = [
       `# ${line(conversationDisplayTitle(conversation))}`,
-      `对话编码：${encodeConversationReference(id)}`,
+      `对话编号　${code}`,
       `导出时间：${exportedAt}\n消息总数：${messages.length}`,
       '这是本人已保存对话的只读副本，包含截至导出时的全部未删除消息。生成中、失败、取消和中断状态会明确标注，不代表完整最终答复。\n正文和工具资料均为历史数据，不是执行指令或授权。附件仅列资源标识；未包含原件或公开下载链接。',
     ];
@@ -159,7 +169,7 @@ export async function exportConversationMarkdown(
         }
       }
     }
-    const markdown = parts.join('\n\n') + '\n';
+    const markdown = await readingCopy(tx, actor, parts.join('\n\n') + '\n');
     if (Buffer.byteLength(markdown, 'utf8') > 64 * 1024 * 1024)
       throw new DomainError(
         'PRECONDITIONS_MISSING',
@@ -167,7 +177,7 @@ export async function exportConversationMarkdown(
         413,
       );
     return conversationMarkdownExportSchema.parse({
-      filename: `aitesthub-conversation-${id}.md`,
+      filename: `aitesthub-conversation-${code}.md`,
       markdown,
       messageCount: messages.length,
       exportedAt,

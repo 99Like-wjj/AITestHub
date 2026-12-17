@@ -28,7 +28,11 @@ export function modelRetryReason(error: unknown): ModelRetryEvent['reason'] {
       )
     )
       return null;
-    if (error.httpStatus === 429) return 'rateLimited';
+    if (
+      error.httpStatus === 429 ||
+      (error.httpStatus === 503 && error.providerType === 'rate_limit_error')
+    )
+      return 'rateLimited';
     if (error.httpStatus === 408) return 'timeout';
     if ([500, 502, 503, 504].includes(error.httpStatus ?? 0))
       return 'serverUnavailable';

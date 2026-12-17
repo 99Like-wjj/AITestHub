@@ -1,3 +1,4 @@
+import { requireBusinessAdministrator } from '../../../packages/application/src/access/policy.js';
 import { businessPrompt } from './business-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AiTaskExecutionPolicy } from '../../../packages/contracts/src/ai-task-policy.js';
@@ -84,7 +85,11 @@ import {
   createAiBusinessTools,
   type ModelBusinessAction,
 } from './business-tools.js';
-import { businessActionName } from '../../../packages/application/src/tool-registry/registry.js';
+import {
+  planToolDispatch,
+  rejectionFeedback,
+  type DispatchItem,
+} from './tool-dispatch.js';
 import type { BusinessServices } from '../../../packages/application/src/tool-registry/business.js';
 import { createAiExternalTools } from './external-tools.js';
 import type { ExternalMcpService } from '../../../packages/application/src/external-mcp/service.js';
@@ -279,6 +284,7 @@ export class RestrictedAiHost {
     readonly model: BaseChatModel,
     readonly options: {
       toolCalling?: boolean;
+      toolLimits?: import('../../../packages/model-adapters/src/index.js').ModelToolLimits;
       nativeTextEvents?: boolean;
       modelRetryPolicy?: Partial<AiModelRetryPolicy>;
       businessServices?: BusinessServices;
@@ -348,6 +354,21 @@ export class RestrictedAiHost {
           ]
         : undefined;
     const internalActor: ActorContext = { ...actor, entrypoint: 'internal-ai' };
+    // Hide platform administration from ineligible users up front. The actual
+    // operation still authorizes the actor and target at execution time.
+    const includeAdmin =
+      !restricted &&
+      !officeOnly &&
+      !draftOnly &&
+      (await this.db.transaction(async (tx) => {
+        try {
+          await requireBusinessAdministrator(tx, internalActor);
+          return true;
+        } catch (e) {
+          if (e instanceof DomainError && e.code === 'FORBIDDEN') return false;
+          throw e;
+        }
+      }));
     const scope = await this.#access.begin(
       internalActor,
       input.conversationId,
@@ -398,6 +419,7 @@ export class RestrictedAiHost {
       await this.#access.assertActive(internalActor, scope);
       await input.authorizeContext?.();
     });
+    const declined = new Map<string, DispatchItem>();
     const acceptedToolCalls = new Map<string, ToolCallIdentity>();
     const toolCallFacts = new AsyncLocalStorage<{
       facts: Extract<AiHostEvent, { type: 'tool' }>[];
@@ -644,6 +666,7 @@ export class RestrictedAiHost {
       ? []
       : createAiBusinessTools(this.db, internalActor, {
           actions: businessActions,
+          includeAdmin,
           ...(allowedSourceProjectIds !== undefined
             ? { allowedSourceProjectIds }
             : {}),
@@ -894,6 +917,7 @@ export class RestrictedAiHost {
       },
       emit,
       businessActions,
+      this.options.toolLimits,
     );
     const enabledTools = draftOnly
       ? availableTools
@@ -924,7 +948,9 @@ export class RestrictedAiHost {
     const isolation = createMiddleware({
       name: 'AITestHubCapabilityBoundary',
       wrapModelCall: async (request, handler) => {
-        const candidates = request.tools.filter(
+        const candidates = (
+          this.options.toolCalling === false ? [] : request.tools
+        ).filter(
           (candidate): candidate is typeof candidate & { name: string } =>
             'name' in candidate &&
             typeof candidate.name === 'string' &&
@@ -942,11 +968,39 @@ export class RestrictedAiHost {
           ),
           officeOnly,
         };
-        const invoke = async (
+        const infer = async (
           allowed: typeof candidates,
           phase: 'normal' | 'correction' | 'summary' = 'normal',
           feedback = '',
         ) => {
+          // Bind the first correction before any accepted step; keep that
+          // system frame for native continuations in this turn.
+          if (feedback && !acceptedModelStep) initialToolCorrection = feedback;
+          const systemMessage = initialToolCorrection
+            ? request.systemMessage.concat('\n\n' + initialToolCorrection)
+            : request.systemMessage;
+          const correction =
+            feedback && acceptedModelStep
+              ? new HumanMessage(feedback)
+              : undefined;
+          // Retain essential tools if history must be compacted anyway. Use
+          // the adapter's real wire envelope, including native continuations.
+          const inspect = this.options.inspectContextBudget;
+          if (inspect && allowed.length > 1) {
+            const envelope = [
+              ...(systemMessage.text ? [systemMessage] : []),
+              ...request.messages,
+              ...(correction ? [correction] : []),
+            ];
+            if (
+              !inspect(envelope, allowed).fits &&
+              inspect(envelope, []).fits
+            ) {
+              do {
+                allowed = toolSelection.reduce(allowed);
+              } while (allowed.length > 1 && !inspect(envelope, allowed).fits);
+            }
+          }
           const dispatched = new Set(
             allowed.map((candidate) => candidate.name),
           );
@@ -961,23 +1015,11 @@ export class RestrictedAiHost {
             schemaBytes: toolSelection.schemaBytes(allowed),
             ...(phase !== 'normal' ? { recovery: phase } : {}),
           });
-          // Bind the first correction before any accepted step; keep that
-          // system frame for native continuations in this turn.
-          if (feedback && !acceptedModelStep) initialToolCorrection = feedback;
-          const systemMessage = initialToolCorrection
-            ? request.systemMessage.concat('\n\n' + initialToolCorrection)
-            : request.systemMessage;
-          const correction =
-            feedback && acceptedModelStep
-              ? new HumanMessage(feedback)
-              : undefined;
           let completedAttemptId: string | null = null;
           const response = await retryCoordinator.run({
             modelOrdinal: ++modelOrdinal,
-            policy:
-              phase !== 'normal'
-                ? { maxRetries: 0 }
-                : { maxRetries: 0, ...this.options.modelRetryPolicy },
+            // Each inference gets its own budget, including recovery requests.
+            policy: this.options.modelRetryPolicy ?? {},
             ...(input.signal ? { signal: input.signal } : {}),
             event: async (event) => {
               if (
@@ -1109,52 +1151,78 @@ export class RestrictedAiHost {
               '模型输出未完整结束，已保留实际过程；不会自动重试。',
               422,
             );
-          return { response, metadata, completedAttemptId, dispatched };
+          return { response, metadata, completedAttemptId, phase };
+        };
+        const invoke = async (
+          initial: typeof candidates,
+          phase: 'normal' | 'correction' | 'summary' = 'normal',
+          feedback = '',
+        ) => {
+          let offered = initial;
+          for (;;) {
+            try {
+              return await infer(offered, phase, feedback);
+            } catch (error: unknown) {
+              const cause = ownedFailure(error);
+              // Replan only after an explicit size rejection, never after
+              // ambiguous transport failure, cancellation or a lost receipt.
+              if (
+                !(cause instanceof ModelAdapterError) ||
+                input.signal?.aborted ||
+                toolEvents.some((e) => e.unknownEffect) ||
+                offered.length <= 1
+              )
+                throw error;
+              const rejected =
+                cause.code === 'HTTP_ERROR' &&
+                cause.certainty === 'responseReceived' &&
+                (cause.httpStatus === 413 ||
+                  ([400, 422].includes(cause.httpStatus ?? 0) &&
+                    /^(too_many_tools|tool_limit_exceeded|tools_limit_exceeded|tool_schema_too_large|max_tools_exceeded)$/i.test(
+                      cause.providerCode ?? '',
+                    )));
+              if (
+                !rejected &&
+                !(
+                  cause.code === 'CONTEXT_BUDGET_EXCEEDED' &&
+                  cause.certainty === 'notDispatched'
+                )
+              )
+                throw error;
+              offered = toolSelection.reduce(offered, rejected);
+            }
+          }
         };
         const recordRejectedSelection = ({
           response,
           completedAttemptId,
-          dispatched,
+          phase,
         }: Awaited<ReturnType<typeof invoke>>) => {
-          const batch = (response.tool_calls ?? []).map((call) => {
-            const action = businessActions.get(call.name);
-            if (
-              action &&
-              (call.args.op !== action.op ||
-                (dispatched.has(call.name) && !action.accepts(call.args)))
-            )
-              throw new DomainError(
-                'VALIDATION_ERROR',
-                '工具参数不符合本步的操作契约，整批未派发。',
-                422,
+          declined.clear();
+          const batch = planToolDispatch(
+            response.tool_calls ?? [],
+            allowedToolNames,
+            businessActions,
+            toolSelection.incompatible,
+            (call) => {
+              const t = candidates.find((c) => c.name === call.name);
+              if (!t) return false;
+              return (
+                !('schema' in t && t.schema instanceof z.ZodType) ||
+                t.schema.safeParse(call.args).success
               );
-            const candidate =
-              !action && typeof call.args.op === 'string'
-                ? businessActionName(call.name, call.args.op)
-                : call.name;
-            // Published rules and historical tool examples use the canonical
-            // pair. Resolve it for feedback only; execute attached names only.
-            const name = businessActions.has(candidate) ? candidate : call.name;
-            if (
-              this.options.toolCalling === false ||
-              !allowedToolNames.has(name)
-            )
-              throw new DomainError(
-                'FORBIDDEN',
-                '模型请求了此任务未开放的工具。',
-                403,
-              );
-            const identity = businessActions.get(name);
-            return {
-              name,
-              attached: dispatched.has(call.name),
-              display: identity
-                ? { name: identity.tool, operation: identity.op }
-                : { name: call.name },
-            };
-          });
-          const missing = batch.filter((call) => !call.attached);
-          if (!missing.length) return [];
+            },
+            phase === 'summary' || this.options.toolCalling === false,
+          );
+          const blocked = batch.filter((call) => call.failure);
+          if (!blocked.length) return [];
+          if (blocked.length < batch.length) {
+            for (const item of blocked) declined.set(item.id, item);
+            toolSelection.prioritizeDeferredReads(
+              blocked.map((item) => item.name),
+            );
+            return [];
+          }
           if (completedAttemptId)
             emit({
               type: 'segment',
@@ -1162,21 +1230,19 @@ export class RestrictedAiHost {
               phase: 'pending',
               state: 'interrupted',
             });
-          for (const call of batch)
+          for (const item of blocked) {
             emit({
               type: 'tool',
-              ...call.display,
+              ...item.display,
               invocationId: randomUUID(),
               ...(completedAttemptId
                 ? { modelAttemptId: completedAttemptId }
                 : {}),
               state: 'notDispatched',
-              failure: {
-                code: 'INVALID_MODEL_OUTPUT',
-                reason: 'toolNotDispatched',
-              },
+              failure: item.failure!,
             });
-          return batch;
+          }
+          return blocked;
         };
         const toolSelectionError = () =>
           new DomainError(
@@ -1197,23 +1263,18 @@ export class RestrictedAiHost {
           if (toolReplans < 2 && allowed.length) {
             toolReplans++;
             toolSelection.prioritizeDeferredReads(
-              rejected
-                .filter((call) => !call.attached)
-                .map((call) => call.name),
+              rejected.map((call) => call.name),
             );
             allowed = toolSelection.select(candidates, selectionContext);
-            const unavailable = rejected
-              .filter((call) => !call.attached)
-              .map((call) => call.name);
+            const reasons = [...new Set(rejected.map(rejectionFeedback))].join(
+              ' ',
+            );
             accepted = await invoke(
               allowed,
               'correction',
-              '[AITestHub runtime feedback] The entire proposed batch was not dispatched. ' +
-                'Unavailable in the prior request: ' +
-                unavailable.join(', ') +
-                '. Use only the functions attached now: ' +
-                allowed.map((candidate) => candidate.name).join(', ') +
-                '. Use the exact attached names; do not replay any completed operation or treat the rejected batch as executed.',
+              '[AITestHub runtime feedback] None of the last proposed operations ran. ' +
+                reasons +
+                ' Use the current exact definitions. Do not repeat completed operations.',
             );
             rejected = recordRejectedSelection(accepted);
           }
@@ -1226,7 +1287,7 @@ export class RestrictedAiHost {
                   display,
                 ]),
               ).values(),
-            ].slice(0, 30);
+            ];
             accepted = await invoke(
               [],
               'summary',
@@ -1250,7 +1311,9 @@ export class RestrictedAiHost {
           completedAttemptId,
         } = accepted;
         toolSelection.recordAcceptedCalls(
-          response.tool_calls?.map((call) => call.name) ?? [],
+          response.tool_calls
+            ?.filter((call) => !declined.has(call.id ?? ''))
+            .map((call) => call.name) ?? [],
         );
         acceptedToolCalls.clear();
         if (completedAttemptId)
@@ -1287,8 +1350,33 @@ export class RestrictedAiHost {
         });
       },
       wrapToolCall: async (request, handler) => {
+        const id = request.toolCall.id;
+        const blocked = id ? declined.get(id) : undefined;
+        if (blocked && id && blocked.failure) {
+          const ident = acceptedToolCalls.get(id);
+          emit({
+            type: 'tool',
+            ...blocked.display,
+            invocationId: ident?.invocationId ?? randomUUID(),
+            ...(ident ? { ...ident, toolRequestId: ident.invocationId } : {}),
+            state: 'notDispatched',
+            failure: blocked.failure,
+          });
+          return new ToolMessage({
+            tool_call_id: id,
+            status: 'error',
+            name: blocked.display.name,
+            content: JSON.stringify({
+              status: 'notDispatched',
+              ...blocked.failure,
+              instruction: rejectionFeedback(blocked),
+            }),
+          });
+        }
         if (
           this.options.toolCalling === false ||
+          !id ||
+          !acceptedToolCalls.has(id) ||
           !allowedToolNames.has(request.toolCall.name)
         )
           throw new DomainError('FORBIDDEN', '此工具未开放。', 403);
@@ -1471,7 +1559,7 @@ export class RestrictedAiHost {
       : '';
     const toolDiscoveryPrompt =
       !draftOnly && this.options.toolCalling !== false
-        ? ' Only a relevant subset of action definitions is sent at each step. A business rule may use canonical tool/op names; call the exact attached function name (for example ath_assets__list with op=list). Use ath_tool_discovery to search or request exact function names. A catalog result is eligibility only. If a definition is deferred, request it alone if needed. Do not repeat an unchanged discovery; use the attached definitions or report what remains unavailable. Runtime feedback about a rejected batch gives no additional authority.'
+        ? ' Only a relevant subset of action definitions is sent at each step. Read each tool receipt separately. Do not replay completed operations. A rejected operation did not run. A business rule may use canonical tool/op names; call the exact attached function name (for example ath_assets__list with op=list). Use ath_tool_discovery to search or request exact function names. A catalog result is eligibility only. If a definition is deferred, request it alone if needed. Do not repeat an unchanged discovery; use the attached definitions or report what remains unavailable. Runtime feedback about a rejected batch gives no additional authority.'
         : '';
     const buildAgent = () =>
       createDeepAgent({

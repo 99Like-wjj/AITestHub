@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -92,19 +93,19 @@ export function RequirementFields({
   if (requirementId && !options.some((row) => row.value === requirementId))
     options.push({
       value: requirementId,
-      label: `原需求 ${requirementId}（目录未取得）`,
+      label: `原需求 ${businessNumber(requirementId)}（目录未取得）`,
     });
   const versions =
     requirements
       .find((row) => row.id === requirementId)
       ?.versions.map((row) => ({
         value: row.id,
-        label: `v${row.versionNo} · ${row.id}`,
+        label: `v${row.versionNo} · ${businessNumber(row.id)}`,
       })) ?? [];
   if (versionId && !versions.some((row) => row.value === versionId))
     versions.push({
       value: versionId,
-      label: `原版本 ${versionId}（目录未取得）`,
+      label: `原版本 ${businessNumber(versionId)}（目录未取得）`,
     });
   return (
     <>
@@ -115,6 +116,7 @@ export function RequirementFields({
         rules={[{ required: true, message: '请选择本项目正式需求' }]}
       >
         <Select
+          labelRender={businessOptionLabel}
           disabled={disabled}
           showSearch
           optionFilterProp="label"
@@ -128,6 +130,7 @@ export function RequirementFields({
         label="需求版本（手工发现可留空）"
       >
         <Select
+          labelRender={businessOptionLabel}
           disabled={disabled || !requirementId}
           allowClear
           options={versions}
@@ -168,6 +171,7 @@ function AssigneeField({
       rules={required ? [{ required: true }] : []}
     >
       <Select
+        labelRender={businessOptionLabel}
         disabled={disabled}
         allowClear
         showSearch
@@ -507,6 +511,7 @@ export function IssueEditor({
               rules={[{ required: true }]}
             >
               <Select
+                labelRender={businessOptionLabel}
                 disabled={command.pending}
                 showSearch
                 filterOption={false}

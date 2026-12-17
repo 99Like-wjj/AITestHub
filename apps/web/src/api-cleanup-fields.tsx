@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -256,6 +257,7 @@ export function ApiCleanupFields({
                           <>
                             <Typography.Text>清理目标环境</Typography.Text>
                             <Select
+                              labelRender={businessOptionLabel}
                               aria-label={`SQL清理 ${index + 1} 环境`}
                               style={{ width: '100%' }}
                               value={step.environmentId || null}
@@ -271,6 +273,7 @@ export function ApiCleanupFields({
                             />
                             <Typography.Text>该环境数据库连接</Typography.Text>
                             <Select
+                              labelRender={businessOptionLabel}
                               aria-label={`SQL清理 ${index + 1} 数据库连接`}
                               style={{ width: '100%' }}
                               value={step.connectionId || null}

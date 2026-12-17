@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 469 100" fill="none" role="img" aria-label="AITestHub">
+  <defs>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="9" y1="63" x2="60" y2="7">
+      <stop stop-color="#35227f"/><stop offset=".46" stop-color="#5534bb"/><stop offset="1" stop-color="#8055ee"/>
+    </linearGradient>
+    <linearGradient id="rise" gradientUnits="userSpaceOnUse" x1="66" y1="8" x2="88" y2="67">
+      <stop stop-color="#baabff"/><stop offset=".34" stop-color="#9582ff"/><stop offset=".8" stop-color="#7863ff"/><stop offset="1" stop-color="#6343e3"/>
+    </linearGradient>
+    <linearGradient id="turn" gradientUnits="userSpaceOnUse" x1="59" x2="95" y1="70" y2="80">
+      <stop stop-color="#352080"/><stop offset=".55" stop-color="#5840c7"/><stop offset="1" stop-color="#3b239d"/>
+    </linearGradient>
+    <linearGradient id="front" gradientUnits="userSpaceOnUse" x1="8" y1="50" x2="71" y2="98">
+      <stop stop-color="#9d89ff"/><stop offset=".42" stop-color="#c2b8ff"/><stop offset="1" stop-color="#8a78fa"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M4 60 7.4 36.4C8.7 27.8 12.9 22.5 20.5 18L45.8 3.6C59.1-4 72 6.7 66.5 22.4L16.7 47.8Q7 52.5 4 60Z"/>
+  <path fill="#291465" opacity=".42" d="M4 60 6.2 44.5Q9.4 49.3 21.2 45.5L16.7 47.8Q7 52.5 4 60Z"/>
+  <path fill="url(#turn)" d="M57 70.6 66.7 54 94 48V65C94 80.8 76.9 89.2 57 70.6Z"/>
+  <path fill="url(#rise)" d="M68.7 7.8 86 20.7Q94 26.5 94 37.1V59.3C85.3 68 68.4 76.4 57 70.6L69.1 25.7Q72.5 13.9 68.7 7.8Z"/>
+  <path fill="url(#front)" d="M22.7 48.1 59.8 74.6Q71 82.8 81.6 83.1L61.1 95.2Q49.6 102 35.1 93.2L12.4 79.5C-1.5 70.9 1.6 55.7 22.7 48.1Z"/>
+  <path d="M7 60.5Q11 53.1 22.7 48.5L59.6 74.9Q70.9 83 80.2 83.4M70 9.3 85.6 21Q93.5 26.6 93.5 37" stroke="#f8f7ff" stroke-opacity=".32" stroke-width=".85"/>
+  <text x="108" y="78" font-family="Segoe UI,Arial,sans-serif" font-size="76" font-weight="750" letter-spacing="-3" textLength="352" lengthAdjust="spacingAndGlyphs" fill="#1c1934">AITestHub</text>
+</svg>

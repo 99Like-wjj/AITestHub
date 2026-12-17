@@ -1,3 +1,4 @@
+import { businessOptionLabel, humanText, publicLink } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -506,6 +507,7 @@ export function AssetEditor({
                 rules={[{ required: true }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   options={modules.map((module) => ({
                     label: module.title,
                     value: module.id,
@@ -520,6 +522,7 @@ export function AssetEditor({
               rules={[{ required: true, message: '请选择目标场景' }]}
             >
               <Select
+                labelRender={businessOptionLabel}
                 showSearch
                 optionFilterProp="label"
                 disabled={pending || uncertain || Boolean(target.scenarioId)}
@@ -798,7 +801,9 @@ export function AssetEditor({
             </Checkbox>
             <Button
               size="small"
-              href={requirementMaterialsHref(projectId, target.requirementId)}
+              href={publicLink(
+                requirementMaterialsHref(projectId, target.requirementId),
+              )}
             >
               查看当前资料
             </Button>
@@ -809,7 +814,7 @@ export function AssetEditor({
             className="section-alert"
             type="warning"
             showIcon
-            title={`原资产写入回执未知：${commandId.current}`}
+            title={humanText(`原资产写入回执未知：${commandId.current}`)}
             description={
               <Space direction="vertical">
                 <span role="status">

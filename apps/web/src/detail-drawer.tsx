@@ -8,6 +8,7 @@ export function DetailDrawer({
   title,
   meta,
   wide = false,
+  fullWidth = false,
   zIndex = uiLayers.detail,
   onClose,
   returnFocusRef,
@@ -20,6 +21,7 @@ export function DetailDrawer({
   title: ReactNode;
   meta?: ReactNode;
   wide?: boolean;
+  fullWidth?: boolean;
   zIndex?: number;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -46,7 +48,7 @@ export function DetailDrawer({
     <Drawer
       open={open}
       zIndex={zIndex}
-      size={wide ? 880 : 620}
+      size={fullWidth ? '100vw' : wide ? 880 : 620}
       destroyOnHidden
       onClose={onClose}
       closable={{ placement: 'end', closeIcon: '关闭' }}

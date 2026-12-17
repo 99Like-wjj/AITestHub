@@ -32,6 +32,7 @@ export const OFFICIAL_MCP_PROTOCOL_VERSION = '2026-07-28';
 /** Baseline mount without optional plan/configuration/execution services. */
 export const OFFICIAL_MCP_BASE_TOOLS = [
   'ath_projects',
+  'ath_business_numbers',
   'ath_operation_status',
   'ath_requirements',
   'ath_requirement_materials',

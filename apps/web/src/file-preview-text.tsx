@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -114,7 +115,7 @@ const rejectUnsafeNumbers = (value: unknown): void => {
   }
 };
 export function FileTextPreview({
-  text,
+  text: sourceText,
   extension,
   preferStructure = false,
 }: {
@@ -122,6 +123,7 @@ export function FileTextPreview({
   extension: string;
   preferStructure?: boolean;
 }) {
+  const text = useMemo(() => humanText(sourceText), [sourceText]);
   const [query, setQuery] = useState(''),
     [active, setActive] = useState(0),
     [page, setPage] = useState(1),
@@ -407,7 +409,7 @@ export interface TablePreviewOptions {
 }
 
 export function DelimitedPreview({
-  text,
+  text: sourceText,
   extension,
   options,
 }: {
@@ -415,6 +417,7 @@ export function DelimitedPreview({
   extension: string;
   options?: TablePreviewOptions | undefined;
 }) {
+  const text = useMemo(() => humanText(sourceText), [sourceText]);
   const [selected, setSelected] = useState<{
       row: number;
       column: number;

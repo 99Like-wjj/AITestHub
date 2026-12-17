@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { InlineNotice } from './inline-notice';
 import { useEffect, useRef, useState } from 'react';
 import { modelDisplayLabel, modelServiceCaption } from './model-display-label';
@@ -356,7 +357,7 @@ export function AuxiliaryAction({
               <InlineNotice title="这是原任务的资料与结果；不代表当前新草稿或新修改已完成分析。" />
             )}
             <Typography.Text type="secondary">
-              任务 {task.task.id}
+              任务 {businessNumber(task.task.id)}
             </Typography.Text>
             {task.task.errorCode && (
               <Alert

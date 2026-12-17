@@ -1,3 +1,9 @@
+import {
+  businessOptionLabel,
+  humanText,
+  businessNumber,
+  publicLink,
+} from './business-numbers';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
@@ -451,7 +457,7 @@ export function ApiAutomationEditor({
             <Alert
               showIcon
               type="warning"
-              title={'保存回执待核对 · ' + command.commandId}
+              title={humanText('保存回执待核对 · ' + command.commandId)}
               description={command.error}
             />
           )}
@@ -535,9 +541,11 @@ export function ApiAutomationEditor({
                   <div>
                     <Button
                       size="small"
-                      href={requirementMaterialsHref(
-                        projectId,
-                        currentScene.requirementBasis.requirementId,
+                      href={publicLink(
+                        requirementMaterialsHref(
+                          projectId,
+                          currentScene.requirementBasis.requirementId,
+                        ),
                       )}
                     >
                       查看当前需求资料
@@ -556,7 +564,9 @@ export function ApiAutomationEditor({
                 {asset && (
                   <p>
                     <span>用例 ID</span>
-                    <code title={asset.id}>{asset.id}</code>
+                    <code title={businessNumber(asset.id)}>
+                      {businessNumber(asset.id)}
+                    </code>
                   </p>
                 )}
                 <p>
@@ -601,7 +611,8 @@ export function ApiAutomationEditor({
                     <strong>修订与资格</strong>
                     {asset && (
                       <span>
-                        r{asset.revisionNo} · <code>{asset.revisionId}</code>
+                        r{asset.revisionNo} ·{' '}
+                        <code>{businessNumber(asset.revisionId)}</code>
                       </span>
                     )}
                   </div>
@@ -664,7 +675,9 @@ export function ApiAutomationEditor({
                   {canDiagnose && activeQualification && (
                     <div className="row wrap">
                       <Button
-                        href={`#plans?${new URLSearchParams({ projectId, kind: 'API', caseId: activeQualification.caseId })}`}
+                        href={publicLink(
+                          `#plans?${new URLSearchParams({ projectId, kind: 'API', caseId: activeQualification.caseId })}`,
+                        )}
                       >
                         加入回归计划
                       </Button>
@@ -844,6 +857,7 @@ export function ApiAutomationEditor({
           {kind === 'scenario' && (
             <Form.Item label="项目场景" required>
               <Select
+                labelRender={businessOptionLabel}
                 value={draft.base.scenarioId}
                 disabled={disabled || Boolean(asset)}
                 options={scenes.map((row) => ({

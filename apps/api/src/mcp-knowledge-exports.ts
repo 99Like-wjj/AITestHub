@@ -1,3 +1,4 @@
+import { lookupBusinessNumbers } from '../../../packages/application/src/business-numbers.js';
 import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
@@ -158,6 +159,9 @@ export function mountMcpReportExports(
       const projectId = idSchema.parse(segments[0]);
       const reportId = idSchema.parse(segments[1]);
       const revisionId = idSchema.parse(segments[2]);
+      const fileCode =
+        (await lookupBusinessNumbers(db, actor, { references: [revisionId] }))
+          .numbers[0]?.reference ?? 'snapshot';
       const html = await reports.exportHtml(
         actor,
         projectId,
@@ -167,7 +171,7 @@ export function mountMcpReportExports(
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="aitesthub-report-${reportId}-${revisionId}.html"`,
+        `attachment; filename="aitesthub-report-${fileCode}.html"`,
       );
       return res.status(200).send(html);
     } catch (error: unknown) {

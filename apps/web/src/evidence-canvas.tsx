@@ -1,3 +1,4 @@
+import { businessReference } from './business-numbers';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
 import { PaperClipOutlined, PictureOutlined } from '@ant-design/icons';
@@ -54,7 +55,11 @@ export function EvidenceCanvasPreview({
     content.push(value.body.slice(offset, ref.start));
     const item =
       ref.image && file?.fileAvailable ? (
-        <img src={filePath(file.fileId)} alt={ref.label} loading="lazy" />
+        <img
+          src={filePath(businessReference(file.fileId))}
+          alt={ref.label}
+          loading="lazy"
+        />
       ) : (
         <span>
           {ref.label}
@@ -83,7 +88,7 @@ export function EvidenceCanvasPreview({
         <a
           key={ref.start}
           className={className}
-          href={filePath(file.fileId)}
+          href={filePath(businessReference(file.fileId))}
           download={file.originalName}
         >
           <PaperClipOutlined /> {item}
@@ -122,7 +127,7 @@ function EvidenceMedia({
       {videoFile(file.mediaType) ? (
         <video
           className="evidence-canvas-original"
-          src={filePath(file.fileId)}
+          src={filePath(businessReference(file.fileId))}
           controls
           preload="metadata"
           aria-label={file.originalName}
@@ -130,7 +135,7 @@ function EvidenceMedia({
       ) : (
         <img
           className="evidence-canvas-original"
-          src={filePath(file.fileId)}
+          src={filePath(businessReference(file.fileId))}
           alt={file.originalName}
         />
       )}
@@ -164,7 +169,7 @@ function atom(
   action.disabled = !file?.fileAvailable;
   if (ref.image && file?.fileAvailable) {
     const image = document.createElement('img');
-    image.src = filePath(file.fileId);
+    image.src = filePath(businessReference(file.fileId));
     image.alt = ref.label;
     image.draggable = false;
     action.append(image);
@@ -512,7 +517,7 @@ export function EvidenceCanvasEditor({
                 setViewing(file);
               else if (file) {
                 const link = document.createElement('a');
-                link.href = filePath(file.fileId);
+                link.href = filePath(businessReference(file.fileId));
                 link.download = file.originalName;
                 link.click();
               }

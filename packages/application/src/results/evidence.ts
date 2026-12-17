@@ -119,11 +119,12 @@ export async function linkEvidence(
   resultId: string,
   ids: string[],
   source: 'original' | 'manualAddition',
+  addedRevisionId?: string,
 ): Promise<void> {
   for (const id of ids)
     await tx.query(
-      'INSERT INTO app.result_evidence_links(result_id,evidence_id,source,created_by) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-      [resultId, id, source, actor.userId],
+      'INSERT INTO app.result_evidence_links(result_id,evidence_id,source,created_by,added_revision_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+      [resultId, id, source, actor.userId, addedRevisionId ?? null],
     );
 }
 

@@ -8,6 +8,7 @@ import type { FileMetadata } from '../../../packages/contracts/src/files';
 import { api, describeError } from './api';
 import { fetchPrivateFile } from './file-channel';
 import { subscribeIdentityChanges } from './identity-context';
+import { businessNumber, humanText } from './business-numbers';
 import { BeijingTime } from './beijing-time';
 import { EvidenceSourceTag, FileStatusTag } from './file-display-status';
 import { ResultListState, ResultPagination } from './result-list';
@@ -22,6 +23,10 @@ export type EvidenceGalleryItem = {
     'localEvidenceId' | 'type' | 'captureCompleteness' | 'capturedAt'
   >;
   originalName?: string;
+  addition?:
+    | { author: string; createdAt: string; revisionNo: number | null }
+    | undefined;
+  relatedActions?: readonly number[] | undefined;
   fileStatus?: string;
   fileAvailable?: boolean;
   source?: EvidenceManifest['source'];
@@ -103,10 +108,11 @@ function EvidenceCard({
       unsubscribe();
     };
   }, [fileId, fileAvailable]);
-  const title =
+  const title = humanText(
     metadata?.originalName ??
-    item.originalName ??
-    item.manifest.localEvidenceId;
+      item.originalName ??
+      businessNumber(item.fileId, '已登记文件'),
+  );
   const status =
     fileAvailable === false
       ? item.fileStatus && item.fileStatus !== 'verified'
@@ -143,6 +149,9 @@ function EvidenceCard({
       <div className="result-evidence-card-meta">
         <FileStatusTag status={status} />
         {item.source && <EvidenceSourceTag source={item.source} />}
+        {!!item.relatedActions?.length && (
+          <span>实际步骤 {item.relatedActions.join('、')}</span>
+        )}
         <span>
           {completenessLabels[item.manifest.captureCompleteness] ??
             item.manifest.captureCompleteness}
@@ -151,6 +160,15 @@ function EvidenceCard({
           <BeijingTime value={item.manifest.capturedAt} />
         )}
       </div>
+      {item.addition && (
+        <div className="result-evidence-card-meta">
+          补证人 {item.addition.author} ·{' '}
+          <BeijingTime value={item.addition.createdAt} detail /> ·{' '}
+          {item.addition.revisionNo
+            ? '采集 r' + item.addition.revisionNo
+            : '未登记关联修订'}
+        </div>
+      )}
       {error && !metadata && (
         <small className="result-evidence-file-error" title={error}>
           {error}

@@ -1,3 +1,9 @@
+import {
+  businessOptionLabel,
+  businessNumber,
+  humanText,
+  publicLink,
+} from './business-numbers';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -278,6 +284,7 @@ export function IssueMergeDialog({
             条缺陷，请选择团队后续跟进的主缺陷。其他缺陷保留原编号、证据和历史，之后可以解除关联。
           </Typography.Paragraph>
           <Select
+            labelRender={businessOptionLabel}
             aria-label="选择主缺陷"
             value={master}
             style={{ width: '100%' }}
@@ -314,7 +321,7 @@ export function IssueMergeDialog({
             <ul>
               {target.issues.map((row) => (
                 <li key={row.id}>
-                  {row.number} · {row.id} · v{row.rowVersion}
+                  {row.number} · v{row.rowVersion}
                 </li>
               ))}
             </ul>
@@ -323,8 +330,9 @@ export function IssueMergeDialog({
       ) : (
         target && (
           <Typography.Paragraph>
-            关系 {target.merge.id} · 主项 {target.merge.masterId} · 从项{' '}
-            {target.merge.sourceId} · 关系版本 {target.merge.rowVersion}
+            主项 {businessNumber(target.merge.masterId)} · 从项{' '}
+            {businessNumber(target.merge.sourceId)} · 关系版本{' '}
+            {target.merge.rowVersion}
           </Typography.Paragraph>
         )
       )}
@@ -567,7 +575,7 @@ export function ProblemConfirmationBatch({
       {preview ? (
         <>
           <Typography.Paragraph>
-            预览 {preview.previewId} · 摘要 {preview.scopeDigest}
+            预览摘要 {preview.scopeDigest}
           </Typography.Paragraph>
           <Table
             rowKey={(row) => row.problem.id}
@@ -580,7 +588,7 @@ export function ProblemConfirmationBatch({
                 render: (_, row) => (
                   <Space direction="vertical">
                     <Typography.Text>
-                      {row.problem.title} / {row.problem.id}
+                      {row.problem.title} / {businessNumber(row.problem.id)}
                     </Typography.Text>
                     <Tag>{problemStateLabels[row.problem.state]}</Tag>
                     <Typography.Text>
@@ -593,7 +601,7 @@ export function ProblemConfirmationBatch({
                 title: '固定目标',
                 render: (_, row) =>
                   row.decision.target === 'existing'
-                    ? `关联 ${row.decision.issueId} / v${row.decision.issueRowVersion}`
+                    ? `关联 ${businessNumber(row.decision.issueId)} / v${row.decision.issueRowVersion}`
                     : `新建 ${row.decision.title} / 需求${row.decision.requirementId}`,
               },
               {
@@ -620,7 +628,9 @@ export function ProblemConfirmationBatch({
                       {result.code ? ` / ${result.code}` : ''}
                       {result.issue && (
                         <a
-                          href={`#issues?${new URLSearchParams({ projectId, issueId: result.issue.id })}`}
+                          href={publicLink(
+                            `#issues?${new URLSearchParams({ projectId, issueId: result.issue.id })}`,
+                          )}
                         >
                           {result.issue.number}
                         </a>
@@ -650,14 +660,20 @@ export function ProblemConfirmationBatch({
           pagination={false}
           dataSource={receipt.results}
           columns={[
-            { title: '原候选', dataIndex: 'problemId' },
+            {
+              title: '原候选',
+              dataIndex: 'problemId',
+              render: (value: string | null) => businessNumber(value, '—'),
+            },
             { title: '回执', dataIndex: 'status' },
             {
               title: '正式缺陷',
               render: (_, result) =>
                 result.issue && (
                   <a
-                    href={`#issues?${new URLSearchParams({ projectId, issueId: result.issue.id })}`}
+                    href={publicLink(
+                      `#issues?${new URLSearchParams({ projectId, issueId: result.issue.id })}`,
+                    )}
                   >
                     {result.issue.number}
                   </a>
@@ -683,7 +699,8 @@ export function ProblemConfirmationBatch({
                     />
                   )}
                   <Select
-                    aria-label={`问题 ${problem.id} 确认目标`}
+                    labelRender={businessOptionLabel}
+                    aria-label={humanText(`问题 ${problem.id} 确认目标`)}
                     style={{ width: '100%' }}
                     value={row.target}
                     disabled={command.pending}
@@ -697,7 +714,8 @@ export function ProblemConfirmationBatch({
                   />
                   {row.target === 'existing' ? (
                     <Select
-                      aria-label={`问题 ${problem.id} 现有正式缺陷`}
+                      labelRender={businessOptionLabel}
+                      aria-label={humanText(`问题 ${problem.id} 现有正式缺陷`)}
                       style={{ width: '100%' }}
                       showSearch
                       filterOption={false}
@@ -723,6 +741,7 @@ export function ProblemConfirmationBatch({
                     <>
                       <Typography.Text>正式需求 / 可选版本</Typography.Text>
                       <Select
+                        labelRender={businessOptionLabel}
                         style={{ width: '100%' }}
                         value={row.requirementId}
                         disabled={command.pending}
@@ -738,6 +757,7 @@ export function ProblemConfirmationBatch({
                         }
                       />
                       <Select
+                        labelRender={businessOptionLabel}
                         allowClear
                         style={{ width: '100%' }}
                         value={row.requirementVersionId}
@@ -758,7 +778,7 @@ export function ProblemConfirmationBatch({
                         }
                       />
                       <Input
-                        aria-label={`问题 ${problem.id} 缺陷标题`}
+                        aria-label={humanText(`问题 ${problem.id} 缺陷标题`)}
                         value={row.title}
                         maxLength={200}
                         disabled={command.pending}
@@ -767,7 +787,7 @@ export function ProblemConfirmationBatch({
                         }
                       />
                       <Input.TextArea
-                        aria-label={`问题 ${problem.id} 缺陷说明`}
+                        aria-label={humanText(`问题 ${problem.id} 缺陷说明`)}
                         value={row.description}
                         rows={4}
                         disabled={command.pending}
@@ -778,7 +798,8 @@ export function ProblemConfirmationBatch({
                         }
                       />
                       <Select
-                        aria-label={`问题 ${problem.id} 严重程度`}
+                        labelRender={businessOptionLabel}
+                        aria-label={humanText(`问题 ${problem.id} 严重程度`)}
                         value={row.severity}
                         disabled={command.pending}
                         options={issueSeveritySchema.options.map((value) => ({
@@ -790,7 +811,8 @@ export function ProblemConfirmationBatch({
                         }
                       />
                       <Select
-                        aria-label={`问题 ${problem.id} 负责人`}
+                        labelRender={businessOptionLabel}
+                        aria-label={humanText(`问题 ${problem.id} 负责人`)}
                         value={row.assigneeId}
                         allowClear
                         disabled={command.pending}
@@ -807,7 +829,8 @@ export function ProblemConfirmationBatch({
                     </>
                   )}
                   <Typography.Text type="secondary">
-                    原问题ID {problem.id} / 基准v{problem.rowVersion}
+                    原问题ID {businessNumber(problem.id)} / 基准v
+                    {problem.rowVersion}
                   </Typography.Text>
                 </Space>
               ) : null,

@@ -48,7 +48,8 @@ export const uiLibraryDirectoryEntrySchema = z.strictObject({
   targetType: z.enum(['scenario', 'case']),
   title: titleSchema,
   module: assetModuleSchema.optional(),
-  hasCases: z.boolean(),
+  caseCount: z.number().int().nonnegative(),
+  moduleCaseCount: z.number().int().nonnegative(),
 });
 export const uiLibraryDirectoryQuerySchema = z.strictObject({
   requirements: z.array(idSchema),

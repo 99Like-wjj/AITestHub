@@ -1,3 +1,9 @@
+import {
+  businessOptionLabel,
+  humanText,
+  businessNumber,
+  publicLink,
+} from './business-numbers';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -530,6 +536,7 @@ export function ApiFlowEditor({
                   <label className="api-catalog-form-field">
                     <span>已审核查询</span>
                     <Select
+                      labelRender={businessOptionLabel}
                       showSearch
                       optionFilterProp="label"
                       value={node.queryId || null}
@@ -599,6 +606,7 @@ export function ApiFlowEditor({
                   <label className="api-catalog-form-field">
                     <span>固定用例修订</span>
                     <Select
+                      labelRender={businessOptionLabel}
                       disabled={disabled}
                       showSearch
                       optionFilterProp="label"
@@ -624,7 +632,9 @@ export function ApiFlowEditor({
                       }}
                     />
                   </label>
-                  {node.revisionId && <code>{node.revisionId}</code>}
+                  {node.revisionId && (
+                    <code>{businessNumber(node.revisionId)}</code>
+                  )}
                 </>
               );
               break;
@@ -881,6 +891,7 @@ export function ApiAutomationSources({
       </header>
       <div className="row wrap">
         <Select
+          labelRender={businessOptionLabel}
           aria-label="选择接口定义"
           showSearch
           optionFilterProp="label"
@@ -916,7 +927,9 @@ export function ApiAutomationSources({
                   children: (
                     <div className="row wrap">
                       <Button
-                        href={`#api-catalog?${new URLSearchParams({ projectId: source.projectId, endpointId: source.interfaceId, revisionId: source.revisionId })}`}
+                        href={publicLink(
+                          `#api-catalog?${new URLSearchParams({ projectId: source.projectId, endpointId: source.interfaceId, revisionId: source.revisionId })}`,
+                        )}
                       >
                         查看固定来源修订
                       </Button>
@@ -966,13 +979,13 @@ export function ApiAutomationSources({
                 <div>
                   <strong>当前固定修订 r{priorRevision?.revisionNumber}</strong>
                   <p>
-                    <code>{priorRevision?.id}</code>
+                    <code>{businessNumber(priorRevision?.id)}</code>
                   </p>
                 </div>
                 <div>
                   <strong>预览来源 r{nextRevision?.revisionNumber}</strong>
                   <p>
-                    <code>{nextRevision?.id}</code>
+                    <code>{businessNumber(nextRevision?.id)}</code>
                   </p>
                 </div>
               </div>
@@ -1006,23 +1019,27 @@ export function ApiAutomationSources({
                     <div>
                       <span className="caption">本地草稿</span>
                       <pre className="api-catalog-result">
-                        {JSON.stringify(
-                          catalogFieldValue(active, key),
-                          null,
-                          2,
+                        {humanText(
+                          JSON.stringify(
+                            catalogFieldValue(active, key),
+                            null,
+                            2,
+                          ),
                         )}
                       </pre>
                     </div>
                     <div>
                       <span className="caption">预览来源</span>
                       <pre className="api-catalog-result">
-                        {JSON.stringify(
-                          catalogFieldValue(
-                            sourcePreview.candidate.request,
-                            key,
+                        {humanText(
+                          JSON.stringify(
+                            catalogFieldValue(
+                              sourcePreview.candidate.request,
+                              key,
+                            ),
+                            null,
+                            2,
                           ),
-                          null,
-                          2,
                         )}
                       </pre>
                     </div>
@@ -1041,13 +1058,17 @@ export function ApiAutomationSources({
                   <div>
                     <span className="caption">当前修订继承的动作</span>
                     <pre className="api-catalog-result">
-                      {JSON.stringify(stageSummary(priorRevision), null, 2)}
+                      {humanText(
+                        JSON.stringify(stageSummary(priorRevision), null, 2),
+                      )}
                     </pre>
                   </div>
                   <div>
                     <span className="caption">预览修订继承的动作</span>
                     <pre className="api-catalog-result">
-                      {JSON.stringify(stageSummary(nextRevision), null, 2)}
+                      {humanText(
+                        JSON.stringify(stageSummary(nextRevision), null, 2),
+                      )}
                     </pre>
                   </div>
                 </div>

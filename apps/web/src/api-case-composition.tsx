@@ -1,3 +1,8 @@
+import {
+  businessOptionLabel,
+  humanText,
+  editableReferences,
+} from './business-numbers';
 import { InlineNotice } from './inline-notice';
 import { useState, type Key } from 'react';
 import {
@@ -215,6 +220,7 @@ export function ApiCaseComposition({
       );
     }
   };
+  const preparationEditor = editableReferences(preparations);
   return (
     <div className="stack">
       {rowPreview.length > 0 && (
@@ -347,6 +353,7 @@ export function ApiCaseComposition({
       <label className="field-label">
         插入准备用例的可用固定修订
         <Select<string>
+          labelRender={businessOptionLabel}
           aria-label="插入准备用例固定修订"
           showSearch
           optionFilterProp="label"
@@ -365,9 +372,9 @@ export function ApiCaseComposition({
           aria-label="准备步骤及固定参数"
           spellCheck={false}
           disabled={disabled}
-          value={preparations}
+          value={preparationEditor.display}
           onChange={(event) => {
-            setPreparations(event.target.value);
+            setPreparations(preparationEditor.original(event.target.value));
             setDirty(true);
           }}
         />
@@ -497,6 +504,7 @@ export function ApiCaseComposition({
                         />
                         {matches.length > 0 && choice.action !== 'add' && (
                           <Select
+                            labelRender={businessOptionLabel}
                             aria-label={row.name + ' 的目标原数据行'}
                             value={choice.existingId ?? null}
                             placeholder="选择原数据行"
@@ -528,7 +536,7 @@ export function ApiCaseComposition({
                     title: '源变量',
                     render: (_, { row }) => (
                       <pre className="message-code">
-                        {JSON.stringify(row.values, null, 2)}
+                        {humanText(JSON.stringify(row.values, null, 2))}
                       </pre>
                     ),
                   },

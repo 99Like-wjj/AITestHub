@@ -1,3 +1,4 @@
+import { lookupBusinessNumbers } from '../../../packages/application/src/business-numbers.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response, NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -98,7 +99,18 @@ export async function mountFiles(
           res.status(201).json(await files.register(actor, await json(req)));
           return;
         }
-        const id = idSchema.parse(filePath?.[1]);
+        const requested = filePath?.[1];
+        const record =
+          actor.entrypoint === 'web' &&
+          req.method === 'GET' &&
+          requested?.startsWith('FILE-')
+            ? (
+                await lookupBusinessNumbers(db, actor, {
+                  references: [requested],
+                })
+              ).numbers[0]?.id
+            : requested;
+        const id = idSchema.parse(record);
         if (!filePath?.[2]) {
           if (req.method !== 'GET')
             throw new DomainError('NOT_FOUND', '没有此文件操作。', 404);

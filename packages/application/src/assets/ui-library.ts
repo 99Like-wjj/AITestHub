@@ -51,7 +51,9 @@ export class UiLibraryService {
           AND ($2 OR req.archived_at IS NULL) AND ($3::uuid IS NULL OR req.id=$3) AND ($4::uuid IS NULL OR a.requirement_version_id=$4)
           AND ($5::uuid IS NULL OR a.parent_id=$5) AND ($6::uuid IS NULL OR (${assetModuleProjection})->>'id'=$6::text)
           AND ($7='all' OR ($7='unapproved' AND st.stage<>'approved') OR st.stage=CASE WHEN $7='aiOptimized' THEN 'waitingHuman' ELSE $7 END)
-          AND ($8='' OR position(lower($8) IN lower(concat_ws(' ',a.id::text,ar.content->>'title',ar.content->>'testPoint',sr.content->>'title',req.title)))>0)
+          AND ($8='' OR position(lower($8) IN lower(concat_ws(' ',app.business_code(a.id), ar.content->>'title',ar.content->>'testPoint',
+              sr.content->>'title',app.business_code(scene.id),req.title,req.business_number,app.business_code(req.id),
+              (${assetModuleProjection})->>'title',app.business_code(((${assetModuleProjection})->>'id')::uuid))))>0)
         ), summary AS (SELECT count(*)::integer total,least($9::int,greatest(1,ceil(count(*)::numeric/$10::int)::integer)) effective_page FROM matching),
         slice AS (SELECT *,row_number() OVER (ORDER BY ${sort}) ordinal FROM matching ORDER BY ${sort}
           LIMIT $10::int OFFSET (SELECT (effective_page-1)::bigint*$10::int FROM summary))
@@ -103,10 +105,12 @@ export class UiLibraryService {
         target_type: 'scenario' | 'case';
         title: string;
         module: unknown;
-        has_cases: boolean;
+        case_count: number;
+        module_case_count: number;
       }>(
         `WITH nodes AS MATERIALIZED (
           SELECT a.id,v.requirement_id,a.requirement_version_id,a.parent_id,a.target_type,a.created_at,r.content->>'title' title,
+          CASE WHEN $6<>'' THEN concat_ws(' ',req.title,req.business_number,app.business_code(req.id),app.business_code(a.id)) END labels,
           CASE WHEN a.target_type='scenario' THEN ${assetModuleProjection} END AS module
           FROM app.test_assets a JOIN app.asset_revisions r ON r.id=a.current_revision_id
           JOIN app.requirement_versions v ON v.project_id=a.project_id AND v.id=a.requirement_version_id
@@ -117,14 +121,24 @@ export class UiLibraryService {
           AND ($3::uuid IS NULL OR a.requirement_version_id=$3 OR req.id IS DISTINCT FROM
             (SELECT pv.requirement_id FROM app.requirement_versions pv WHERE pv.project_id=$1 AND pv.id=$3))
           AND ($6<>'' OR req.id=ANY($4::uuid[]) OR a.id=ANY($5::uuid[]) OR a.parent_id=ANY($5::uuid[]))
-        ), leaves AS MATERIALIZED (
+        ), parents AS (
+          SELECT parent_id,count(*)::int case_count FROM nodes WHERE target_type='case' GROUP BY parent_id
+        ), counted AS (
+          SELECT n.*,coalesce(p.case_count,0) AS case_count,
+            coalesce(sum(p.case_count) OVER (PARTITION BY n.requirement_id,n.module->>'id'),0)::int module_case_count
+          FROM nodes n LEFT JOIN parents p ON p.parent_id=n.id
+        ), hits AS (
+          SELECT id FROM counted WHERE target_type='scenario' AND $6<>'' AND
+            position(lower($6) IN lower(concat_ws(' ',labels,title,module->>'title',app.business_code((module->>'id')::uuid))))>0
+        ), leaves AS (
           SELECT id,parent_id FROM nodes WHERE target_type='case' AND
-          (parent_id=ANY($5::uuid[]) OR ($6<>'' AND position(lower($6) IN lower(title||' '||id::text))>0))
-        ), parents AS (SELECT DISTINCT parent_id FROM nodes WHERE target_type='case')
-        SELECT n.*,p.parent_id IS NOT NULL has_cases FROM nodes n LEFT JOIN parents p ON p.parent_id=n.id
+            (($6='' AND parent_id=ANY($5::uuid[])) OR parent_id IN (SELECT id FROM hits) OR
+             ($6<>'' AND position(lower($6) IN lower(concat_ws(' ',title,labels)))>0))
+        )
+        SELECT n.* FROM counted n
         WHERE n.id IN(SELECT id FROM leaves) OR (n.target_type='scenario' AND
-          (n.requirement_id=ANY($4::uuid[]) OR n.id IN(SELECT parent_id FROM leaves)
-           OR n.id=ANY($5::uuid[]) OR ($6<>'' AND position(lower($6) IN lower(concat_ws(' ',n.title,n.id::text,n.module->>'title')))>0)))
+          (($6='' AND (n.requirement_id=ANY($4::uuid[]) OR n.id=ANY($5::uuid[])))
+          OR n.id IN(SELECT parent_id FROM leaves) OR n.id IN (SELECT id FROM hits)))
         ORDER BY n.created_at,n.id`,
         [
           projectId,
@@ -143,7 +157,8 @@ export class UiLibraryService {
           parentId: r.parent_id,
           targetType: r.target_type,
           title: r.title,
-          hasCases: r.has_cases,
+          caseCount: r.case_count,
+          moduleCaseCount: r.module_case_count,
           ...(r.module ? { module: r.module } : {}),
         })),
       });

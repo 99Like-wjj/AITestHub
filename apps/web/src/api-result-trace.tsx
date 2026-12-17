@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -122,7 +123,7 @@ function AssertionEvidence({ attempt }: { attempt: Attempt }) {
         <div>
           <Typography.Text strong>提取结果</Typography.Text>
           <pre className="message-code">
-            {JSON.stringify(attempt.extractions_safe, null, 2)}
+            {humanText(JSON.stringify(attempt.extractions_safe, null, 2))}
           </pre>
         </div>
       )}
@@ -318,7 +319,9 @@ export function ApiResultTrace({
                     label: '请求',
                     children: (
                       <pre className="message-code">
-                        {JSON.stringify(attempt.request_safe, null, 2)}
+                        {humanText(
+                          JSON.stringify(attempt.request_safe, null, 2),
+                        )}
                       </pre>
                     ),
                   },
@@ -359,20 +362,24 @@ export function ApiResultTrace({
                         <div>
                           <Typography.Text strong>响应头</Typography.Text>
                           <pre className="message-code">
-                            {JSON.stringify(
-                              attempt.response_safe.headers,
-                              null,
-                              2,
+                            {humanText(
+                              JSON.stringify(
+                                attempt.response_safe.headers,
+                                null,
+                                2,
+                              ),
                             )}
                           </pre>
                         </div>
                         <div>
                           <Typography.Text strong>响应正文</Typography.Text>
                           <pre className="message-code">
-                            {JSON.stringify(
-                              attempt.response_safe.body,
-                              null,
-                              2,
+                            {humanText(
+                              JSON.stringify(
+                                attempt.response_safe.body,
+                                null,
+                                2,
+                              ),
                             )}
                           </pre>
                         </div>

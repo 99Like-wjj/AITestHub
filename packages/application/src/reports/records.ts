@@ -51,6 +51,7 @@ interface RecordRow {
   execution_provenance: string;
   progress_closed_at: Date | null;
   last_progress_at: Date | null;
+  last_progress_items: number;
   current_case_id: string | null;
   current_case_title: string | null;
   current_case_ordinal: number | null;
@@ -95,11 +96,11 @@ export async function executionRecords(
    SELECT r.id,r.created_at FROM app.runs r LEFT JOIN app.plan_revisions p ON p.id=r.source_revision_id
    LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id
    WHERE r.project_id=$1 AND (($7='archive' AND r.source='uiArchive') OR ($7='formal' AND r.source NOT IN('debug','uiArchive'))) AND ($2='all' OR r.kind=$2) AND ($3::text IS NULL OR r.state=$3)
-    AND ($4='' OR position(lower($4) in lower(COALESCE(p.name,prep.name,r.scope_snapshot->>'title','')||' '||r.id::text))>0 OR EXISTS (
+    AND ($4='' OR position(lower($4) in lower(COALESCE(p.name,prep.name,r.scope_snapshot->>'title','')||' '||app.business_code(r.id)||' '||coalesce(app.business_code(r.plan_id),'')||' '||coalesce((SELECT app.business_code(rpt.id) FROM app.reports rpt WHERE rpt.run_id=r.id LIMIT 1),'')))>0 OR EXISTS (
       SELECT 1 FROM jsonb_array_elements(r.scope_snapshot->'items') item
       JOIN app.requirement_versions v ON v.id=(item->>'requirementVersionId')::uuid AND v.project_id=$1
       JOIN app.requirements req ON req.id=v.requirement_id AND req.project_id=$1
-      WHERE strpos(lower(req.title||' '||coalesce(req.business_number,'')),lower($4))>0))
+      WHERE strpos(lower(req.title||' '||coalesce(req.business_number,'')||' '||app.business_code(req.id)),lower($4))>0))
     AND ($8::text IS NULL OR r.source=$8)
     AND ($9::text IS NULL OR
       ($9='pending' AND (
@@ -126,7 +127,7 @@ export async function executionRecords(
    CASE WHEN r.kind='UI' THEN CASE WHEN rep.id IS NULL THEN r.completed_items ELSE facts.reported_items-(facts.reported_stats->>'notExecuted')::integer END ELSE (SELECT count(*)::integer FROM app.run_items WHERE run_id=r.id AND outcome IN ('passed','failed')) END completed_items,
    facts.reported_items,files.missing_files,
    CASE WHEN rep.id IS NULL THEN r.delivery_status WHEN facts.reported_items=jsonb_array_length(r.scope_snapshot->'items') AND files.missing_files=0 THEN 'complete' ELSE 'incomplete' END delivery_status,
-   r.cleanup_state,r.execution_provenance,r.progress_closed_at,r.last_progress_at,current_case.id current_case_id,current_case.snapshot->'content'->>'title' current_case_title,current_case.ordinal current_case_ordinal,
+   r.cleanup_state,r.execution_provenance,r.progress_closed_at,r.last_progress_at,r.completed_items last_progress_items,current_case.id current_case_id,current_case.snapshot->'content'->>'title' current_case_title,current_case.ordinal current_case_ordinal,
    requirements.requirement_count,preview.requirement_preview,facts.invalid_results,facts.assessment_basis_changed,facts.original_stats,facts.reported_stats,facts.final_stats,facts.effective_stats,r.row_version
   FROM total LEFT JOIN page ON true LEFT JOIN app.runs r ON r.id=page.id
    LEFT JOIN app.plan_revisions pr ON pr.id=r.source_revision_id LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id
@@ -174,7 +175,14 @@ export async function executionRecords(
         .filter((r) => r.run_id !== null)
         .map((r) => ({
           runId: r.run_id,
-          ...(webSearch ? { planId: r.plan_id } : {}),
+          ...(webSearch
+            ? {
+                planId: r.plan_id,
+                ...(r.kind === 'UI' && r.last_progress_at
+                  ? { lastProgressItems: r.last_progress_items }
+                  : {}),
+              }
+            : {}),
           reportId: r.report_id,
           reportRevisionId: r.report_revision_id,
           name: r.name,

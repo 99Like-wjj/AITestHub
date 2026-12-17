@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { useEffect, useState } from 'react';
 import {
@@ -330,6 +331,7 @@ export function UiCoverageCheck({
           </Form.Item>
           <Form.Item name="scenarioId" label="业务场景">
             <Select
+              labelRender={businessOptionLabel}
               allowClear
               options={scenarios.map((asset) => ({
                 value: asset.id,
@@ -340,6 +342,7 @@ export function UiCoverageCheck({
           </Form.Item>
           <Form.Item name="caseIds" label="关联用例">
             <Select
+              labelRender={businessOptionLabel}
               mode="multiple"
               optionFilterProp="label"
               options={[...caseAssets.values()]
@@ -398,7 +401,8 @@ export function UiCoverageCheck({
                   <article className="ui-case-coverage-point" key={item.id}>
                     <header>
                       <span className="caption">
-                        {scenario?.title ?? '该版本通用'} · {item.id}
+                        {scenario?.title ?? '该版本通用'} ·{' '}
+                        {businessNumber(item.id)}
                       </span>
                       <Tag color={linked.length ? 'green' : 'gold'}>
                         {linked.length ? '有用例' : '待补用例'}

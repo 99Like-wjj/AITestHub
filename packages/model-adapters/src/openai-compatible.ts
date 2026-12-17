@@ -1,3 +1,8 @@
+import {
+  type ModelToolLimits,
+  responseCallLimit,
+  withinToolLimits,
+} from './tool-limits.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ModelAuthScheme } from '../../contracts/src/model-protocol.js';
@@ -142,6 +147,7 @@ export class ModelAdapterError extends Error {
   }
 }
 export interface AdapterOptions {
+  toolLimits?: ModelToolLimits;
   baseUrl: string;
   model: string;
   authScheme?: ModelAuthScheme;
@@ -354,6 +360,7 @@ async function safeErrorCategories(
 export class OpenAiCompatibleAdapter {
   readonly maxAttempts = 1;
   readonly model: string;
+  readonly #toolLimits: ModelToolLimits | undefined;
   readonly #endpoint: URL;
   readonly #credential: () => Promise<string>;
   readonly #timeoutMs: number;
@@ -401,6 +408,7 @@ export class OpenAiCompatibleAdapter {
         randomUUID(),
       );
     }
+    this.#toolLimits = options.toolLimits;
     this.model = options.model;
     this.#endpoint = endpoint;
     this.#credential = options.credential;
@@ -479,8 +487,7 @@ export class OpenAiCompatibleAdapter {
       if (request.tools) {
         if (
           new Set(request.tools.map((tool) => tool.name)).size !==
-            request.tools.length ||
-          request.tools.length > 128
+          request.tools.length
         ) {
           throw new ModelAdapterError(
             'INVALID_REQUEST',
@@ -500,6 +507,8 @@ export class OpenAiCompatibleAdapter {
           },
         }));
       }
+      if (request.tools?.length && this.#toolLimits?.parallel === false)
+        body.parallel_tool_calls = false;
       if (request.toolChoice)
         body.tool_choice =
           typeof request.toolChoice === 'string'
@@ -530,7 +539,7 @@ export class OpenAiCompatibleAdapter {
   }
   #estimate(body: Record<string, unknown>, request: ModelRequest) {
     try {
-      return estimateModelBudget(body, {
+      const estimate = estimateModelBudget(body, {
         protocol: 'chatCompletions',
         ...(this.#contextLimit === undefined
           ? {}
@@ -542,6 +551,9 @@ export class OpenAiCompatibleAdapter {
               ?.opaqueTokensReserve ?? 0)
           : 0,
       });
+      return withinToolLimits(body, this.#toolLimits)
+        ? estimate
+        : { ...estimate, fits: false };
     } catch (error: unknown) {
       if (error instanceof ModelImageBudgetError)
         throw new ModelAdapterError(
@@ -934,7 +946,7 @@ export class OpenAiCompatibleAdapter {
           }),
         }),
       )
-      .max(128)
+      .max(responseCallLimit(this.#toolLimits))
       .parse(source)
       .map((call) => ({
         id: call.id,
@@ -1041,7 +1053,7 @@ export class OpenAiCompatibleAdapter {
             typeof call.index !== 'number' ||
             !Number.isInteger(call.index) ||
             call.index < 0 ||
-            call.index >= 128
+            call.index >= responseCallLimit(this.#toolLimits)
           )
             throw new Error('Invalid tool index');
           const accumulated = calls.get(call.index) ?? {

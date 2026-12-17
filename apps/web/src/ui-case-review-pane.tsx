@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Input, Space, Typography } from 'antd';
 import { z } from 'zod';
@@ -190,13 +191,15 @@ export function UiCaseReviewPane({
           />
           {latest?.editedAt && (
             <div className="ui-case-last-editor">
-              最后编辑 · {latest.editedByName ?? latest.createdBy} ·{' '}
-              {formatBeijingTime(latest.editedAt, true)}
+              最后编辑 ·{' '}
+              {latest.editedByName ??
+                businessNumber(latest.createdBy, '无权查看')}{' '}
+              · {formatBeijingTime(latest.editedAt, true)}
             </div>
           )}
           <div className="night-suggestion-actions">
             <span className="caption">
-              {asset.id.slice(0, 8)} · r{asset.revisionNo}
+              {businessNumber(asset.id)} · r{asset.revisionNo}
             </span>
             <Button
               size="small"

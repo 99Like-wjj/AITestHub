@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import {
   useEffect,
   useLayoutEffect,
@@ -302,7 +303,10 @@ export function ApiLibraryResults<R extends { id: string }>({
             <div className="night-api-group-actions">
               {checked && onChecked && (
                 <Checkbox
-                  aria-label={'全选分组 · ' + (groupTitle?.(id) ?? id)}
+                  aria-label={
+                    '全选分组 · ' +
+                    (groupTitle?.(id) ?? businessNumber(id, '未分组'))
+                  }
                   checked={rows.every((row) => checked.includes(row.id))}
                   indeterminate={
                     rows.some((row) => checked.includes(row.id)) &&
@@ -327,7 +331,11 @@ export function ApiLibraryResults<R extends { id: string }>({
                   setFold({ scope: stamp, ids: next });
                 }}
               >
-                <strong title={String(groupTitle?.(id) ?? id)}>
+                <strong
+                  title={String(
+                    groupTitle?.(id) ?? businessNumber(id, '未分组'),
+                  )}
+                >
                   {closed.has(id) ? '›' : '⌄'}　{groupTitle?.(id)}
                 </strong>
                 <small>

@@ -1,3 +1,4 @@
+import { lookupBusinessNumbers } from '../business-numbers.js';
 import {
   actionDisplayValue,
   actionIntentDisplay,
@@ -673,9 +674,17 @@ export class ActionIntents {
       conversationId,
       !reply.locator,
     );
+    const resolvedId = reply.locator?.startsWith('act-')
+      ? (
+          await lookupBusinessNumbers(this.db, actor, {
+            references: [reply.locator.toUpperCase()],
+          })
+        ).numbers[0]?.id
+      : undefined;
     const candidates = reply.locator
       ? intents.filter(
           (intent) =>
+            intent.id === resolvedId ||
             intent.id === reply.locator ||
             intent.id.slice(0, 8) === reply.locator,
         )
@@ -707,7 +716,13 @@ export class ActionIntents {
       !reply ||
       (reply.locator &&
         reply.locator !== input.id &&
-        reply.locator !== input.id.slice(0, 8))
+        reply.locator !== input.id.slice(0, 8) &&
+        (!reply.locator.startsWith('act-') ||
+          (
+            await lookupBusinessNumbers(this.db, actor, {
+              references: [reply.locator.toUpperCase()],
+            })
+          ).numbers[0]?.id !== input.id))
     )
       throw new DomainError(
         'PRECONDITIONS_MISSING',

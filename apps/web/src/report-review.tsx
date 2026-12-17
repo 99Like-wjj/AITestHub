@@ -1,3 +1,4 @@
+import { businessNumber, humanText, publicLink } from './business-numbers';
 import { useCopyFeedback } from './use-copy-feedback';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Form, Input, Select, Space, Tag } from 'antd';
@@ -97,13 +98,18 @@ function retestContext(
   if (result) {
     factsLines.push(
       `实际观察：${result.actualObservations}`,
+      ...(result.actualActions ?? []).map(
+        (action, index) => `实际动作 ${index + 1} · ${action}`,
+      ),
       ...(result.stepObservations ?? []).map(
         (step) => `步骤 ${step.ordinal}：${step.actual}`,
       ),
     );
   }
-  factsLines.push(`受权限保护的报告与步骤证据链接：${url}`);
-  return factsLines.join('\n');
+  factsLines.push(
+    `受权限保护的报告与步骤证据链接 · ${publicLink(url.toString())}`,
+  );
+  return humanText(factsLines.join('\n'));
 }
 
 export function ReportReviewPanel({
@@ -242,7 +248,7 @@ export function ReportReviewPanel({
           showIcon
           title="来源采集修订与当前结果有差异"
           action={
-            <Button href={originalUrl} size="small">
+            <Button href={publicLink(originalUrl)} size="small">
               查看绑定来源
             </Button>
           }
@@ -270,7 +276,9 @@ export function ReportReviewPanel({
                 </small>
               </div>
               <p>{retest.note || '已登记待复测'}</p>
-              <small>结果修订 {retest.reportReview.resultRevisionId}</small>
+              <small>
+                结果修订 {businessNumber(retest.reportReview.resultRevisionId)}
+              </small>
               <Space wrap>
                 {retest.images.map((image) => (
                   <Button

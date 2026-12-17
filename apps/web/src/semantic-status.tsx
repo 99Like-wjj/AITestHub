@@ -83,7 +83,7 @@ export const executionStateLabels: Record<RunState, string> = {
   queued: '排队中',
   running: '执行中',
   stopping: '终止中',
-  completed: '执行完成',
+  completed: '本轮已结束',
   terminated: '已终止',
   interrupted: '已中断',
   recoveryRequired: '需核对恢复',

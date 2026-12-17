@@ -1,3 +1,9 @@
+import {
+  businessOptionLabel,
+  businessNumber,
+  resolveBusinessNumber,
+  routeLocation,
+} from './business-numbers';
 import { queryPageSizeSchema } from '../../../packages/contracts/src/query-pagination';
 import {
   useCallback,
@@ -99,9 +105,9 @@ type Scope = 'participated' | 'mine' | 'all';
 type Tab = 'formal' | 'unassigned' | 'problems' | 'retest' | 'triage';
 const problemTab = (tab: Tab) => tab === 'problems' || tab === 'triage';
 const issueUrlQuery = () =>
-  new URLSearchParams(window.location.hash.split('?')[1]);
+  new URLSearchParams(routeLocation.hash.split('?')[1]);
 function selectionFromUrl(): IssueSelection | null {
-  const q = new URLSearchParams(window.location.hash.split('?')[1]);
+  const q = new URLSearchParams(routeLocation.hash.split('?')[1]);
   for (const [field, kind] of [
     ['issueId', 'issue'],
     ['problemId', 'problem'],
@@ -113,7 +119,7 @@ function selectionFromUrl(): IssueSelection | null {
 }
 function retestCommandFromUrl() {
   const value = idSchema.safeParse(
-    new URLSearchParams(window.location.hash.split('?')[1]).get(
+    new URLSearchParams(routeLocation.hash.split('?')[1]).get(
       'retestCommandId',
     ),
   );
@@ -149,10 +155,10 @@ function ExtraFinding({
     form.resetFields();
     setDirty(false);
     const run = idSchema.safeParse(
-      new URLSearchParams(window.location.hash.split('?')[1]).get('runId'),
+      new URLSearchParams(routeLocation.hash.split('?')[1]).get('runId'),
     );
     form.setFieldsValue({
-      ...(run.success ? { runId: run.data } : {}),
+      ...(run.success ? { runId: businessNumber(run.data, '') } : {}),
       suggestedSeverity: 'normal',
       resultIds: [],
       localEvidenceIds: '',
@@ -161,6 +167,32 @@ function ExtraFinding({
   async function submit() {
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
+    let runId: string | null;
+    const resultIds: string[] = [];
+    try {
+      runId = await resolveBusinessNumber(values.runId);
+      if (!runId || !/^RUN-/i.test(values.runId.trim())) {
+        form.setFields([
+          { name: 'runId', errors: ['请填写有权查看的执行编号。'] },
+        ]);
+        return;
+      }
+      for (const number of values.resultIds ?? []) {
+        const id = await resolveBusinessNumber(number);
+        if (!id || !/^RES-\d{8}-\d+$/i.test(number.trim())) {
+          form.setFields([
+            { name: 'resultIds', errors: ['请填写有效的结果编号。'] },
+          ]);
+          return;
+        }
+        resultIds.push(id);
+      }
+    } catch {
+      form.setFields([
+        { name: 'runId', errors: ['编号暂时无法核对，请重试。'] },
+      ]);
+      return;
+    }
     const result = await command.run((commandId) =>
       api(
         `/projects/${projectId}/problems`,
@@ -170,7 +202,8 @@ function ExtraFinding({
             commandId,
             ...values,
             requirementVersionId: values.requirementVersionId ?? null,
-            resultIds: values.resultIds ?? [],
+            runId,
+            resultIds,
             localEvidenceIds: (values.localEvidenceIds ?? '')
               .split('\n')
               .map((value) => value.trim())
@@ -204,7 +237,7 @@ function ExtraFinding({
         layout="vertical"
         onValuesChange={() => setDirty(true)}
       >
-        <Form.Item name="runId" label="原执行UUID" rules={[{ required: true }]}>
+        <Form.Item name="runId" label="原执行编号" rules={[{ required: true }]}>
           <Input disabled={command.pending} />
         </Form.Item>
         <RequirementFields
@@ -244,7 +277,7 @@ function ExtraFinding({
         <Form.Item
           name="resultIds"
           className="issue-form-paired"
-          label="可选关联原结果UUID"
+          label="可选关联原结果编号"
         >
           <Select
             mode="tags"
@@ -272,13 +305,13 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
     me.user.id,
   );
   const [scope, setScope] = useState<Scope>(() => {
-    const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+    const value = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
       'scope',
     );
     return value === 'mine' || value === 'participated' ? value : 'all';
   });
   const [tab, setTab] = useState<Tab>(() => {
-    const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+    const value = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
       'tab',
     );
     return value === 'problems' ||
@@ -725,7 +758,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
         selected.kind === 'issue' ? 'issueId' : 'problemId',
         selected.id,
       );
-    window.location.hash = 'issues?' + query.toString();
+    routeLocation.hash = 'issues?' + query.toString();
   }
   function openSelection(selected: IssueSelection) {
     if (!selection && selected.kind === 'issue')
@@ -746,7 +779,8 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
   );
   const name = (id: string | null) =>
     id
-      ? (context.members.find((member) => member.id === id)?.displayName ?? id)
+      ? (context.members.find((member) => member.id === id)?.displayName ??
+        '无权查看')
       : '待认领';
   const memberOptions = context.members.map((member) => ({
     value: member.id,
@@ -762,7 +796,10 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
       ),
     ]
       .filter((id) => !memberOptions.some((member) => member.value === id))
-      .map((id) => ({ value: id, label: `历史账号 ${id}` })),
+      .map((id) => ({
+        value: id,
+        label: `历史账号 ${businessNumber(id, '无权查看')}`,
+      })),
   ];
   const counts = new Map(
     aggregate.data?.requirements.map((row) => [row.requirementId, row]) ?? [],
@@ -992,6 +1029,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                 onCompositionChange={setComposing}
               />
               <Select
+                labelRender={businessOptionLabel}
                 aria-label="负责人筛选"
                 value={assignee}
                 allowClear
@@ -1089,11 +1127,13 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                     {requirementId && (
                       <span
                         title={
-                          requirementOf(requirementId)?.title ?? requirementId
+                          requirementOf(requirementId)?.title ??
+                          businessNumber(requirementId)
                         }
                         className="night-short-label"
                       >
-                        {requirementOf(requirementId)?.title ?? requirementId}
+                        {requirementOf(requirementId)?.title ??
+                          businessNumber(requirementId)}
                         {selectedModule && ' · ' + selectedModule.title}
                         {requirementVersion &&
                           ' · 历史资料 ' +
@@ -1272,6 +1312,7 @@ export function IssuesPage({ me, project }: { me: Me; project: Project }) {
                     }
                   />
                   <Select
+                    labelRender={businessOptionLabel}
                     aria-label="提交人筛选"
                     value={submitter}
                     allowClear

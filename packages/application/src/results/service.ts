@@ -1,3 +1,4 @@
+import { assertActionManifest } from './action-evidence.js';
 import { UiArchiveService } from '../ui-executions/archive.js';
 import { reportExecutionScopeSchema } from '../../../contracts/src/ui-archives.js';
 import { randomUUID } from 'node:crypto';
@@ -183,6 +184,7 @@ export class ResultService {
               422,
             );
           assertResultStepEvidenceReferences(input.replacement);
+          await assertActionManifest(tx, row.run_id, input.replacement);
         } else
           await assertResultEvidenceScope(
             tx,
@@ -425,6 +427,7 @@ export class ResultService {
           initial.id,
           [...evidence.values()],
           'manualAddition',
+          initial.current_revision_id,
         );
         const ordinal = input.reportReview?.stepOrdinal;
         let addedStepLinks = false;
@@ -507,8 +510,14 @@ export class ResultService {
         file_id: string;
         manifest: unknown;
         source: string;
+        author: string;
+        added_at: Date;
+        revision_no: number | null;
       }>(
-        `SELECT e.id,e.file_id,e.manifest,l.source FROM app.result_evidence_links l JOIN app.run_evidence e ON e.id=l.evidence_id
+        `SELECT e.id,e.file_id,e.manifest,l.source,u.display_name author,l.created_at added_at,v.revision_no
+         FROM app.result_evidence_links l JOIN app.run_evidence e ON e.id=l.evidence_id
+         JOIN app.users u ON u.id=l.created_by
+         LEFT JOIN app.result_revisions v ON v.id=l.added_revision_id AND v.result_id=l.result_id
          WHERE l.result_id=$1 ORDER BY l.created_at,e.id`,
         [resultId],
       );
@@ -541,6 +550,15 @@ export class ResultService {
             fileId: row.file_id,
             manifest: row.manifest,
             source: row.source,
+            ...(row.source === 'manualAddition'
+              ? {
+                  addition: {
+                    author: row.author,
+                    createdAt: row.added_at.toISOString(),
+                    revisionNo: row.revision_no,
+                  },
+                }
+              : {}),
           })),
         },
       };

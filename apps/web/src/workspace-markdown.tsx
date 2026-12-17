@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { isValidElement, memo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
@@ -78,7 +79,7 @@ export const WorkspaceMarkdown = memo(function WorkspaceMarkdown({
           ),
         }}
       >
-        {text}
+        {humanText(text)}
       </Markdown>
     </div>
   );

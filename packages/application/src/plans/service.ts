@@ -222,7 +222,22 @@ export class PlanService {
           WHERE p.project_id=$1 AND p.deleted_at IS NULL AND r.id=p.current_revision_id AND ($2::text IS NULL OR p.kind=$2)
           AND ($6 OR p.archived_at IS NULL)
           AND (
-            $3::text='' OR strpos(lower(r.name),lower($3))>0 OR strpos(p.id::text,lower($3))>0
+            $3::text='' OR strpos(lower(r.name),lower($3))>0 OR strpos(lower(app.business_code(p.id)),lower($3))>0
+            OR strpos(lower(app.business_code(r.id)),lower($3))>0
+            OR (p.kind='UI' AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(r.ui_snapshot->'items') frozen
+              WHERE strpos(lower(concat_ws(' ',frozen#>>'{content,title}',frozen#>>'{scenario,title}',
+              app.business_code((frozen->>'caseId')::uuid),app.business_code((frozen->>'scenarioId')::uuid))), lower($3))>0
+            ))
+            OR (p.kind='API' AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(r.items) item
+              JOIN app.test_assets test_case ON test_case.project_id=p.project_id AND test_case.id=(item->>'caseId')::uuid
+              JOIN app.asset_revisions current_case ON current_case.id=test_case.current_revision_id
+              LEFT JOIN app.test_assets parent ON parent.project_id=p.project_id AND parent.id=test_case.parent_id
+              LEFT JOIN app.asset_revisions scenario ON scenario.id=parent.current_revision_id
+              WHERE strpos(lower(concat_ws(' ',current_case.content->>'title',scenario.content->>'title',
+                app.business_code(test_case.id),app.business_code(parent.id))),lower($3))>0
+            ))
             OR EXISTS (
               SELECT 1 FROM app.requirement_versions version
               JOIN app.requirements requirement
@@ -238,8 +253,8 @@ export class PlanService {
                 )))
                 AND (strpos(lower(requirement.title),lower($3))>0
                   OR strpos(lower(coalesce(requirement.business_number,'')),lower($3))>0
-                  OR strpos(version.id::text,lower($3))>0
-                  OR strpos(requirement.id::text,lower($3))>0)
+                  OR strpos(lower(app.business_code(version.id)),lower($3))>0
+                  OR strpos(lower(app.business_code(requirement.id)),lower($3))>0)
             )
           )
         ), page_rows AS (

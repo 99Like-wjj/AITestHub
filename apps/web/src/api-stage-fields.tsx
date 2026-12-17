@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Input, InputNumber, Select } from 'antd';
 import { z } from 'zod';
@@ -267,6 +268,7 @@ export function ApiStageFields({
                     <label className="api-catalog-form-field">
                       <span>已审核查询</span>
                       <Select
+                        labelRender={businessOptionLabel}
                         showSearch
                         optionFilterProp="label"
                         value={row.queryId || null}

@@ -1,3 +1,4 @@
+import { businessNumber, routeLocation } from './business-numbers';
 import { queryPageSizeSchema } from '../../../packages/contracts/src/query-pagination';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Dropdown, Empty, Skeleton, Tooltip } from 'antd';
@@ -65,7 +66,7 @@ function libraryOrigin(key: string) {
   }
 }
 function readListQuery() {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const page = Number(query.get('page') ?? 1),
     size = Number(query.get('pageSize'));
   return {
@@ -75,7 +76,7 @@ function readListQuery() {
   };
 }
 function caseWorkbenchRoute() {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const view = query.get('view');
   const ids = z
     .object({
@@ -104,7 +105,7 @@ function caseWorkbenchRoute() {
   };
 }
 function reviewFromUrl() {
-  const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+  const value = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
     'review',
   );
   return value && ['unapproved', ...Object.keys(reviewLabels)].includes(value)
@@ -266,7 +267,7 @@ export function AssetsPage({
     setPageSize(size);
     setSearch(text);
     setReviewFilter(stage);
-    const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
     for (const [key, val] of Object.entries({
       page: page === 1 ? '' : String(page),
       pageSize: size === 10 ? '' : String(size),
@@ -275,7 +276,7 @@ export function AssetsPage({
     }))
       if (val) query.set(key, val);
       else query.delete(key);
-    window.history.replaceState(
+    routeLocation.replaceState(
       history.state,
       '',
       '#cases' + (query.size ? '?' + query : ''),
@@ -390,7 +391,7 @@ export function AssetsPage({
   }, []);
   useEffect(() => {
     if (loading || readerWorkspace) return;
-    const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
     const assetId = z.uuid().safeParse(query.get('assetId'));
     if (!assetId.success) return;
     const controller = new AbortController();
@@ -426,7 +427,7 @@ export function AssetsPage({
     if (
       origin &&
       origin.token === window.history.state?.uiLibraryReturn &&
-      origin.hash === location.hash
+      origin.hash === routeLocation.hash
     ) {
       restoreY.current = origin.y;
       setDirectorySearch(origin.directorySearch);
@@ -484,24 +485,24 @@ export function AssetsPage({
     if (selection?.moduleId) query.set('moduleId', selection.moduleId);
     if (reviewFilter !== 'all') query.set('review', reviewFilter);
     if (includeArchivedRequirements) query.set('archived', '1');
-    window.location.hash = `cases?${query}`;
+    routeLocation.hash = `cases?${query}`;
     setCaseRoute(caseWorkbenchRoute());
   }
   function updateCaseLink(
     change: (query: URLSearchParams) => void,
     replace = false,
   ) {
-    const query = new URLSearchParams(window.location.hash.split('?')[1]);
+    const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
     change(query);
     const hash = 'cases' + (query.size ? '?' + query.toString() : '');
-    if (replace) window.history.replaceState(null, '', '#' + hash);
-    else window.location.hash = hash;
+    if (replace) routeLocation.replaceState(null, '', '#' + hash);
+    else routeLocation.hash = hash;
     setCaseRoute(caseWorkbenchRoute());
   }
   function openWorkspace(next: CaseScope, caseId?: string, sceneId?: string) {
     const origin = !immersive ? crypto.randomUUID() : undefined;
     if (!immersive) {
-      window.history.replaceState(
+      routeLocation.replaceState(
         { ...window.history.state, uiLibraryReturn: origin },
         '',
         window.location.href,
@@ -511,7 +512,7 @@ export function AssetsPage({
           returnKey,
           JSON.stringify({
             token: origin,
-            hash: window.location.hash,
+            hash: routeLocation.hash,
             y: window.scrollY,
             directorySearch,
           }),
@@ -547,13 +548,13 @@ export function AssetsPage({
     requestAnimationFrame(() => window.scrollTo(0, 0));
   }
   function returnToLibrary() {
-    const token = new URLSearchParams(window.location.hash.split('?')[1]).get(
+    const token = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
       'libraryReturn',
     );
     const origin = libraryOrigin(returnKey);
     if (origin && origin.token === token) {
-      window.location.hash = origin.hash;
-      window.history.replaceState(
+      routeLocation.hash = origin.hash;
+      routeLocation.replaceState(
         { ...history.state, uiLibraryReturn: token },
         '',
         location.href,
@@ -787,14 +788,14 @@ export function AssetsPage({
     directoryAction.current?.abort();
     const request = new AbortController();
     directoryAction.current = request;
-    const href = window.location.hash;
+    const href = routeLocation.hash;
     try {
       const { asset } = await api(
         '/projects/' + project.id + '/assets/' + row.id,
         { signal: request.signal },
         assetDetailSchema,
       );
-      if (request.signal.aborted || href !== window.location.hash) return;
+      if (request.signal.aborted || href !== routeLocation.hash) return;
       if (
         asset.id !== row.id ||
         asset.projectId !== project.id ||
@@ -818,20 +819,28 @@ export function AssetsPage({
         id: 'all',
         title: '全部需求',
         kind: 'all',
-        count: `${navigation.requirements.reduce((sum, item) => sum + item.caseCount, 0)} 条用例`,
+        icon: 'grid',
+        count: navigation.requirements.reduce(
+          (sum, item) => sum + item.caseCount,
+          0,
+        ),
       },
-      ...navigation.requirements.map((requirement) => {
+      ...navigation.requirements.map((requirement): ExplorerNode => {
         const rows = directory.scenes.get(requirement.id) ?? [];
         const children = groupDirectory(rows, (row) => row.module).flatMap(
           (group): ExplorerNode[] => {
             const scenes = group.rows.map((row): ExplorerNode => ({
               id: 'scenario:' + row.id,
-              hasUnloadedChildren: row.hasCases,
+              hasUnloadedChildren: row.caseCount > 0,
+              icon: 'folder',
+              count: row.caseCount,
+              searchText: businessNumber(row.id, ''),
               title: row.title,
               children: (directory.cases.get(row.id) ?? []).map((asset) => ({
                 id: 'case:' + asset.id,
                 title: asset.title,
                 kind: 'ui-case',
+                caseNumber: businessNumber(asset.id),
               })),
             }));
             return group.title
@@ -839,6 +848,9 @@ export function AssetsPage({
                   {
                     id: 'module:' + requirement.id + ':' + group.key,
                     title: group.title,
+                    icon: 'stack',
+                    count: group.rows[0]?.moduleCaseCount,
+                    searchText: businessNumber(group.key, ''),
                     children: scenes,
                   },
                 ]
@@ -849,22 +861,31 @@ export function AssetsPage({
           id: 'requirement:' + requirement.id,
           hasUnloadedChildren: requirement.scenarioCount > 0,
           title: requirement.title,
-          count: requirement.caseCount + ' 条用例',
+          icon: 'file',
+          searchText: [requirement.number, businessNumber(requirement.id, '')]
+            .filter(Boolean)
+            .join(' '),
+          count:
+            pinnedVersion?.requirementId === requirement.id
+              ? requirement.versions.find(
+                  (v) => v.id === pinnedVersion.requirementVersionId,
+                )?.caseCount
+              : requirement.caseCount,
           archived: requirement.archived,
           children,
         };
       }),
     ],
-    [navigation.requirements, directory],
+    [navigation.requirements, directory, pinnedVersion],
   );
   return (
     <>
       {immersive && !scope && (
         <>
           <StandaloneWorkbenchHeader
-            title="UI 用例工作台"
+            title="用例评审"
             projectName={project.name}
-            backLabel="返回 UI 用例管理"
+            backLabel="用例管理"
             onBack={returnToLibrary}
           />
           <main className="ui-case-workbench-main">
@@ -881,6 +902,10 @@ export function AssetsPage({
           key={project.id + ':' + scope.requirementVersionId}
           scope={{ ...scope, title: selectedRequirement?.title ?? scope.title }}
           projectName={project.name}
+          requirementNumber={
+            selectedRequirement?.number ||
+            businessNumber(scope.requirementId, '')
+          }
           userId={userId}
           assets={assets}
           requestedCase={caseRoute.caseId}
@@ -1012,7 +1037,7 @@ export function AssetsPage({
             }}
             search={directorySearch}
             onSearchChange={setDirectorySearch}
-            searchPlaceholder="搜索需求、模块或用例"
+            searchPlaceholder="搜索目录或编号"
           >
             {loading && !navigation.requirements.length ? (
               <Skeleton active />
@@ -1163,8 +1188,23 @@ export function AssetsPage({
               scenarios.find((row) => row.module?.id === moduleId)?.module
                 ?.title
             }
+            sceneTotals={
+              new Map(
+                (directory.scenes.get(requirementId ?? '') ?? []).map((row) => [
+                  row.id,
+                  row.caseCount,
+                ]),
+              )
+            }
             sceneCount={
-              sceneId || moduleId ? pageResult?.data?.total : undefined
+              sceneId
+                ? directory.byId.get(sceneId)?.caseCount
+                : moduleId && requirementId
+                  ? directory.scenes
+                      .get(requirementId)
+                      ?.find((scene) => scene.module?.id === moduleId)
+                      ?.moduleCaseCount
+                  : undefined
             }
             search={search}
             review={reviewFilter}

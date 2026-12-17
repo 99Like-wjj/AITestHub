@@ -1,3 +1,4 @@
+import { businessOptionLabel, humanText, publicLink } from './business-numbers';
 import { ApiSectionTabs } from './api-section-tabs';
 import { NightPaneGrip } from './night-pane';
 import { apiInputLabel, describeApiInputError } from './api-input-feedback';
@@ -925,14 +926,14 @@ export function ApiCaseFields({
                         <Button
                           size="small"
                           type="link"
-                          href={
+                          href={publicLink(
                             '#api-catalog?' +
-                            new URLSearchParams({
-                              projectId: request.source.projectId,
-                              endpointId: request.source.interfaceId,
-                              revisionId: request.source.revisionId,
-                            })
-                          }
+                              new URLSearchParams({
+                                projectId: request.source.projectId,
+                                endpointId: request.source.interfaceId,
+                                revisionId: request.source.revisionId,
+                              }),
+                          )}
                         >
                           查看固定认证来源
                         </Button>
@@ -942,6 +943,7 @@ export function ApiCaseFields({
                   {authMode === 'explicit' && (
                     <>
                       <Select
+                        labelRender={businessOptionLabel}
                         aria-label={`${labelPrefix} ${index + 1} 账号用途`}
                         value={request.purposeRef}
                         allowClear
@@ -960,6 +962,7 @@ export function ApiCaseFields({
                         }
                       />
                       <Select
+                        labelRender={businessOptionLabel}
                         aria-label={`${labelPrefix} ${index + 1} 认证定义`}
                         value={request.authProfileRef}
                         allowClear
@@ -1757,6 +1760,7 @@ export function ApiCaseFields({
   );
   const environmentControl = (
     <Select
+      labelRender={businessOptionLabel}
       aria-label="变量预检环境"
       className="api-workbench-environment"
       allowClear
@@ -1861,9 +1865,10 @@ export function ApiCaseFields({
                       <Button
                         type="link"
                         size="small"
-                        href={
-                          '#settings?projectId=' + encodeURIComponent(projectId)
-                        }
+                        href={publicLink(
+                          '#settings?projectId=' +
+                            encodeURIComponent(projectId),
+                        )}
                         target="_blank"
                         rel="noopener"
                       >
@@ -2095,16 +2100,18 @@ export function ApiCaseFields({
               <details>
                 <summary>导入预览 · 目标采用相对路径 {curlPreview.url}</summary>
                 <pre className="message-code">
-                  {JSON.stringify(
-                    {
-                      method: curlPreview.method,
-                      path: curlPreview.url,
-                      query: curlPreview.query,
-                      headers: curlPreview.headers,
-                      body: curlPreview.body,
-                    },
-                    null,
-                    2,
+                  {humanText(
+                    JSON.stringify(
+                      {
+                        method: curlPreview.method,
+                        path: curlPreview.url,
+                        query: curlPreview.query,
+                        headers: curlPreview.headers,
+                        body: curlPreview.body,
+                      },
+                      null,
+                      2,
+                    ),
                   )}
                 </pre>
               </details>

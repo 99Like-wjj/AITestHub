@@ -9,6 +9,8 @@ import type {
   ConversationRunner,
 } from '../../../packages/application/src/conversations/tasks.js';
 import {
+  resolveToolLimits,
+  type ToolProfile,
   createModelBudgetCalibration,
   type ModelBudgetCalibration,
 } from '../../../packages/model-adapters/src/index.js';
@@ -42,6 +44,7 @@ export function createConversationRunnerFactory(
   broker: SecretBroker,
   options: {
     modelRetryPolicy?: Partial<AiModelRetryPolicy>;
+    toolProfiles?: readonly ToolProfile[];
     personalBusiness?: PersonalBusinessServices;
     fileReader?: PersonalFileReader;
     searchEndpoint?: string;
@@ -84,7 +87,9 @@ export function createConversationRunnerFactory(
       calibration = createModelBudgetCalibration();
       budgetCalibration.set(budgetKey, calibration);
     }
+    const toolLimits = resolveToolLimits(options.toolProfiles ?? [], selection);
     const native = createNativeModelAdapter(selection.protocol, {
+      toolLimits,
       baseUrl: selection.baseUrl,
       model: selection.modelId,
       ...(selection.contextLimit
@@ -216,13 +221,14 @@ export function createConversationRunnerFactory(
       inspectContextBudget: (messages, tools) =>
         model.inspectBudget(messages, tools),
       agentWeb: new AgentWebService(db, options.searchEndpoint ?? null),
-      modelRetryPolicy: { maxRetries: 5, ...options.modelRetryPolicy },
+      modelRetryPolicy: options.modelRetryPolicy ?? {},
       externalServices: {
         connections: externalMcp,
         invocations: new ExternalMcpInvocations(db, externalMcp),
       },
       // Wire-format support permits the tool loop; this is not a supplier capability verification.
-      toolCalling: true,
+      toolCalling: toolLimits.maxDefinitions !== 0,
+      toolLimits,
       businessServices: {
         ...options.personalBusiness,
         fileReader: options.fileReader,

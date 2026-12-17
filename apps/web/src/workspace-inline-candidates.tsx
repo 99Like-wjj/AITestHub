@@ -1,3 +1,4 @@
+import { businessNumber, humanText } from './business-numbers';
 import {
   forwardRef,
   useEffect,
@@ -233,8 +234,8 @@ export const WorkspaceInlineCandidates = forwardRef<
               .filter((item) => item.id !== currentConversationId)
               .map((item) => ({
                 id: `conversation:${item.id}`,
-                label: item.alias ?? item.title,
-                description: `相关片段 · ${new Date(item.updatedAt).toLocaleDateString('zh-CN')}`,
+                label: humanText(item.alias ?? item.title),
+                description: `${businessNumber(item.id, '本人对话')} · 相关片段 · ${new Date(item.updatedAt).toLocaleDateString('zh-CN')}`,
                 sourceLabel: '本人历史',
                 icon: <HistoryOutlined />,
                 reference: {

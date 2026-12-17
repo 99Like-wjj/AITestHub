@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { useEffect, useState } from 'react';
 import {
@@ -111,7 +112,7 @@ export function AgentMemoryPanel() {
       {data?.unavailableEntries.map((entry) => (
         <Space key={entry.id} wrap>
           <Typography.Text type="secondary">
-            原文未包含在备份中：{entry.id}
+            原文未包含在备份中：{businessNumber(entry.id)}
           </Typography.Text>
           <Button
             disabled={pending}

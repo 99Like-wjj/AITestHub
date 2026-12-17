@@ -1,11 +1,15 @@
 <h1 align="center" id="aitesthub">
-  <a href="docs/readme/brand-horizontal-light.png#gh-light-mode-only"><img src="docs/readme/brand-horizontal-light.png" width="400" alt="AITestHub"></a>
-  <a href="docs/readme/brand-horizontal-dark.png#gh-dark-mode-only"><img src="docs/readme/brand-horizontal-dark.png" width="400" alt="AITestHub"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/brand-horizontal-dark.svg">
+    <img src="docs/readme/brand-horizontal-light.svg" width="400" alt="AITestHub">
+  </picture>
 </h1>
 
-<p align="center"><a href="./README.md">简体中文</a> · <a href="https://43.140.215.129/">Online demo</a> · <a href="#data-flow">Data flow</a> · <a href="#design-rationale">Design choices</a> · <a href="#workflow">Test workflow</a> · <a href="#comparison">Automation comparison</a> · <a href="#screens">Screenshots</a> · <a href="#skills">Skills</a> · <a href="#get-started">Quick start</a> · <a href="#development">Self-hosting</a></p>
+<p align="center"><a href="https://github.com/99Like-wjj/AITestHub/releases/tag/v0.1.19">Release v0.1.19</a> · <a href="./README.md">简体中文</a> · <a href="https://62.234.98.195/">Online demo</a> · <a href="#data-flow">Data flow</a> · <a href="#design-rationale">Design choices</a> · <a href="#workflow">Test workflow</a> · <a href="#comparison">Automation comparison</a> · <a href="#screens">Screenshots</a> · <a href="#skills">Skills</a> · <a href="#get-started">Quick start</a> · <a href="#development">Self-hosting</a></p>
 
 AITestHub is an open-source testing workspace for product, testing, and development teams. Product and testing work from the same requirement revision. Developers trace issues back to the evidence, submit fixes, and follow the retests. AI can analyze material, draft and revise cases, run browser tests, and organize results. The platform runs API regression and keeps the records for each run.
+
+**What changes in 0.1.19.** Use business numbers such as `PLAN-20261217-0001` and `ENV-20261217-0001-R002` in links, searches and handoffs. A run can end with cases left unexecuted. The report shows how many actually ran, how many results arrived and which cases were skipped. The local UI Skill keeps a full viewport image for each action and the complete conversation for AI scenarios. It can include relevant request and response fields, state changes or downloaded files.
 
 <a id="data-flow"></a>
 
@@ -40,7 +44,7 @@ AITestHub manages the testing records that move between people and tools. The Sk
 
 <a id="ai-stages"></a>
 
-[![Requirements feed cases and plans, followed by local UI testing or platform API regression and a run report. Findings lead to issue tracking, fixes, and retesting. The arrows show how AI can generate cases and assertions, revise records, submit approvals, retrieve evidence, record assessments, and submit issue closure.](docs/readme/en/ai-test-workflow.svg)](docs/readme/en/ai-test-workflow.svg)
+[![Requirements feed cases and plans, followed by local UI testing or platform API regression and a run report. Findings lead to issue tracking, fixes, and retesting. The arrows show how AI can generate cases and assertions, revise records, request approval, retrieve evidence, record assessments, and submit issue closure.](docs/readme/en/ai-test-workflow.svg)](docs/readme/en/ai-test-workflow.svg)
 
 <a id="product-testing"></a>
 
@@ -48,13 +52,13 @@ AITestHub manages the testing records that move between people and tools. The Sk
 
 Product team members check business expectations, review case coverage and results, and can file issues manually. Testers turn the agreed expectations into cases and organize review, execution, and retesting. Both work against the same requirement revision. AI assistance is available in the built-in workspace or through a local AI host connected to the project over official MCP.
 
-| Stage                            | How product and testing work together                                                                                                                                                                                                                                                                     | Where the records live                                                                                                                                        |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Agree on the requirement      | Review the requirement, prototype, and acceptance criteria together. A member with write permission creates or updates the requirement version and links its source materials. Use `ath-project-knowledge` for rules that apply across requirements.                                                      | **Requirements** holds versions and attachments. **Project knowledge** holds shared rules, sources, and revision history.                                     |
-| 2. Design cases                  | Testers use `ath-case-design` to identify test objectives, draft UI cases, and specify expected API behavior. Product team members review the cases for coverage and clarify expectations. Testers use `ath-api-regression` to turn API expectations into requests and assertions.                        | **UI cases** groups cases by requirement and scenario. **API catalog** holds endpoint definitions. **API automation** holds endpoint cases and request flows. |
-| 3. Review cases and build plans  | Testers save review feedback on UI cases. The AI can revise a case, then a project tester approves it. For APIs, run a full debug session in a project-approved environment. A tester confirms the revision for regression once the assertions pass and any required cleanup succeeds.                    | **Test plans** records cases and environments. A UI plan pins approved revisions. An API plan freezes the currently qualified revisions when a run starts.    |
-| 4. Run tests and read the report | A tester uses `ath-web-execute` locally to claim the UI scope through MCP. The local AI operates the browser with Ego and returns evidence. A platform worker runs API plans on demand or on a schedule. Product and testing can both compare what the requirement called for with what the run observed. | **Runs and reports** holds the scope, results, and evidence for each run. API debug records show the request, response, and assertions for each step.         |
-| 5. Track issues and retests      | Product and testing can file an issue manually and search by case or run to link an execution result. Testers can record a human assessment in a report and log retests after a fix. Product can follow the same issue to see the outcome. | Reports retain the original verdict, the current submitted result, and the final human assessment. Issues retain the source result revision and retest history. |
+| Stage                            | How product and testing work together                                                                                                                                                                                                                                                                     | Where the records live                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Agree on the requirement      | Review the requirement, prototype, and acceptance criteria together. A member with write permission creates or updates the requirement version and links its source materials. Use `ath-project-knowledge` for rules that apply across requirements.                                                      | **Requirements** holds versions and attachments. **Project knowledge** holds shared rules, sources, and revision history.                                       |
+| 2. Design cases                  | Testers use `ath-case-design` to identify test objectives, draft UI cases, and specify expected API behavior. Product team members review the cases for coverage and clarify expectations. Testers use `ath-api-regression` to turn API expectations into requests and assertions.                        | **UI cases** groups cases by requirement and scenario. **API catalog** holds endpoint definitions. **API automation** holds endpoint cases and request flows.   |
+| 3. Review cases and build plans  | Testers save review feedback on UI cases. The AI can revise a case, then a project tester approves it. For APIs, run a full debug session in a project-approved environment. A tester confirms the revision for regression once the assertions pass and any required cleanup succeeds.                    | **Test plans** records cases and environments. A UI plan pins approved revisions. An API plan freezes the currently qualified revisions when a run starts.      |
+| 4. Run tests and read the report | A tester uses `ath-web-execute` locally to claim the UI scope through MCP. The local AI operates the browser with Ego and returns evidence. A platform worker runs API plans on demand or on a schedule. Product and testing can both compare what the requirement called for with what the run observed. | **Runs and reports** holds the scope, results, and evidence for each run. API debug records show the request, response, and assertions for each step.           |
+| 5. Track issues and retests      | Product and testing can file an issue manually and search by case or run to link an execution result. Testers can record a human assessment in a report and log retests after a fix. Product can follow the same issue to see the outcome.                                                                | Reports retain the original verdict, the current submitted result, and the final human assessment. Issues retain the source result revision and retest history. |
 
 When a bulk approval in the web case workbench includes cases outside the current filter, the page lists the actual scope for confirmation. Testers can explicitly select a new approved revision when editing a fixed UI plan. Earlier runs keep their original snapshots. Runs and reports shows when UI progress was last received. The platform can still receive updates and results after the progress display is closed.
 
@@ -85,44 +89,70 @@ Many test tools already import cases in bulk, schedule scripts, and calculate pa
 
 <a id="screens"></a>
 
-## What the team sees
+## A checkout regression in AITestHub
 
-These screenshots use a local build of the web UI with synthetic project materials, conversations, and run data. The interface labels have been translated for this guide.
+These are unedited application views captured with Ego on AITestHub 0.1.19. The running platform uses an isolated demo project with sample conversations, model replies and test results. The UI is shown in its original Chinese.
 
-**Case review.** Select a case by scenario on the left, read the assertions and evidence guidance in the center, and check the response to a review comment on the right.
+### UI case library
 
-![Case review showing the scenario directory, business assertions, evidence guidance, and the AI's response to a review comment](docs/readme/en/ui-case-review.png)
+Browse a requirement by module and scenario. Each requirement starts at `UI-001`. Include the project and requirement when referring to a case outside that scope.
 
-**API regression.** Inspect the request sequence, the variables passed between steps, and the assertions for each request.
+![UI case library · AITestHub 0.1.19](docs/readme/ui-case-library.png)
 
-![API workbench showing a two-step request chain and assertions for the selected request's status code and response fields](docs/readme/en/api-regression.png)
+### Case review
+
+Inspect the conditions, steps and assertions. A cart worth ¥260 qualifies for a ¥30 discount and a ¥20 coupon. Refreshing the page should keep the total at ¥210.
+
+![Case review · AITestHub 0.1.19](docs/readme/ui-case-review.png)
 
 <a id="report-screen"></a>
 
-**Execution report.** Open a failed case to inspect its recorded actions and step evidence, then check the original verdict, human assessment, and linked issue.
+### Report review
 
-![Execution report showing the expectation, observation, review record, and step evidence](docs/readme/en/execution-report.png)
+Step 3 shows the total returning to ¥230 even though the coupon is still selected. Each action has its own evidence, with shared files and missing captures identified separately.
+
+![Report review · AITestHub 0.1.19](docs/readme/execution-report.png)
 
 <a id="issue-screen"></a>
 
-**Issue details for developers.** Open the linked result to inspect the original failure. The same issue holds the retest outcome, handling notes, and ownership history.
+### Issue details
 
-![Detail from a developer's issue view showing the linked result, issue actions, manual retest, and fix submission history](docs/readme/en/issue-detail.png)
+Open `BUG-00001` to see the linked case, expected total, observation and issue history together.
+
+![Issue details · AITestHub 0.1.19](docs/readme/issue-detail.png)
 
 <details>
-<summary>View the AI workspace, project knowledge, and project overview</summary>
+<summary>API cases, plans, AI workspace, project knowledge and overview</summary>
 
-**AI workspace.** Conversations can be scoped to a project and requirement. The team can review the checks, expectations, evidence guidance, and open questions proposed by the AI.
+### API case builder
 
-![AI workspace showing a requirement conversation and a table of test checks](docs/readme/en/ai-workspace.png)
+The first request checks the HTTP status, order ID and payment state. The second uses the payment ID extracted from the order.
 
-**Project knowledge.** The team can look up feature maps, business rules, and API references for a later round of testing.
+![API case builder · AITestHub 0.1.19](docs/readme/api-regression.png)
 
-![Project knowledge showing a feature map, business rules, and an index of API references](docs/readme/en/project-knowledge.png)
+### Test plans
 
-**Project overview.** The dashboard counts cases awaiting review, open issues, and runs in the selected project. Personal tasks lead back to the relevant records.
+A UI plan pins approved revisions. Copy opens a prefilled draft and creates an independent plan only when you save it.
 
-![Project overview showing requirements, reviews, open issues, and the latest run](docs/readme/en/project-overview.png)
+![Test plans · AITestHub 0.1.19](docs/readme/test-plans.png)
+
+### AI workspace
+
+The workspace groups chats by requirement. New chats enter history after the first message is accepted. Paste a link or number for your own conversation to verify the source before sending.
+
+![AI workspace · AITestHub 0.1.19](docs/readme/ai-workspace.png)
+
+### Project knowledge
+
+A knowledge entry records discount order, an example calculation and regression checks that future cases can reference.
+
+![Project knowledge · AITestHub 0.1.19](docs/readme/project-knowledge.png)
+
+### Project overview
+
+Review recent runs, assigned work and participating requirements. In this example, eight of nine cases passed and one failed.
+
+![Project overview · AITestHub 0.1.19](docs/readme/project-overview.png)
 
 </details>
 
@@ -141,12 +171,18 @@ When a claimed UI execution scope includes `resultPolicy: prerequisite-defect.v1
 | An approved scope for browser testing            | [Local UI execution · ath-web-execute](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/blob/main/README.en.md)        | Observations, results, and evidence for each case under Runs and reports                          |
 | Endpoint definitions or a multi-request workflow | [API regression · ath-api-regression](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/blob/main/README.en.md)         | Request chains, debug traces, and regression-qualified revisions in API automation                |
 
+**Official Skill packages**
+
+[ath-case-design 0.1.17](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/releases/download/v0.1.17/ath-case-design-0.1.17.zip) · [ath-web-execute 0.2.18](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/releases/download/v0.2.18/ath-web-execute-0.2.18.zip) · [ath-api-regression 0.1.9](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/releases/download/v0.1.9/ath-api-regression-0.1.9.zip) · [ath-project-knowledge 0.2.0](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/releases/download/v0.2.0/ath-project-knowledge-0.2.0.zip)
+
+Extract each complete folder into the skill directory for your host and start a new session. Keep credentials in the host configuration.
+
 <a id="demo"></a>
 <a id="get-started"></a>
 
 ## Quick start
 
-Open the [online demo](https://43.140.215.129/) or your team's instance and select a project you can access.
+Open the [online demo](https://62.234.98.195/) or your team's instance and select a project you can access.
 
 - **Built-in AI.** In a workspace with a configured model, select the project and requirement and reference the materials for this round of case design.
 - **Local AI.** Configure your instance's `/mcp` endpoint and personal MCP key in a compatible host, then choose a Skill for the task. Read the target project and requirement revision before submitting a draft. [Official MCP client guide](tooling/local-client/README.md)
@@ -159,13 +195,16 @@ Follow the [local Docker guide](deploy/local/README.md) to run your own instance
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm typecheck
+pnpm --dir tooling/local-client --ignore-workspace install --frozen-lockfile
+pnpm quality:check
 pnpm build
 ```
 
 The standalone MCP client uses its own lockfile. See the [client build guide](tooling/local-client/README.md), [development standards](docs/development/README.md), [CI/CD](docs/development/ci-cd.md), [cloud configuration](deploy/personal-cloud/CONFIGURATION.md), and [operations tools](scripts/README.md).
 
 To trace an operation in code, start with the workspace or MCP entry point and follow the file transfer, frozen plan scope, or result through to its report and linked issue. [AI workspace](apps/web/src/workspace.tsx) · [Official MCP](apps/api/src/mcp.ts) · [Local file channel](tooling/local-client/src/files.ts) · [Test plans](packages/application/src/plans/service.ts) · [API worker](apps/api-worker/src/runner.ts) · [Report reads](packages/application/src/tool-registry/report-reading.ts) · [Issue lifecycle](packages/application/src/issues/lifecycle.ts)
+
+The release includes the source archive, official MCP client 0.1.16 and checksums. For an existing deployment, back up the database and verify migration history before applying migrations 0075 and 0076. They assign business numbers to existing records while retaining internal keys and frozen revisions. Use the matching application and worker version.
 
 <a id="contributing"></a>
 

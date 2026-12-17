@@ -8,7 +8,6 @@ import {
   LeftOutlined,
   RightOutlined,
   ProjectOutlined,
-  AppstoreOutlined,
 } from '@ant-design/icons';
 import { AppIcon } from './app-icon';
 
@@ -216,8 +215,8 @@ export function WorkbenchSwitch({ go }: { go: Props['go'] }) {
       trigger={['click']}
       menu={{ items: links, onClick: ({ key }) => go(key) }}
     >
-      <Button className="night-switch" icon={<AppstoreOutlined />}>
-        工作台
+      <Button className="night-switch" icon={<AppIcon name="grid" />}>
+        切换工作台
         <AppIcon name="down" />
       </Button>
     </Dropdown>

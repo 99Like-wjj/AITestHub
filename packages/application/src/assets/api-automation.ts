@@ -460,7 +460,7 @@ const caseRelations = ` FROM app.test_assets a JOIN app.asset_revisions r
 const caseFilter = ` WHERE a.project_id=$1 AND a.kind='API' AND a.set_id IS NULL AND a.target_type='case'
   AND ($2::boolean OR a.removed_at IS NULL)
   AND ($3::text IS NULL OR (r.content->'tags') ? $3)
-  AND ($4::text='' OR strpos(lower(concat_ws(' ',r.content->>'title',a.id::text,sr.content->>'title',req.title,
+  AND ($4::text='' OR strpos(lower(concat_ws(' ',r.content->>'title',app.business_code(a.id),sr.content->>'title',req.title,app.business_code(req.id),
     array_to_string(ARRAY(SELECT jsonb_array_elements_text(r.content->'tags')),' '))),lower($4))>0)`;
 const scopedCases = ` AND ($5::uuid IS NULL OR a.parent_id=$5)
   AND ($6::uuid IS NULL OR rv.requirement_id=$6)

@@ -1,11 +1,15 @@
 <h1 align="center" id="aitesthub">
-  <a href="docs/readme/brand-horizontal-light.png#gh-light-mode-only"><img src="docs/readme/brand-horizontal-light.png" width="400" alt="AITestHub"></a>
-  <a href="docs/readme/brand-horizontal-dark.png#gh-dark-mode-only"><img src="docs/readme/brand-horizontal-dark.png" width="400" alt="AITestHub"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/brand-horizontal-dark.svg">
+    <img src="docs/readme/brand-horizontal-light.svg" width="400" alt="AITestHub">
+  </picture>
 </h1>
 
-<p align="center"><a href="./README.en.md">English</a> · <a href="https://62.234.98.195/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
+<p align="center"><a href="https://github.com/99Like-wjj/AITestHub/releases/tag/v0.1.19">正式版 v0.1.19</a> · <a href="./README.en.md">English</a> · <a href="https://62.234.98.195/">在线演示</a> · <a href="#data-flow">数据流转</a> · <a href="#design-rationale">设计理念</a> · <a href="#workflow">使用流程</a> · <a href="#comparison">自动化对比</a> · <a href="#screens">界面截图</a> · <a href="#skills">选择 Skill</a> · <a href="#get-started">快速开始</a> · <a href="#development">自部署</a></p>
 
 AITestHub 是面向产品、测试和开发团队的开源测试协作平台。产品和测试围绕同一版需求核对用例与结果，开发从缺陷找到失败证据，提交修复后跟进复测。AI 可以参与资料分析、用例设计与修订、浏览器测试和结果整理，平台负责接口回归并保存每轮记录。
+
+**0.1.19 的变化。** 搜索、复制和交接使用业务编号，例如 `PLAN-20261217-0001` 和 `ENV-20261217-0001-R002`。报告分开显示本轮是否结束、已执行数、未执行原因和已回传数。执行 Skill 为每个实际 UI 步骤保留完整视口截图，AI 场景另存完整对话。关键接口入参和响应、状态对比、实际下载文件可以按需附上。
 
 <a id="data-flow"></a>
 
@@ -40,7 +44,7 @@ AITestHub 是面向产品、测试和开发团队的开源测试协作平台。�
 
 <a id="ai-stages"></a>
 
-[![从需求与用例设计到本地 UI 测试或平台 API 回归，再到报告、缺陷修复与复测。箭头旁标出 AI 能做的事，包括生成用例和测试数据、修订断言、办理审批、查询证据、登记结论和关闭已修复缺陷。](docs/readme/ai-test-workflow.svg)](docs/readme/ai-test-workflow.svg)
+[![从需求与用例设计到本地 UI 测试或平台 API 回归，再到报告、缺陷修复与复测。箭头旁标出 AI 能做的事，包括生成用例和测试数据、修订断言、发起审批、查询证据、登记结论和关闭已修复缺陷。](docs/readme/ai-test-workflow.svg)](docs/readme/ai-test-workflow.svg)
 
 <a id="product-testing"></a>
 
@@ -85,44 +89,70 @@ AITestHub 是面向产品、测试和开发团队的开源测试协作平台。�
 
 <a id="screens"></a>
 
-## 看一轮测试在界面上留下什么
+## 从结算用例到缺陷的实际界面
 
-以下截图来自本地构建的 Web 界面，使用合成的项目资料、对话和运行数据。截图中的界面标签按本页语言整理。
+以下图片由 Ego 在本地运行的 AITestHub 0.1.19 上截取。星河商城是独立的演示项目，订单、对话、模型回复与测试结果均为示例数据。
 
-**用例评审。** 左侧按场景定位用例，中间看当前修订的业务断言和取证要点，右侧保留评审建议和处理说明。
+### UI 用例管理
 
-![用例评审工作台同时展示场景目录、用例断言、取证要点和 AI 对评审意见的回复](docs/readme/ui-case-review.png)
+按需求、模块和场景逐层展开。用例从 `UI-001` 起在需求内独立编号。不同需求可以重号，跨需求分享时带上项目和需求。
 
-**接口回归。** 在执行流程中查看请求顺序、前后步骤传递的变量，以及每个请求要验证的断言。
+![UI 用例管理 · AITestHub 0.1.19](docs/readme/ui-case-library.png)
 
-![接口自动化页面显示两步请求链和选中请求的状态码、响应字段断言](docs/readme/api-regression.png)
+### 用例评审
+
+查看“满减与会员券同时生效”的前置条件、操作和断言。购物车小计 260 元，满减 30 元，再减 20 元会员券，刷新后仍应支付 210 元。
+
+![用例评审 · AITestHub 0.1.19](docs/readme/ui-case-review.png)
 
 <a id="report-screen"></a>
 
-**执行报告。** 从失败用例展开实际操作和步骤证据，核对执行原判、人工结论和关联缺陷。
+### 报告复核
 
-![执行报告并排展示预期结果、实际观察和人工复核记录，下方可查看步骤证据](docs/readme/execution-report.png)
+在失败用例中选择第 3 步。会员券仍勾选，实付却回到了 230 元。报告按实际动作显示证据，单独标出共用材料和采集缺口。
+
+![报告复核 · AITestHub 0.1.19](docs/readme/execution-report.png)
 
 <a id="issue-screen"></a>
 
-**开发人员的缺陷详情。** 从“打开关联结果”回看失败依据，在同一条缺陷里查看复测结论、处理说明和负责人变更。
+### 缺陷详情
 
-![开发角色的缺陷详情局部，包含关联结果入口、处理操作、人工复测记录和提交处理的历史](docs/readme/issue-detail.png)
+打开 `BUG-00001`，可在同一页核对关联用例、预期金额、实际结果和处理记录。
+
+![缺陷详情 · AITestHub 0.1.19](docs/readme/issue-detail.png)
 
 <details>
-<summary>查看 AI 工作台、项目知识和项目概览</summary>
+<summary>查看接口用例、测试计划、AI 工作台、项目知识和概览</summary>
 
-**AI 工作台**按项目和需求组织对话。团队可以在这里查看 AI 提出的业务检查、预期、取证位置和待确认的问题。
+### 接口用例构建
 
-![AI 工作台中的需求对话和测试检查表](docs/readme/ai-workspace.png)
+第一步读取订单，检查状态码、订单编号和支付状态，再将支付编号传给第二步。
 
-**项目知识**把功能地图、状态规则和接口资料编入可检索的条目，供下一轮测试引用。
+![接口用例构建 · AITestHub 0.1.19](docs/readme/api-regression.png)
 
-![项目知识页中的功能地图、业务规则和接口资料索引](docs/readme/project-knowledge.png)
+### 测试计划
 
-**项目概览**按当前项目汇总待评审用例、开放缺陷和执行记录，个人待办可直接进入相应业务页。
+固定已审版本的 UI 计划保留选定修订。“复制”先打开预填草稿，保存后才建立独立计划。
 
-![项目概览显示需求、待评审用例、待处理缺陷和最近执行](docs/readme/project-overview.png)
+![测试计划 · AITestHub 0.1.19](docs/readme/test-plans.png)
+
+### AI 工作台
+
+按需求整理回归检查表。新聊天在首条消息受理后进入历史。粘贴本人的对话编号或链接时，发送前可以核对来源标题。
+
+![AI 工作台 · AITestHub 0.1.19](docs/readme/ai-workspace.png)
+
+### 项目知识
+
+“优惠叠加与计价顺序”保留了计算示例与回归关注点，可供后续用例引用。
+
+![项目知识 · AITestHub 0.1.19](docs/readme/project-knowledge.png)
+
+### 项目概览
+
+查看执行分布、最近执行、我参与的需求以及待处理事项。示例计划共 9 条用例，8 条通过，1 条失败。
+
+![项目概览 · AITestHub 0.1.19](docs/readme/project-overview.png)
 
 </details>
 
@@ -141,12 +171,18 @@ AITestHub 是面向产品、测试和开发团队的开源测试协作平台。�
 | 已批准的界面测试范围     | [本地 UI 执行 · ath-web-execute](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill)     | 执行与报告中的逐项观察、结果和证据                              |
 | 接口定义或业务请求流程   | [API 回归 · ath-api-regression](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill)      | 自动化测试中的请求链、调试轨迹和可回归修订                      |
 
+**配套 Skill 正式安装包**
+
+[ath-case-design 0.1.17](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/releases/download/v0.1.17/ath-case-design-0.1.17.zip) · [ath-web-execute 0.2.18](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/releases/download/v0.2.18/ath-web-execute-0.2.18.zip) · [ath-api-regression 0.1.9](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/releases/download/v0.1.9/ath-api-regression-0.1.9.zip) · [ath-project-knowledge 0.2.0](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/releases/download/v0.2.0/ath-project-knowledge-0.2.0.zip)
+
+下载所需的 ZIP，完整解压到宿主的 Skill 目录并打开新会话。个人密钥只配置在宿主侧。
+
 <a id="demo"></a>
 <a id="get-started"></a>
 
 ## 快速开始
 
-打开[在线演示](https://43.140.215.129/)，或使用团队自己的实例，选择有权访问的项目。
+打开[在线演示](https://62.234.98.195/)，或使用团队自己的实例，选择有权访问的项目。
 
 - **使用平台 AI。** 在已配置模型的 AI 工作台选中项目和需求，引用本轮资料，开始设计用例。
 - **使用本地 AI。** 在支持 MCP 的宿主中配置实例的 `/mcp` 地址和个人 MCP 密钥，按任务选择 Skill。先查询目标项目和需求版本，再提交草稿。[官方 MCP 客户端说明](tooling/local-client/README.md)
@@ -159,13 +195,16 @@ AITestHub 是面向产品、测试和开发团队的开源测试协作平台。�
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm typecheck
+pnpm --dir tooling/local-client --ignore-workspace install --frozen-lockfile
+pnpm quality:check
 pnpm build
 ```
 
 独立 MCP 客户端使用自己的锁文件。开发和运维入口见[客户端构建](tooling/local-client/README.md)、[开发规范](docs/development/README.md)、[持续集成与发布](docs/development/ci-cd.md)、[云端配置](deploy/personal-cloud/CONFIGURATION.md)和[运行工具](scripts/README.md)。
 
 要追踪一次操作，可以从工作台或 MCP 入口读起，再看文件怎样传输、计划何时固定范围，以及结果怎样进入报告和缺陷记录。[AI 工作台](apps/web/src/workspace.tsx) · [官方 MCP](apps/api/src/mcp.ts) · [本地文件通道](tooling/local-client/src/files.ts) · [测试计划](packages/application/src/plans/service.ts) · [接口执行器](apps/api-worker/src/runner.ts) · [报告读取](packages/application/src/tool-registry/report-reading.ts) · [缺陷生命周期](packages/application/src/issues/lifecycle.ts)
+
+正式发行页提供源码归档、官方 MCP 客户端 0.1.16 和校验文件。已有实例升级前请备份数据库并核对迁移历史。0075、0076 为存量对象补齐业务编号，保留内部主键与冻结修订。应用与 Worker 应使用同一版本。
 
 <a id="contributing"></a>
 

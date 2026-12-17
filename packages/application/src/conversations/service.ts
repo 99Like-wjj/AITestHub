@@ -75,7 +75,11 @@ import {
   type PrivacyDeletion,
   type PrivacyLedgerPort,
 } from './privacy.js';
-import { readSidebarFocus, readSidebarPage } from './sidebar.js';
+import {
+  hasConversationHistory,
+  readSidebarFocus,
+  readSidebarPage,
+} from './sidebar.js';
 import { bindInitialModelChoice } from './model-choices.js';
 import {
   countPersonalResources,
@@ -142,6 +146,13 @@ export class ConversationsService {
   }
   async create(actor: ActorContext, raw: unknown) {
     const input = conversationCreateInputSchema.parse(raw);
+    // Resolve model and freeze sources before opening the write transaction.
+    // The new internal ID is not part of the user's idempotency key or request.
+    const id = randomUUID();
+    const admission = await this.#prepareSend(actor, id, {
+      ...input.firstMessage,
+      commandId: input.commandId,
+    });
     return this.#operations.execute(
       actor,
       'conversations.create',
@@ -171,6 +182,12 @@ export class ConversationsService {
           await conversationRow(tx, actor, receipt.data.conversation.id);
       },
       async (tx) => {
+        const consumed = await tx.query(
+          `DELETE FROM app.ai_workspace_drafts
+           WHERE owner_id=$1 AND draft_key=$2 AND revision_id=$3 AND conversation_id IS NULL`,
+          [actor.userId, input.modelSelectionDraftKey, input.draftRevisionId],
+        );
+        if (consumed.rowCount !== 1) stale();
         let projectId = input.projectId ?? null;
         let requirementId = input.requirementId ?? null;
         let notice: string | null = null;
@@ -206,8 +223,8 @@ export class ConversationsService {
         }
         const row = (
           await tx.query<ConversationRow>(
-            'INSERT INTO app.ai_conversations(owner_id,project_id,requirement_id,default_title) VALUES($1,$2,$3,$4) RETURNING *',
-            [actor.userId, projectId, requirementId, '新聊天'],
+            'INSERT INTO app.ai_conversations(owner_id,project_id,requirement_id,default_title,id) VALUES($1,$2,$3,$4,$5) RETURNING *',
+            [actor.userId, projectId, requirementId, '新聊天', id],
           )
         ).rows[0];
         if (!row) throw new Error('Conversation insert returned no row');
@@ -224,7 +241,10 @@ export class ConversationsService {
             [actor.userId, projectId, requirementId],
           );
         await audit(tx, actor, 'conversation.created', row.id, projectId);
+        await admission.authorize(tx);
+        const firstMessage = await admission.accept(tx, requirementId);
         return {
+          firstMessage,
           conversation: conversationDto(
             await conversationRow(tx, actor, row.id),
           ),
@@ -277,7 +297,7 @@ export class ConversationsService {
       const projects = await listProjectAccess(tx, actor);
       const rows = await tx.query<ConversationRow>(
         `SELECT c.*,${conversationRequirementTitleSql},${conversationFirstUserTitleSql},(SELECT t.state FROM app.ai_tasks t WHERE t.conversation_id=c.id AND t.owner_id=$1 AND t.state IN ('accepted','running','cancelling') ORDER BY t.created_at DESC,t.id DESC LIMIT 1) active_task_status
-        FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL
+        FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL AND ${hasConversationHistory}
         AND (($2 AND c.archived_at IS NOT NULL) OR (NOT $2 AND c.archived_at IS NULL))
         AND (c.project_id IS NULL OR c.project_id=ANY($3::uuid[]))
         ORDER BY ${options.archived ? 'c.archived_at DESC,c.id DESC' : 'c.updated_at DESC,c.id'} LIMIT 200`,
@@ -380,7 +400,7 @@ export class ConversationsService {
                 SELECT DISTINCT ON (task_id,payload->>'invocationId') task_id,payload FROM relevant
                 WHERE event_type='ai.tool' ORDER BY task_id,payload->>'invocationId',sequence DESC
               ), flags AS (
-                SELECT task_id,bool_or(payload->>'state' = 'failed' OR (NOT $4::boolean AND payload->>'state' = 'notDispatched')) has_failed_tools,
+                SELECT task_id,bool_or(payload->>'state' IN ('failed','notDispatched')) has_failed_tools,
                   bool_or(COALESCE(payload->>'unknownEffect','false')='true') has_unknown_tool_effects,
                   false has_context_reset FROM latest_tools GROUP BY task_id
                 UNION ALL
@@ -388,7 +408,7 @@ export class ConversationsService {
               ) SELECT task_id,bool_or(has_failed_tools) has_failed_tools,
                 bool_or(has_unknown_tool_effects) has_unknown_tool_effects,bool_or(has_context_reset) has_context_reset
                 FROM flags GROUP BY task_id`,
-              [pageTaskIds, actor.userId, id, options.viewV2 === true],
+              [pageTaskIds, actor.userId, id],
             )
           ).rows
         : [];
@@ -693,7 +713,7 @@ export class ConversationsService {
         JOIN app.requirement_participants rp ON rp.requirement_id=r.id AND rp.user_id=g.owner_id AND rp.active
          LEFT JOIN (
            SELECT c.requirement_id,count(*)::integer total FROM app.ai_conversations c
-           WHERE c.owner_id=$1 AND c.project_id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
+           WHERE c.owner_id=$1 AND c.project_id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL AND ${hasConversationHistory}
            GROUP BY c.requirement_id
          ) counts ON counts.requirement_id=g.requirement_id
         WHERE g.owner_id=$1 AND g.project_id=$2 AND NOT g.hidden AND g.archived_at IS NULL ORDER BY g.pinned_at DESC NULLS LAST,g.sort_order,g.requirement_id`,
@@ -810,9 +830,9 @@ export class ConversationsService {
       const projects = await listProjectAccess(tx, actor);
       const rows = await tx.query<ConversationRow>(
         `SELECT c.*,${conversationRequirementTitleSql},${conversationFirstUserTitleSql},(SELECT t.state FROM app.ai_tasks t WHERE t.conversation_id=c.id AND t.owner_id=$1 AND t.state IN ('accepted','running','cancelling') ORDER BY t.created_at DESC,t.id DESC LIMIT 1) active_task_status
-        FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL
+        FROM app.ai_conversations c WHERE c.owner_id=$1 AND c.deleted_at IS NULL AND ${hasConversationHistory}
         AND (c.project_id IS NULL OR c.project_id=ANY($4::uuid[]))
-        AND ($2='' OR position(lower($2) in lower(COALESCE(c.alias,c.default_title)))>0 OR EXISTS(SELECT 1 FROM app.ai_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND position(lower($2) in lower(m.content))>0))
+        AND ($2='' OR app.business_code(c.id)=upper($2) OR position(lower($2) in lower(COALESCE(c.alias,c.default_title)))>0 OR EXISTS(SELECT 1 FROM app.ai_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND position(lower($2) in lower(m.content))>0))
         ORDER BY c.updated_at DESC,c.id LIMIT $3`,
         [actor.userId, query, query ? 20 : 5, projects.map(({ id }) => id)],
       );
@@ -1015,6 +1035,28 @@ export class ConversationsService {
     raw: unknown,
     schedule?: { occurrenceId: string; claimToken: string },
   ) {
+    const submission = await this.#prepareSend(
+      actor,
+      conversationId,
+      raw,
+      schedule,
+    );
+    return this.#operations.execute(
+      actor,
+      'conversations.send',
+      submission.input.commandId,
+      { conversationId, input: submission.input },
+      submission.authorize,
+      submission.accept,
+    );
+  }
+
+  async #prepareSend(
+    actor: ActorContext,
+    conversationId: string,
+    raw: unknown,
+    schedule?: { occurrenceId: string; claimToken: string },
+  ) {
     const input = sendMessageInputSchema.parse(raw);
     if (input.accessMode) assertModelInputStructure(input.content);
     else assertSafeModelInput(input.content);
@@ -1048,12 +1090,9 @@ export class ConversationsService {
       input.accessMode,
       () => this.references.freeze(actor, input.references, conversationId),
     );
-    return this.#operations.execute(
-      actor,
-      'conversations.send',
-      input.commandId,
-      { conversationId, input },
-      async (tx) => {
+    return {
+      input,
+      authorize: async (tx: SqlExecutor) => {
         if (schedule) await assertNewWorkAllowed(tx, true);
         if (schedule)
           await authorizeScheduledOccurrence(
@@ -1093,7 +1132,7 @@ export class ConversationsService {
             );
         }
       },
-      async (tx) => {
+      accept: async (tx: SqlExecutor, initialRequirementId?: string | null) => {
         if (schedule)
           await authorizeScheduledOccurrence(
             tx,
@@ -1107,6 +1146,16 @@ export class ConversationsService {
           true,
         );
         let operationTarget = input.operationTarget;
+        if (
+          initialRequirementId &&
+          operationTarget?.projectId === conversation.project_id &&
+          !operationTarget?.requirementId
+        ) {
+          operationTarget = {
+            ...operationTarget,
+            requirementId: initialRequirementId,
+          };
+        }
         if (
           !schedule &&
           input.accessMode === 'full' &&
@@ -1281,7 +1330,7 @@ export class ConversationsService {
           status: 'accepted' as const,
         };
       },
-    );
+    };
   }
   async sendReceipt(
     actor: ActorContext,

@@ -1,3 +1,4 @@
+import { businessNumber, humanText } from './business-numbers';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Space, Tag, Typography } from 'antd';
 import {
@@ -49,16 +50,18 @@ export function ActionIntentCardView({
   return (
     <article
       className="conversation-action-card"
-      aria-label={(showingResult ? '变更结果：' : '操作确认：') + intent.title}
+      aria-label={
+        (showingResult ? '变更结果：' : '操作确认：') + humanText(intent.title)
+      }
       data-action-intent={intent.id}
       tabIndex={-1}
     >
       <header>
         <div className="conversation-action-title">
-          <Typography.Text strong>{intent.title}</Typography.Text>
+          <Typography.Text strong>{humanText(intent.title)}</Typography.Text>
           {intent.projectName && (
             <Typography.Text type="secondary">
-              {intent.projectName}
+              {humanText(intent.projectName)}
             </Typography.Text>
           )}
         </div>
@@ -77,17 +80,17 @@ export function ActionIntentCardView({
         </Tag>
       </header>
       <Typography.Paragraph className="conversation-action-summary">
-        {showingResult ? result.summary : intent.summary}
+        {humanText(showingResult ? result.summary : intent.summary)}
       </Typography.Paragraph>
       {showingResult && result.items.length > 0 && (
         <ul className="conversation-action-items" aria-label="逐项变更结果">
           {result.items.map((item, index) => (
             <li key={index}>
-              <span>{item.subject}</span>
-              <strong>{item.outcome}</strong>
+              <span>{humanText(item.subject)}</span>
+              <strong>{humanText(item.outcome)}</strong>
               {item.detail && (
                 <span className="conversation-action-item-detail">
-                  {item.detail}
+                  {humanText(item.detail)}
                 </span>
               )}
             </li>
@@ -98,7 +101,7 @@ export function ActionIntentCardView({
         <ul className="conversation-action-items" aria-label="本次变更对象">
           {targets.map((label, index) => (
             <li key={index}>
-              <span>{label}</span>
+              <span>{humanText(label)}</span>
             </li>
           ))}
         </ul>
@@ -109,15 +112,15 @@ export function ActionIntentCardView({
           <dl className="conversation-action-changes">
             {intent.changes.map((change, index) => (
               <div key={index}>
-                <dt>{change.label}</dt>
+                <dt>{humanText(change.label)}</dt>
                 <dd>
                   {change.before && (
                     <>
-                      <span>{change.before}</span>
+                      <span>{humanText(change.before)}</span>
                       <span aria-label="变更为"> → </span>
                     </>
                   )}
-                  <strong>{change.after ?? '移除'}</strong>
+                  <strong>{humanText(change.after ?? '移除')}</strong>
                 </dd>
               </div>
             ))}
@@ -127,7 +130,7 @@ export function ActionIntentCardView({
         <div className="conversation-action-scope">
           {intent.details.map((item, index) => (
             <span key={index}>
-              {item.label} · {item.value}
+              {humanText(item.label)} · {humanText(item.value)}
             </span>
           ))}
         </div>
@@ -167,8 +170,8 @@ export function ActionIntentCardView({
           </Space>
           {allowed && (
             <details className="conversation-action-chat-hint">
-              <summary>通过消息确认</summary>回复「确认 {intent.id.slice(0, 8)}
-              」
+              <summary>通过消息确认</summary>回复「确认{' '}
+              {businessNumber(intent.id)}」
             </details>
           )}
         </footer>

@@ -1,3 +1,4 @@
+import { humanText, businessNumber } from './business-numbers';
 import { useState } from 'react';
 import { Button, Empty, Modal, Segmented, Tooltip } from 'antd';
 import {
@@ -310,8 +311,10 @@ export function OverviewDistribution({
                 <span className={'night-kind ' + run.kind}>{run.kind}</span>
                 <span className="night-entry-text">
                   <strong title={run.name}>{run.name}</strong>
-                  <small title={run.runId + ' · ' + run.environment.name}>
-                    {run.runId.slice(0, 8)} · {run.environment.name}
+                  <small
+                    title={humanText(run.runId + ' · ' + run.environment.name)}
+                  >
+                    {businessNumber(run.runId)} · {run.environment.name}
                   </small>
                 </span>
                 <b>

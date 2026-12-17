@@ -1,3 +1,5 @@
+import { businessNumber, humanText } from './business-numbers';
+import { ActionEvidence } from './action-evidence';
 import { InlineNotice } from './inline-notice';
 import { createContext, useContext, useState } from 'react';
 import { Alert, Card, Collapse, Tag, Typography } from 'antd';
@@ -81,7 +83,7 @@ export function EvidenceGapList({ gaps }: { gaps: readonly Gap[] }) {
           )}
           {gap.assertionIds?.length ? (
             <span className="result-review-muted">
-              断言 {gap.assertionIds.join('、')}
+              断言 {humanText(gap.assertionIds.join('、'))}
             </span>
           ) : null}
           <p className="result-review-lines">{gap.reason}</p>
@@ -403,25 +405,29 @@ export function ResultUiSteps({
                     {!uniqueActual.length && <p>该步骤未单独记录实际观察。</p>}
                   </div>
                 </div>
-                {evidence.some((item) =>
-                  refs.has(item.manifest.localEvidenceId),
-                ) && (
-                  <>
+                {byAction ? (
+                  <ActionEvidence
+                    key={ordinal}
+                    content={content}
+                    ordinal={ordinal}
+                    evidence={evidence}
+                    onOpen={onOpen}
+                  />
+                ) : (
+                  <div
+                    className={
+                      imageReading ? 'result-step-evidence' : undefined
+                    }
+                  >
                     <h3>步骤证据</h3>
-                    <div
-                      className={
-                        imageReading ? 'result-step-evidence' : undefined
-                      }
-                    >
-                      <EvidenceGallery
-                        items={evidence.filter((item) =>
-                          refs.has(item.manifest.localEvidenceId),
-                        )}
-                        onOpen={onOpen}
-                        emptyText="该步骤没有关联文件"
-                      />
-                    </div>
-                  </>
+                    <EvidenceGallery
+                      items={evidence.filter((item) =>
+                        refs.has(item.manifest.localEvidenceId),
+                      )}
+                      onOpen={onOpen}
+                      emptyText="该步骤没有关联文件"
+                    />
+                  </div>
                 )}
                 <EvidenceGapList
                   gaps={(content.evidenceGaps ?? []).filter((gap) =>
@@ -461,7 +467,7 @@ export function ResultUiSteps({
                     冻结用例修订 ·{' '}
                     {scope.revisionNo
                       ? 'r' + scope.revisionNo
-                      : (scope.revisionId ?? '未记录修订')}
+                      : businessNumber(scope.revisionId, '未记录修订')}
                   </p>
                   {scope.preconditions.length > 0 && (
                     <div>
@@ -561,7 +567,7 @@ export function OverallObservation({
               label: '资料依据',
               children: (
                 <pre className="message-code">
-                  {JSON.stringify(content.basis, null, 2)}
+                  {humanText(JSON.stringify(content.basis, null, 2))}
                 </pre>
               ),
             },

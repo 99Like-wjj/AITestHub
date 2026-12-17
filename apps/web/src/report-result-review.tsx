@@ -1,3 +1,4 @@
+import { businessOptionLabel, publicLink } from './business-numbers';
 import { useEffect, useState } from 'react';
 
 import {
@@ -359,6 +360,7 @@ function ReportIssueDialog({
               <>
                 <Form.Item label="缺陷归属需求" required>
                   <Select
+                    labelRender={businessOptionLabel}
                     aria-label="缺陷归属需求"
                     showSearch={{ optionFilterProp: 'label' }}
                     value={requirementId}
@@ -377,6 +379,7 @@ function ReportIssueDialog({
                 </Form.Item>
                 <Form.Item label="需求版本（可选）">
                   <Select
+                    labelRender={businessOptionLabel}
                     aria-label="缺陷归属需求版本"
                     allowClear
                     value={requirementVersionId}
@@ -436,6 +439,7 @@ function ReportIssueDialog({
               </Form.Item>
               <Form.Item label="指派给" required>
                 <Select
+                  labelRender={businessOptionLabel}
                   aria-label="指派给"
                   showSearch={{ optionFilterProp: 'label' }}
                   value={assigneeId}
@@ -453,6 +457,7 @@ function ReportIssueDialog({
         ) : (
           <Form.Item label="已有缺陷" required>
             <Select
+              labelRender={businessOptionLabel}
               aria-label="已有缺陷"
               showSearch={{ optionFilterProp: 'label' }}
               value={issueId}
@@ -964,7 +969,7 @@ export function ReportResultReview({
         >
           {issues.map((issue) => (
             <article key={issue.id} className="report-linked-issue">
-              <a href={issueHref(issue.id)}>
+              <a href={publicLink(issueHref(issue.id))}>
                 {issue.number} · {issue.title}
               </a>
               <div>

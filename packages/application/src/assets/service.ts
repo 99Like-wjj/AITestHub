@@ -223,6 +223,7 @@ export class AssetService {
         id: string;
         title: string;
         archived: boolean;
+        business_number: string | null;
         version_id: string;
         version_no: number;
         material_lock_version_id: string | null;
@@ -232,7 +233,7 @@ export class AssetService {
         scenario_count: number;
         case_count: number;
       }>(
-        `SELECT r.id,r.title,r.archived_at IS NOT NULL archived,v.id version_id,v.version_no,
+        `SELECT r.id,r.title,r.business_number,r.archived_at IS NOT NULL archived,v.id version_id,v.version_no,
           r.material_lock_version_id,locked.version_no material_lock_version_no,r.material_locked_at,r.material_locked_by,
           count(a.id) FILTER(WHERE a.target_type='scenario')::integer scenario_count,
           count(a.id) FILTER(WHERE a.target_type='case')::integer case_count
@@ -255,6 +256,7 @@ export class AssetService {
           id: string;
           title: string;
           archived: boolean;
+          number: string | null;
           currentVersionId: string;
           materialLock: {
             versionId: string;
@@ -278,6 +280,7 @@ export class AssetService {
           requirement = {
             id: row.id,
             title: row.title,
+            number: row.business_number,
             archived: row.archived,
             currentVersionId: row.version_id,
             materialLock:
@@ -805,7 +808,27 @@ export class AssetService {
             })),
           });
         }
-        return uiCaseImportReceiptSchema.parse({ items });
+        const acceptedIds = items.flatMap((item) =>
+          item.status === 'accepted' ? [item.assetId] : [],
+        );
+        const numbers = await tx.query<{ id: string; code: string }>(
+          "SELECT id,code FROM app.business_numbers WHERE id=ANY($1::uuid[]) AND project_id=$2 AND category='UI'",
+          [acceptedIds, projectId],
+        );
+        const codes = new Map(numbers.rows.map((row) => [row.id, row.code]));
+        return uiCaseImportReceiptSchema.parse({
+          items: items.map((item) => {
+            if (item.status !== 'accepted') return item;
+            const caseNumber = codes.get(item.assetId);
+            if (!caseNumber)
+              throw new DomainError(
+                'INTERNAL_ERROR',
+                '未取得正式用例编号。',
+                500,
+              );
+            return { ...item, caseNumber };
+          }),
+        });
       },
       projectId,
     );

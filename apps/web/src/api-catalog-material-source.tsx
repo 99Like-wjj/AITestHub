@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Select } from 'antd';
 import { z } from 'zod';
@@ -136,6 +137,7 @@ export function ApiCatalogMaterialSource({
         <label className="api-catalog-form-field">
           <span>需求</span>
           <Select
+            labelRender={businessOptionLabel}
             showSearch
             optionFilterProp="label"
             disabled={locked}
@@ -150,6 +152,7 @@ export function ApiCatalogMaterialSource({
         <label className="api-catalog-form-field">
           <span>接口契约材料</span>
           <Select
+            labelRender={businessOptionLabel}
             disabled={locked}
             value={materialId ?? null}
             onChange={setMaterialId}

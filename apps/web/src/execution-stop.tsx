@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
 import { z } from 'zod';
@@ -196,7 +197,7 @@ export function ExecutionStopDialog({
       }
     >
       <h3>{target.name}</h3>
-      <p className="caption mt">轮次 {target.runId}</p>
+      <p className="caption mt">轮次 {businessNumber(target.runId)}</p>
       <p className="mt">
         停止不再启动后续用例。当前用例与清理按原策略收尾，不强制重跑、不重试请求或清理。
       </p>

@@ -1,3 +1,4 @@
+import { publicLink } from './business-numbers';
 import { Button, Popover, Space } from 'antd';
 import type { Asset } from '../../../packages/contracts/src/assets';
 import { requirementMaterialsHref } from './requirement-basis';
@@ -34,10 +35,12 @@ export function UiRequirementBasis({
                 key={id}
                 size="small"
                 type="link"
-                href={requirementMaterialsHref(
-                  scope.projectId,
-                  scope.requirementId,
-                  id,
+                href={publicLink(
+                  requirementMaterialsHref(
+                    scope.projectId,
+                    scope.requirementId,
+                    id,
+                  ),
                 )}
               >
                 查看资料快照 v{version}
@@ -46,9 +49,8 @@ export function UiRequirementBasis({
             <Button
               size="small"
               type="link"
-              href={requirementMaterialsHref(
-                scope.projectId,
-                scope.requirementId,
+              href={publicLink(
+                requirementMaterialsHref(scope.projectId, scope.requirementId),
               )}
             >
               查看当前需求资料

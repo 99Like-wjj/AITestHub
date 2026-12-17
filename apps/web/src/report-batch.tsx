@@ -1,3 +1,4 @@
+import { publicLink } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Skeleton, Table } from 'antd';
 import type { z } from 'zod';
@@ -182,7 +183,7 @@ export function ReportBatchActions({
   const results = new Map(receipt?.results.map((row) => [row.problemId, row]));
   function resultText(row: Receipt['results'][number]) {
     return row.issue ? (
-      <a href={issueHref(row.issue.id)}>
+      <a href={publicLink(issueHref(row.issue.id))}>
         {row.issue.number} ·{' '}
         {row.status === 'alreadyConfirmed' ? '已有缺陷' : '待认领'}
       </a>

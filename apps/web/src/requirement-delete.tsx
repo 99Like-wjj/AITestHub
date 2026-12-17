@@ -1,3 +1,4 @@
+import { publicLink } from './business-numbers';
 import type { z } from 'zod';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space } from 'antd';
@@ -518,7 +519,11 @@ export function RequirementDeleteDialog({
                         <li key={label}>
                           {label} · {count} 条{' '}
                           {href && (
-                            <Button type="link" size="small" href={href}>
+                            <Button
+                              type="link"
+                              size="small"
+                              href={publicLink(href)}
+                            >
                               查看{label}
                             </Button>
                           )}

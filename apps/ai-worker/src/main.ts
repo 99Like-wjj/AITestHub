@@ -1,3 +1,4 @@
+import { parseToolProfiles } from '../../../packages/model-adapters/src/index.js';
 import { FileCenterService } from '../../../packages/application/src/agent-workspace/file-center.js';
 import { createDatabaseFromEnvironment } from '../../../packages/persistence/src/config.js';
 import { createSandboxClientFromEnvironment } from '../../../packages/agent-runtime/src/environment.js';
@@ -33,6 +34,9 @@ import { assertModelProtocolCheckpoint } from '../../../packages/application/src
 
 async function main() {
   disableExternalTracing();
+  const toolProfiles = parseToolProfiles(
+    process.env.AITESTHUB_MODEL_TOOL_PROFILES,
+  );
   const database = await createDatabaseFromEnvironment();
   const controls = await ControlJournal.fromEnvironment(database);
   await controls.initialize();
@@ -99,6 +103,7 @@ async function main() {
     createConversationRunnerFactory(database, configuration, broker, {
       fileReader,
       officeSchedules,
+      toolProfiles,
       personalBusiness: {
         conversations: scheduledConversations,
         fileCenter: new FileCenterService(

@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { InlineNotice } from './inline-notice';
 import { useState, type ReactNode } from 'react';
 import { Button, Empty, Select, Space, Tabs, Tag } from 'antd';
@@ -323,6 +324,7 @@ export function UiCaseReader({
         <Space size={5} className="ui-case-revision-controls">
           {tools}
           <Select
+            labelRender={businessOptionLabel}
             aria-label="用例修订"
             size="small"
             popupMatchSelectWidth={false}

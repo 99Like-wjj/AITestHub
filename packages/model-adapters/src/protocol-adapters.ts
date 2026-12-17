@@ -1,3 +1,4 @@
+import { responseCallLimit, withinToolLimits } from './tool-limits.js';
 import { randomUUID } from 'node:crypto';
 import type { ModelProtocol } from '../../contracts/src/model-protocol.js';
 import { isWireModelName, resolveModelEndpoint } from './model-endpoint.js';
@@ -132,7 +133,7 @@ class TypedProtocolAdapter implements NativeModelAdapter {
   }
   #estimate(body: JsonObject, request: ModelRequest) {
     try {
-      return estimateModelBudget(body, {
+      const estimate = estimateModelBudget(body, {
         protocol: this.protocol,
         ...(this.#options.contextLimit === undefined
           ? {}
@@ -143,6 +144,9 @@ class TypedProtocolAdapter implements NativeModelAdapter {
           ? (this.#history.get(request.continuation)?.opaqueTokensReserve ?? 0)
           : 0,
       });
+      return withinToolLimits(body, this.#options.toolLimits)
+        ? estimate
+        : { ...estimate, fits: false };
     } catch (error: unknown) {
       if (error instanceof ModelImageBudgetError)
         throw new ModelAdapterError(
@@ -278,6 +282,8 @@ class TypedProtocolAdapter implements NativeModelAdapter {
           description: tool.description,
           parameters: tool.parameters,
         }));
+      if (request.tools?.length && this.#options.toolLimits?.parallel === false)
+        body.parallel_tool_calls = false;
       if (request.toolChoice)
         body.tool_choice =
           typeof request.toolChoice === 'string'
@@ -345,6 +351,13 @@ class TypedProtocolAdapter implements NativeModelAdapter {
                 request.toolChoice === 'required' ? 'any' : request.toolChoice,
             }
           : { type: 'tool', name: request.toolChoice.name };
+    if (request.tools?.length && this.#options.toolLimits?.parallel === false)
+      body.tool_choice = {
+        ...(typeof body.tool_choice === 'object' && body.tool_choice
+          ? body.tool_choice
+          : { type: 'auto' }),
+        disable_parallel_tool_use: true,
+      };
     if (request.reasoningEffort === 'none')
       body.thinking = { type: 'disabled' };
     const output: JsonObject = {};
@@ -430,7 +443,7 @@ class TypedProtocolAdapter implements NativeModelAdapter {
     }
     if (
       new Set(calls.map((call) => call.id)).size !== calls.length ||
-      calls.length > 64
+      calls.length > responseCallLimit(this.#options.toolLimits)
     )
       throw bad();
     const finish =

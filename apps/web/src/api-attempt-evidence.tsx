@@ -1,3 +1,4 @@
+import { humanText, publicLink } from './business-numbers';
 import { useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -153,10 +154,10 @@ export function ApiAttemptEvidence({
 
   async function copyEvidence(text: string, label: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(humanText(text));
       void message.success(`已复制${label}。`);
     } catch {
-      setCopyFallback(text);
+      setCopyFallback(humanText(text));
     }
   }
   function copyRequest() {
@@ -260,7 +261,7 @@ export function ApiAttemptEvidence({
                 {response.errorCode && (
                   <Alert type="info" showIcon title={response.errorCode} />
                 )}
-                <pre className="message-code">{responseText}</pre>
+                <pre className="message-code">{humanText(responseText)}</pre>
                 {fields.length > 0 && (
                   <Button
                     block
@@ -275,7 +276,7 @@ export function ApiAttemptEvidence({
                 <details>
                   <summary>安全响应头</summary>
                   <pre className="message-code">
-                    {JSON.stringify(response.headers, null, 2)}
+                    {humanText(JSON.stringify(response.headers, null, 2))}
                   </pre>
                 </details>
                 {Boolean(response.cookieSummary?.length) && (
@@ -309,14 +310,14 @@ export function ApiAttemptEvidence({
                       复制脱敏请求
                     </Button>
                     {catalogDraftHref && (
-                      <Button size="small" href={catalogDraftHref}>
+                      <Button size="small" href={publicLink(catalogDraftHref)}>
                         保存为接口草稿
                       </Button>
                     )}
                   </Space>
                 )}
                 <pre className="message-code">
-                  {JSON.stringify(attempt.request_safe, null, 2)}
+                  {humanText(JSON.stringify(attempt.request_safe, null, 2))}
                 </pre>
               </div>
             ),
@@ -334,7 +335,7 @@ export function ApiAttemptEvidence({
                     {entry.message}
                     {entry.comparison && (
                       <pre className="message-code">
-                        {JSON.stringify(entry.comparison, null, 2)}
+                        {humanText(JSON.stringify(entry.comparison, null, 2))}
                       </pre>
                     )}
                   </li>
@@ -349,7 +350,7 @@ export function ApiAttemptEvidence({
             label: '提取',
             children: (
               <pre className="message-code">
-                {JSON.stringify(attempt.extractions_safe, null, 2)}
+                {humanText(JSON.stringify(attempt.extractions_safe, null, 2))}
               </pre>
             ),
           },

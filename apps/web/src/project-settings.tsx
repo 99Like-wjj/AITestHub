@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { nightTablePagination } from './table-pagination';
 import { DirectoryAccount, DirectoryAccountStatus } from './directory-account';
 import { EditorDrawer } from './editor-drawer';
@@ -126,6 +127,7 @@ function UserPicker({
   return (
     <>
       <Select
+        labelRender={businessOptionLabel}
         {...(id === undefined ? {} : { id })}
         aria-label="搜索注册账号"
         {...(multiple ? { mode: 'multiple' as const } : {})}
@@ -884,7 +886,7 @@ function DeleteProjectDialog({
             }
             description={
               preview.canDelete
-                ? '项目 UUID、创建审计和不可变历史继续保留。'
+                ? '项目编号、创建审计和不可变历史继续保留。'
                 : preview.blockers.join('；')
             }
           />
@@ -963,7 +965,7 @@ export function PlatformProjects({
     ? projects.filter(
         (project) =>
           project.name.toLocaleLowerCase().includes(keyword) ||
-          project.id.toLocaleLowerCase().includes(keyword),
+          businessNumber(project.id).toLocaleLowerCase().includes(keyword),
       )
     : projects;
   return (
@@ -1021,7 +1023,7 @@ export function PlatformProjects({
                   }
                   description={
                     keyword && projects.length
-                      ? '请调整项目名称或 UUID 关键词。'
+                      ? '请调整项目名称或编号 关键词。'
                       : '创建项目后即可继续。'
                   }
                   icon={<AppIcon name="folder-closed" />}
@@ -1037,8 +1039,11 @@ export function PlatformProjects({
                   <strong tabIndex={0} title={p.name}>
                     {p.name}
                   </strong>
-                  <Typography.Text copyable={{ text: p.id }} title={p.id}>
-                    {p.id.slice(0, 4)}…{p.id.slice(-4)}
+                  <Typography.Text
+                    copyable={{ text: businessNumber(p.id) }}
+                    title={businessNumber(p.id)}
+                  >
+                    {businessNumber(p.id)}
                   </Typography.Text>
                 </div>
               ),

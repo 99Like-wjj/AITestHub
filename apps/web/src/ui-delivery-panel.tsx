@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -42,7 +43,8 @@ function rows(data: Status, titles: Map<string, string>): Row[] {
       return page.items.map((item) => ({
         key: item.runItemId,
         label:
-          titles.get(item.runItemId) ?? `范围项 ${item.runItemId.slice(0, 8)}`,
+          titles.get(item.runItemId) ??
+          `范围项 ${businessNumber(item.runItemId)}`,
         state: (
           {
             reported: '已收到明细',
@@ -57,7 +59,7 @@ function rows(data: Status, titles: Map<string, string>): Row[] {
     case 'files':
       return page.items.map((item) => ({
         key: item.fileId,
-        label: `${item.source === 'sourceJson' ? '原JSON' : item.source === 'both' ? '证据及原JSON' : '证据文件'} · ${item.fileId.slice(0, 8)}`,
+        label: `${item.source === 'sourceJson' ? '原JSON' : item.source === 'both' ? '证据及原JSON' : '证据文件'} · ${businessNumber(item.fileId)}`,
         state: (
           {
             pending: '待上传',
@@ -73,7 +75,7 @@ function rows(data: Status, titles: Map<string, string>): Row[] {
     case 'batches':
       return page.items.map((item) => ({
         key: item.id,
-        label: `接收批次 ${item.batchId.slice(0, 12)}`,
+        label: `接收批次 ${businessNumber(item.id)}`,
         state: '已有原回执',
         detail: date(item.receivedAt),
         ...(item.sourceFileId ? { fileId: item.sourceFileId } : {}),
@@ -99,7 +101,8 @@ function rows(data: Status, titles: Map<string, string>): Row[] {
       return page.items.map((item) => ({
         key: item.id,
         label:
-          titles.get(item.runItemId) ?? `范围项 ${item.runItemId.slice(0, 8)}`,
+          titles.get(item.runItemId) ??
+          `范围项 ${businessNumber(item.runItemId)}`,
         state: (
           {
             pending: '尚未完整组装',
@@ -308,7 +311,7 @@ export function UiDeliveryPanel({
                       <span>{row.detail}</span>
                       {row.fileId && (
                         <a
-                          href={`/api/v1/files/${row.fileId}/content`}
+                          href={`/api/v1/files/${businessNumber(row.fileId)}/content`}
                           download
                         >
                           下载原件

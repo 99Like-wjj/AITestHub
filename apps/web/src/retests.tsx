@@ -1,3 +1,10 @@
+import {
+  businessOptionLabel,
+  humanText,
+  businessNumber,
+  resolveBusinessNumber,
+  publicLink,
+} from './business-numbers';
 import { nightTablePagination } from './table-pagination';
 import { useCopyFeedback } from './use-copy-feedback';
 import { InlineNotice } from './inline-notice';
@@ -68,19 +75,24 @@ function RetestReceiptLookup({
   projectId: string;
   initialId?: string;
 }) {
-  const [id, setId] = useState(initialId ?? '');
+  const [id, setId] = useState(businessNumber(initialId, ''));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [receipt, setReceipt] = useState<StartReceipt | null>(null);
   const generation = useRef(0);
   async function load() {
-    const parsed = idSchema.safeParse(id);
+    const epoch = ++generation.current;
+    const parsed = idSchema.safeParse(
+      /^SUB-/i.test(id.trim())
+        ? await resolveBusinessNumber(id).catch(() => null)
+        : null,
+    );
+    if (epoch !== generation.current) return;
     if (!parsed.success) {
-      setError('请输入有效的原开始提交 UUID。');
+      setError('请输入有效的原开始提交编号。');
       return;
     }
-    const epoch = ++generation.current;
     setLoading(true);
     setError(undefined);
     setStatus(undefined);
@@ -113,9 +125,9 @@ function RetestReceiptLookup({
       description="用原开始提交标识核对服务端状态和对应的执行轮次。"
     >
       <RecoveryQueryForm onFinish={() => void load()}>
-        <Form.Item label="原提交 ID">
+        <Form.Item label="原提交编号">
           <Input
-            aria-label="原接口复测提交ID"
+            aria-label="原接口复测提交编号"
             value={id}
             disabled={loading}
             onChange={(event) => {
@@ -125,7 +137,7 @@ function RetestReceiptLookup({
               setReceipt(null);
             }}
             autoComplete="off"
-            placeholder="输入原记录标识"
+            placeholder="输入SUB 编号"
           />
         </Form.Item>
         <Form.Item className="recovery-query-submit">
@@ -138,10 +150,14 @@ function RetestReceiptLookup({
       {status && <Typography.Text>原操作账本状态：{status}</Typography.Text>}
       {receipt && (
         <InlineNotice
-          title={`原轮次 ${receipt.runId} · 初始回执 prepared`}
+          title={humanText(`原轮次 ${receipt.runId} · 初始回执 prepared`)}
           description="仅表示已准备，执行状态及报告需按原轮次读取。"
           action={
-            <a href={`/#reports?projectId=${projectId}&runId=${receipt.runId}`}>
+            <a
+              href={publicLink(
+                `/#reports?projectId=${projectId}&runId=${receipt.runId}`,
+              )}
+            >
               查看原轮次状态
             </a>
           }
@@ -163,7 +179,7 @@ export function RetestScopeView({
   const issueNames = new Map(
     issues.map((row) => [row.id, row.number + ' · ' + row.title]),
   );
-  const issueLabel = (id: string) => issueNames.get(id) ?? id;
+  const issueLabel = (id: string) => issueNames.get(id) ?? businessNumber(id);
   const [subsetConfirmed, setSubsetConfirmed] = useState(false);
   const [error, setError] = useState<string>();
   const [copied, markCopied] = useCopyFeedback();
@@ -279,13 +295,17 @@ export function RetestScopeView({
           {
             key: 'id',
             label: '固定准备范围',
-            children: preparation.preparationId,
+            children: businessNumber(preparation.preparationId),
           },
-          { key: 'rev', label: '准备修订', children: preparation.revisionId },
+          {
+            key: 'rev',
+            label: '准备修订',
+            children: businessNumber(preparation.revisionId),
+          },
           {
             key: 'creator',
             label: '原创建人',
-            children: preparation.createdBy,
+            children: businessNumber(preparation.createdBy),
           },
           { key: 'time', label: '创建时间', children: preparation.createdAt },
         ]}
@@ -331,8 +351,9 @@ export function RetestScopeView({
         >
           <Space direction="vertical" style={{ width: '100%' }}>
             <Typography.Text>
-              固定分组 {group.groupId} · 环境修订 {group.environment.revisionId}{' '}
-              · 产品构建 {group.productBuild ?? '未指定'}
+              固定分组 {businessNumber(group.groupId)} · 环境修订{' '}
+              {businessNumber(group.environment.revisionId)} · 产品构建{' '}
+              {group.productBuild ?? '未指定'}
             </Typography.Text>
             <Typography.Text>{group.context.label}</Typography.Text>
             <div>
@@ -344,7 +365,9 @@ export function RetestScopeView({
             <Typography.Text type="secondary">
               来源执行：
               {group.context.sourceRunIds.length
-                ? group.context.sourceRunIds.join('、')
+                ? group.context.sourceRunIds
+                    .map((id) => businessNumber(id))
+                    .join('、')
                 : '无可追溯原执行，按人工映射准备'}
             </Typography.Text>
             <Table
@@ -358,8 +381,16 @@ export function RetestScopeView({
                   render: (_, row) => row.scenario?.title ?? '独立单接口用例',
                 },
                 { title: '用例', render: (_, row) => row.content.title },
-                { title: '批准快照', dataIndex: 'approvalSnapshotId' },
-                { title: '需求版本', dataIndex: 'requirementVersionId' },
+                {
+                  title: '批准快照',
+                  dataIndex: 'approvalSnapshotId',
+                  render: (value: string | null) => businessNumber(value, '—'),
+                },
+                {
+                  title: '需求版本',
+                  dataIndex: 'requirementVersionId',
+                  render: (value: string | null) => businessNumber(value, '—'),
+                },
                 {
                   title: '关联缺陷',
                   render: (_, row) => row.issueIds.map(issueLabel).join('、'),
@@ -373,7 +404,9 @@ export function RetestScopeView({
                   onClick={() => {
                     void navigator.clipboard
                       .writeText(
-                        `AITestHub 本地 UI 复测范围\nprojectId=${project.id}\npreparationId=${preparation.preparationId}\ngroupId=${group.groupId}\nsourceType=retestPreparation\nsourceRevisionId=${group.groupId}\n固定用例=${group.items.map((row) => row.caseId).join(',')}\n缺口=${JSON.stringify(preparation.missingRequirements)}`,
+                        humanText(
+                          `AITestHub 本地 UI 复测范围\nprojectId=${project.id}\npreparationId=${preparation.preparationId}\ngroupId=${group.groupId}\nsourceType=retestPreparation\nsourceRevisionId=${group.groupId}\n固定用例=${group.items.map((row) => row.caseId).join(',')}\n缺口=${JSON.stringify(preparation.missingRequirements)}`,
+                        ),
                       )
                       .then(() => markCopied(group.groupId))
                       .catch((failure: unknown) =>
@@ -422,8 +455,8 @@ export function RetestScopeView({
               description="只采用原固定批准范围，不按最新草稿漂移；请求和清理不自动重试，不因本次复测通过自动关闭缺陷。"
             />
             <Typography.Paragraph>
-              分组 {preview.group.groupId} · 摘要 {preview.scopeDigest} ·
-              固定用例 {preview.group.items.length} 条
+              分组 {businessNumber(preview.group.groupId)} · 摘要{' '}
+              {preview.scopeDigest} · 固定用例 {preview.group.items.length} 条
             </Typography.Paragraph>
             <Table
               rowKey="caseId"
@@ -431,7 +464,11 @@ export function RetestScopeView({
               dataSource={preview.group.items}
               columns={[
                 { title: '用例', render: (_, row) => row.content.title },
-                { title: '固定批准', dataIndex: 'approvalSnapshotId' },
+                {
+                  title: '固定批准',
+                  dataIndex: 'approvalSnapshotId',
+                  render: (value: string | null) => businessNumber(value, '—'),
+                },
                 {
                   title: '关联缺陷',
                   render: (_, row) => row.issueIds.map(issueLabel).join('、'),
@@ -453,7 +490,9 @@ export function RetestScopeView({
                   type="warning"
                   showIcon
                   title="此固定分组存在未结束轮次"
-                  description={preview.existingRunIds.join('、')}
+                  description={preview.existingRunIds
+                    .map((id) => businessNumber(id))
+                    .join('、')}
                 />
                 <Checkbox
                   checked={overlapConfirmed}
@@ -492,7 +531,9 @@ export function RetestScopeView({
 
                 action={
                   <a
-                    href={`/#reports?projectId=${project.id}&runId=${receipt.runId}`}
+                    href={publicLink(
+                      `/#reports?projectId=${project.id}&runId=${receipt.runId}`,
+                    )}
                   >
                     查看原轮次实时状态/报告
                   </a>
@@ -502,7 +543,9 @@ export function RetestScopeView({
             {command.uncertain && (
               <Typography.Paragraph>
                 <a
-                  href={`/#issues?projectId=${project.id}&retestCommandId=${command.commandId}`}
+                  href={publicLink(
+                    `/#issues?projectId=${project.id}&retestCommandId=${command.commandId}`,
+                  )}
                 >
                   保留此回执查询链接
                 </a>
@@ -785,6 +828,7 @@ export function RetestPreparationDialog({
                       />
                     </Space>
                     <Select
+                      labelRender={businessOptionLabel}
                       aria-label={`${issue.number} 明确环境`}
                       style={{ width: '100%' }}
                       value={row.environmentId}
@@ -809,6 +853,7 @@ export function RetestPreparationDialog({
                       }
                     />
                     <Select
+                      labelRender={businessOptionLabel}
                       aria-label={`${issue.number} 需求版本`}
                       style={{ width: '100%' }}
                       value={row.requirementVersionId}
@@ -822,7 +867,7 @@ export function RetestPreparationDialog({
                         )?.versions ?? []
                       ).map((value) => ({
                         value: value.id,
-                        label: `v${value.versionNo} · ${value.id}`,
+                        label: `v${value.versionNo} · ${businessNumber(value.id)}`,
                       }))}
                       onChange={(requirementVersionId: string | undefined) =>
                         update(issue.id, {
@@ -833,6 +878,7 @@ export function RetestPreparationDialog({
                       }
                     />
                     <Select
+                      labelRender={businessOptionLabel}
                       aria-label={`${issue.number} 明确映射范围`}
                       mode="multiple"
                       style={{ width: '100%' }}
@@ -972,8 +1018,16 @@ export function RetestHistory({
                 </Button>
               ),
             },
-            { title: '准备ID', dataIndex: 'id' },
-            { title: '原创建人', dataIndex: 'createdBy' },
+            {
+              title: '准备ID',
+              dataIndex: 'id',
+              render: (value: string | null) => businessNumber(value, '—'),
+            },
+            {
+              title: '原创建人',
+              dataIndex: 'createdBy',
+              render: (value: string | null) => businessNumber(value, '—'),
+            },
             { title: '时间', dataIndex: 'createdAt' },
           ]}
         />

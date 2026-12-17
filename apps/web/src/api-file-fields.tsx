@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Input, Select } from 'antd';
 import {
@@ -138,6 +139,7 @@ export function ApiBinaryFields({
       <label className="field-label">
         已验证的项目原文件
         <Select
+          labelRender={businessOptionLabel}
           value={fileResourceId || null}
           loading={selection.loading || selection.checking}
           disabled={locked}

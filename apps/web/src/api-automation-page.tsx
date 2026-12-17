@@ -1,4 +1,10 @@
 import {
+  businessOptionLabel,
+  businessNumber,
+  routeLocation,
+  publicLink,
+} from './business-numbers';
+import {
   useLibraryRead,
   useLibraryPaging,
   ApiLibraryResults,
@@ -130,7 +136,7 @@ function modulePage(
 }
 
 function routeState(projectId: string) {
-  const url = new URLSearchParams(window.location.hash.split('?')[1]);
+  const url = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const scoped = !url.has('projectId') || url.get('projectId') === projectId;
   const create = url.get('create');
   const debugRun = uuid(url.get('debugRunId'));
@@ -640,7 +646,7 @@ export function ApiAutomationPage({
   };
   function navigate(options: Record<string, string> = {}) {
     const hash = `#api-regression?${new URLSearchParams({ projectId: project.id, ...options })}`;
-    if (hash !== window.location.hash) onNavigate(hash);
+    if (hash !== routeLocation.hash) onNavigate(hash);
   }
   function openCase(
     id: string,
@@ -649,7 +655,7 @@ export function ApiAutomationPage({
     pane?: 'history' | 'revisions',
   ) {
     if (browsing) {
-      lastList.current = location.hash || '#api-regression?folder=all';
+      lastList.current = routeLocation.hash || '#api-regression?folder=all';
       paging.remember(id);
     }
     requestNavigation(() =>
@@ -721,7 +727,7 @@ export function ApiAutomationPage({
     const owner = navigation.find((item) =>
       item.versionIds.includes(chosen?.requirementVersionId ?? ''),
     );
-    lastList.current = location.hash;
+    lastList.current = routeLocation.hash;
     setCreating(undefined);
     setSeed(value);
     navigate({
@@ -790,7 +796,9 @@ export function ApiAutomationPage({
         label: '需求资料',
         run: () =>
           requestNavigation(() => {
-            location.href = requirementMaterialsHref(project.id, owner.id);
+            location.href = publicLink(
+              requirementMaterialsHref(project.id, owner.id),
+            );
           }),
       });
       menu.push({
@@ -831,7 +839,7 @@ export function ApiAutomationPage({
       menu.push({
         label: '诊断记录',
         run: () => {
-          lastList.current = location.hash;
+          lastList.current = routeLocation.hash;
           paging.remember(caseId);
           navigate({ caseId, history: '1', view: 'workbench' });
         },
@@ -854,10 +862,15 @@ export function ApiAutomationPage({
       {!browsing ? (
         <StandaloneWorkbenchHeader
           title={diagnosticOnly ? '接口请求调试' : '接口用例构建'}
-          projectName={[project.name, active?.title]
-            .filter(Boolean)
-            .join(' / ')}
-          backLabel={diagnosticOnly ? '返回接口目录' : '返回自动化目录'}
+          projectName={project.name}
+          objectLabel={
+            active
+              ? [businessNumber(active.id, ''), active.title]
+                  .filter(Boolean)
+                  .join(' · ')
+              : ''
+          }
+          backLabel={diagnosticOnly ? '接口目录' : '自动化目录'}
           onBack={() =>
             requestNavigation(() => {
               if (diagnosticOnly) {
@@ -990,10 +1003,13 @@ export function ApiAutomationPage({
           <div className="row wrap">
             {tester && (
               <Button
-                href={
+                href={publicLink(
                   '#plans?' +
-                  new URLSearchParams({ projectId: project.id, create: 'API' })
-                }
+                    new URLSearchParams({
+                      projectId: project.id,
+                      create: 'API',
+                    }),
+                )}
                 icon={<CalendarOutlined />}
               >
                 创建接口计划
@@ -1214,7 +1230,11 @@ export function ApiAutomationPage({
                   )}
                 </div>
                 {ownerId && !route.snapshot && (
-                  <Button href={requirementMaterialsHref(project.id, ownerId)}>
+                  <Button
+                    href={publicLink(
+                      requirementMaterialsHref(project.id, ownerId),
+                    )}
+                  >
                     需求资料
                   </Button>
                 )}
@@ -1468,7 +1488,9 @@ export function ApiAutomationPage({
             projectId={project.id}
             restoration={route.restore}
             onClose={() => {
-              const query = new URLSearchParams(location.hash.split('?')[1]);
+              const query = new URLSearchParams(
+                routeLocation.hash.split('?')[1],
+              );
               query.delete('debugRunId');
               query.delete('debugCommandId');
               onNavigate('#api-regression?' + query);
@@ -1730,6 +1752,7 @@ function SceneDialog({
         <label className="api-catalog-form-field">
           <span>关联需求（可选）</span>
           <Select
+            labelRender={businessOptionLabel}
             allowClear
             showSearch
             optionFilterProp="label"
@@ -1751,6 +1774,7 @@ function SceneDialog({
           <label className="api-catalog-form-field">
             <span>所属模块</span>
             <Select
+              labelRender={businessOptionLabel}
               value={selectedModule?.id ?? null}
               placeholder="选择模块"
               disabled={disabled}
@@ -1769,7 +1793,11 @@ function SceneDialog({
           <p className="caption">所属模块 · {scene.module.title}</p>
         )}
         {requirementId && (
-          <Button href={requirementMaterialsHref(projectId, requirementId)}>
+          <Button
+            href={publicLink(
+              requirementMaterialsHref(projectId, requirementId),
+            )}
+          >
             查看当前需求资料
           </Button>
         )}

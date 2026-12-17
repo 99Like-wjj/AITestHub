@@ -1,3 +1,4 @@
+import { businessNumber, routeLocation } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd';
 import { receiptCloseResultSchema } from '../../../packages/contracts/src/base';
@@ -187,7 +188,7 @@ export function IdentityCommandRecovery({ userId }: { userId: string }) {
               {record.operation === 'requirements.collaboration'
                 ? '需求协作保存'
                 : '对话发送'}{' '}
-              · <span className="mono">{record.commandId}</span>
+              · <span className="mono">{businessNumber(record.commandId)}</span>
             </span>
             <Button
               size="small"
@@ -212,7 +213,7 @@ export function IdentityCommandRecovery({ userId }: { userId: string }) {
             <Button
               size="small"
               onClick={() => {
-                window.location.hash =
+                routeLocation.hash =
                   record.operation === 'requirements.collaboration'
                     ? `requirements?projectId=${record.projectId}&requirementId=${record.targetId}`
                     : `workspace?conversationId=${record.targetId}`;

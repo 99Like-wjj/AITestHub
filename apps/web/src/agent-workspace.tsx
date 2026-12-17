@@ -1,3 +1,4 @@
+import { businessNumber, publicLink } from './business-numbers';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -292,8 +293,13 @@ export function AgentWorkspace({ conversationId }: { conversationId: string }) {
                   <span>基于版本 {version.provenance.baseRevision}</span>
                 ) : null}
                 {version.provenance.messageId ? (
-                  <a href={`#workspace?conversationId=${conversationId}`}>
-                    查看对应对话消息 {version.provenance.messageId}
+                  <a
+                    href={publicLink(
+                      `#workspace?conversationId=${conversationId}`,
+                    )}
+                  >
+                    查看对应对话消息{' '}
+                    {businessNumber(version.provenance.messageId)}
                   </a>
                 ) : null}
                 <Space>

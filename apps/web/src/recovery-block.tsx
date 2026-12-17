@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { useId, type ReactNode } from 'react';
 import { Drawer, Form, type FormProps } from 'antd';
 import { StatusTag } from './semantic-status';
@@ -39,7 +40,9 @@ export function RecoveryBlock({
             <div className="recovery-block-description">{description}</div>
           )}
           {reference && (
-            <code className="recovery-block-reference">{reference}</code>
+            <code className="recovery-block-reference">
+              {humanText(reference)}
+            </code>
           )}
         </div>
         {actions && <div className="recovery-block-actions">{actions}</div>}

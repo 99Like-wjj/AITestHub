@@ -1224,7 +1224,7 @@ const catalogFilter = ` WHERE n.project_id=$1 AND n.kind='interface' AND ($2::bo
   AND ($3::text IS NULL OR n.method=$3) AND ($4::text IS NULL OR r.definition->>'status'=$4)
   AND ($5::text IS NULL OR (r.definition->'tags') ? $5)
   AND ($6::text='' OR strpos(lower(concat_ws(' ',m.title,f.title,n.title,r.definition->>'path',n.service_key,n.method,
-    n.id::text,array_to_string(ARRAY(SELECT jsonb_array_elements_text(r.definition->'tags')),' '))), lower($6))>0)`;
+    app.business_code(n.id),array_to_string(ARRAY(SELECT jsonb_array_elements_text(r.definition->'tags')),' '))), lower($6))>0)`;
 const catalogRelations =
   ` FROM app.api_catalog_nodes n JOIN app.api_interface_revisions r
   ON r.project_id=n.project_id AND r.node_id=n.id AND r.id=n.current_revision_id` +

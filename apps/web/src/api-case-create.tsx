@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { Form, Input, Select } from 'antd';
 import { useState } from 'react';
 import type { ApiProjectScenario } from '../../../packages/contracts/src/api-automation';
@@ -72,6 +73,7 @@ export function CaseCreateDrawer({
             extra={!scenes.length ? '请先在自动化目录中创建场景。' : undefined}
           >
             <Select
+              labelRender={businessOptionLabel}
               aria-label="所属场景"
               value={selected?.id}
               placeholder="选择项目场景或需求下的场景"

@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import type { z } from 'zod';
 import {
   multipartMaxFileBytes,
@@ -83,6 +84,7 @@ export function ApiMultipartFields({
             </div>
             {part.kind === 'file' ? (
               <Select
+                labelRender={businessOptionLabel}
                 aria-label={'Multipart 项目文件 ' + (index + 1)}
                 placeholder="搜索已登记的同项目文件"
                 value={part.fileResourceId || undefined}

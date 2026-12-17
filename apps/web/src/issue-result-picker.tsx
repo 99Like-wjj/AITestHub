@@ -1,3 +1,4 @@
+import { businessOptionLabel } from './business-numbers';
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, Select, Skeleton, Space } from 'antd';
 import type { z } from 'zod';
@@ -173,6 +174,7 @@ export function IssueResultPicker({
           />
           <Space wrap>
             <Select<string | null>
+              labelRender={businessOptionLabel}
               aria-label="执行结果所属需求"
               placeholder="项目内所有需求"
               allowClear

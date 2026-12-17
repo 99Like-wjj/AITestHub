@@ -1,3 +1,5 @@
+import { executionProgress } from '../../../packages/contracts/src/execution-progress';
+import { businessNumber, routeLocation } from './business-numbers';
 import { useEffect, useRef, useState } from 'react';
 import { MoreOutlined } from '@ant-design/icons';
 import { Alert, Button, Checkbox, Dropdown, Select, Typography } from 'antd';
@@ -49,9 +51,9 @@ const cleanup: Record<ExecutionRecord['cleanupState'], string> = {
 };
 const counts = (value: string | number) =>
   BigInt(value).toLocaleString('zh-CN');
-function progress(row: ExecutionRecord) {
+function progress(row: ExecutionRecord, value: number) {
   const denominator = BigInt(row.totalItems),
-    done = BigInt(row.completedItems);
+    done = BigInt(value);
   return denominator === 0n
     ? 0
     : Number(
@@ -72,21 +74,21 @@ export function ExecutionRecords({
   project: Project;
   userId: string;
   refreshKey: number;
-  onReport: (id: string, snapshot?: boolean) => void;
+  onReport: (id: string, snapshot?: boolean, notExecuted?: boolean) => void;
   onExport: (id: string) => void;
   exporting: boolean;
   onViewPlans: () => void;
   onRun: (id: string, delivery?: boolean) => void;
 }) {
   const [kind, setKind] = useState<'all' | 'UI' | 'API'>(() => {
-    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    const params = new URLSearchParams(routeLocation.hash.split('?')[1]);
     const value = params.has('attention') ? null : params.get('kind');
     return value === 'API' || value === 'UI' ? value : 'all';
   });
   const [origin, setOrigin] = useState<'formal' | 'archive'>('formal');
   const [attention, setAttention] = useState<'pending' | 'check' | undefined>(
     () => {
-      const value = new URLSearchParams(window.location.hash.split('?')[1]).get(
+      const value = new URLSearchParams(routeLocation.hash.split('?')[1]).get(
         'attention',
       );
       return value === 'pending' || value === 'check' ? value : undefined;
@@ -453,7 +455,7 @@ export function ExecutionRecords({
             <div className="row wrap" key={record.commandId}>
               <span className="grow caption">
                 原平台进度关闭待核对 · {record.items.length} 项 ·{' '}
-                {record.commandId}
+                {businessNumber(record.commandId)}
               </span>
               <Button
                 size="small"
@@ -476,7 +478,7 @@ export function ExecutionRecords({
           {pendingStops.map((record) => (
             <div className="row wrap" key={record.commandId}>
               <span className="grow caption">
-                原接口停止操作待核对 · {record.commandId}
+                原接口停止操作待核对 · {businessNumber(record.commandId)}
               </span>
               <Button
                 size="small"
@@ -561,6 +563,15 @@ export function ExecutionRecords({
           {data.records.map((row) => {
             const statistics = row.statistics?.[mode];
             const reportId = row.reportId;
+            const skipped = row.statistics?.reported.notExecuted;
+            const progressInfo = executionProgress({
+              state: row.state,
+              totalItems: row.totalItems,
+              reportedItems: row.reportedItems,
+              notExecutedItems: skipped,
+              lastProgressItems:
+                row.kind === 'API' ? row.completedItems : row.lastProgressItems,
+            });
             const planId = row.planId;
             const showDetails = expanded === row.runId;
             function openDelivery() {
@@ -635,10 +646,23 @@ export function ExecutionRecords({
                   </span>
                   <div>
                     <ExecutionStateTag state={row.state} />
-                    <small>
-                      已完成 {counts(row.completedItems)}/
-                      {counts(row.totalItems)}
-                    </small>
+                    <small>{progressInfo.label}</small>
+                    {progressInfo.lastReported && (
+                      <small>{progressInfo.lastReported}</small>
+                    )}
+                    {!!skipped &&
+                      (reportId ? (
+                        <button
+                          className="night-name"
+                          type="button"
+                          title="查看本轮未执行原因"
+                          onClick={() => onReport(reportId, false, true)}
+                        >
+                          未执行 {counts(skipped)}
+                        </button>
+                      ) : (
+                        <small>未执行 {counts(skipped)}</small>
+                      ))}
                     {row.progressClosedAt ? (
                       <small>平台进度已关闭</small>
                     ) : (
@@ -646,11 +670,15 @@ export function ExecutionRecords({
                         className="progress mt"
                         role="progressbar"
                         aria-label={`${row.name}执行进度`}
-                        aria-valuenow={progress(row)}
+                        aria-valuenow={progress(row, progressInfo.count ?? 0)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                       >
-                        <span style={{ width: `${progress(row)}%` }} />
+                        <span
+                          style={{
+                            width: `${progress(row, progressInfo.count ?? 0)}%`,
+                          }}
+                        />
                       </div>
                     )}
                   </div>
@@ -668,6 +696,11 @@ export function ExecutionRecords({
                           {counts(statistics.failed)} 失败 ·{' '}
                           {counts(statistics.notReported)} 未回传
                         </small>
+                        <small>
+                          {counts(statistics.inconclusive)} 证据不足 ·{' '}
+                          {counts(statistics.blocked)} 阻塞 ·{' '}
+                          {counts(statistics.notExecuted)} 未执行
+                        </small>
                         {'notAssessed' in statistics &&
                           BigInt(statistics.notAssessed) > 0n && (
                             <small>
@@ -681,9 +714,7 @@ export function ExecutionRecords({
                   </div>
                   <div>
                     <DeliveryStatusTag status={row.deliveryStatus} />
-                    <small>
-                      回传 {counts(row.reportedItems)}/{counts(row.totalItems)}
-                    </small>
+                    <small>{progressInfo.returned}</small>
                   </div>
                   <div className="night-record-controls">
                     <Button
@@ -728,7 +759,7 @@ export function ExecutionRecords({
                             onReport(reportId, true);
                           if (key === 'export' && reportId) onExport(reportId);
                           if (key === 'plan' && planId)
-                            window.location.hash = `plans?${new URLSearchParams({ projectId: project.id, kind: row.kind, planId })}`;
+                            routeLocation.hash = `plans?${new URLSearchParams({ projectId: project.id, kind: row.kind, planId })}`;
                           if (key === 'details')
                             setExpanded(showDetails ? undefined : row.runId);
                         },
@@ -771,7 +802,7 @@ export function ExecutionRecords({
                     <div className="row wrap">
                       <span>执行编号</span>
                       <Typography.Text code copyable>
-                        {row.runId}
+                        {businessNumber(row.runId)}
                       </Typography.Text>
                       {statistics ? (
                         <>
@@ -785,7 +816,7 @@ export function ExecutionRecords({
                           )}
                           {BigInt(statistics.inconclusive) > 0n && (
                             <span className="badge">
-                              无法判断 {counts(statistics.inconclusive)}
+                              证据不足 {counts(statistics.inconclusive)}
                             </span>
                           )}
                         </>

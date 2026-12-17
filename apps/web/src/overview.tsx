@@ -1,3 +1,4 @@
+import { businessNumber, routeLocation } from './business-numbers';
 import { formatBeijingTime } from './beijing-time';
 import { ResultListState } from './result-list';
 import { useEffect, useRef, useState } from 'react';
@@ -67,7 +68,7 @@ export function OverviewPage({
     const query = new URLSearchParams({ projectId: project.id });
     for (const [key, value] of Object.entries(params))
       if (value !== undefined) query.set(key, value);
-    window.location.hash = `${page}?${query}`;
+    routeLocation.hash = `${page}?${query}`;
   };
   const count = (value: number) => value.toLocaleString('zh-CN');
   const labels = { inProgress: '进行中', archived: '已归档' };
@@ -338,8 +339,8 @@ export function OverviewPage({
               >
                 <span className="night-entry-text">
                   <strong>{r.title}</strong>
-                  <small title={r.businessNumber ?? r.id}>
-                    {r.businessNumber ?? r.id.slice(0, 8)} · v
+                  <small title={r.businessNumber ?? businessNumber(r.id)}>
+                    {r.businessNumber ?? businessNumber(r.id)} · v
                     {r.latestVersionNo}
                   </small>
                 </span>

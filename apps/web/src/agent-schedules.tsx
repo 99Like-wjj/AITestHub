@@ -1,3 +1,4 @@
+import { businessOptionLabel, publicLink } from './business-numbers';
 import { EditorDrawer } from './editor-drawer';
 import { compactSelectAlign } from './compact-select';
 import { useState } from 'react';
@@ -600,6 +601,7 @@ export function AgentSchedules() {
             rules={kind !== 'reminder' ? [{ required: true }] : []}
           >
             <Select
+              labelRender={businessOptionLabel}
               allowClear
               showSearch
               optionFilterProp="label"
@@ -649,6 +651,7 @@ export function AgentSchedules() {
                 rules={[{ required: true }]}
               >
                 <Select
+                  labelRender={businessOptionLabel}
                   showSearch
                   optionFilterProp="label"
                   options={models.map((m) => ({
@@ -715,6 +718,7 @@ export function AgentSchedules() {
               {(kind !== 'office' || accessMode === 'full') && (
                 <Form.Item name="resourceIds" label="固定附件（可选）">
                   <Select
+                    labelRender={businessOptionLabel}
                     mode="multiple"
                     showSearch
                     optionFilterProp="label"
@@ -773,7 +777,9 @@ export function AgentSchedules() {
               render: (_, row) =>
                 row.taskId && detail?.schedule.conversationId ? (
                   <a
-                    href={`/#workspace?conversationId=${detail.schedule.conversationId}`}
+                    href={publicLink(
+                      `/#workspace?conversationId=${detail.schedule.conversationId}`,
+                    )}
                   >
                     打开原对话
                   </a>

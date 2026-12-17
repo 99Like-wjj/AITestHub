@@ -1,3 +1,4 @@
+import { humanText, businessNumber, routeLocation } from './business-numbers';
 import { nightTablePagination } from './table-pagination';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Skeleton, Space, Table, Typography } from 'antd';
@@ -40,7 +41,7 @@ import './issue-workbench.css';
 const emptyLinks: { resultId: string; revisionId?: string }[] = [];
 export type IssueSelection = { kind: 'issue' | 'problem'; id: string };
 function reportReturnLink(projectId: string, issueId: string) {
-  const query = new URLSearchParams(window.location.hash.split('?')[1]);
+  const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
   const origin = query.get('reportReturn');
   if (query.get('issueId') !== issueId || !origin?.startsWith('#reports?'))
     return;
@@ -160,8 +161,7 @@ export function IssueDetailPanel({
       : undefined;
   const userName = (id: string | null) =>
     id
-      ? (members.find((member) => member.id === id)?.displayName ??
-        `历史/当前账号 ${id}`)
+      ? (members.find((member) => member.id === id)?.displayName ?? '无权查看')
       : '无负责人';
   const base = activeIssue ?? problem?.problem;
   const requirementMetadata = useRequirementMetadata(
@@ -196,17 +196,13 @@ export function IssueDetailPanel({
       <div className="issue-standalone">
         <StandaloneWorkbenchHeader
           title="缺陷详情"
-          projectName={
+          projectName={project.name}
+          objectLabel={
             activeIssue
-              ? [
-                  project.name,
-                  activeIssue.number,
-                  requirementTitle,
-                  versionLabel,
-                ].join(' · ')
-              : project.name
+              ? [activeIssue.number, requirementTitle, versionLabel].join(' · ')
+              : ''
           }
-          backLabel="返回缺陷列表"
+          backLabel="缺陷列表"
           onBack={onClose}
         />
         <div className="issue-workbench">
@@ -275,8 +271,8 @@ export function IssueDetailPanel({
       meta={
         base && (
           <>
-            待确认问题 · {base.id.slice(0, 8)} ·{' '}
-            <span title={base.requirementId}>
+            待确认问题 · {businessNumber(base.id)} ·{' '}
+            <span title={businessNumber(base.requirementId)}>
               {requirementMetadata.requirement?.title ??
                 (requirementMetadata.loading
                   ? '正在读取需求名称…'
@@ -401,7 +397,11 @@ export function IssueDetailPanel({
               dataSource={problem.results}
               scroll={{ x: 900 }}
               columns={[
-                { title: '来源结果', dataIndex: 'resultId' },
+                {
+                  title: '来源结果',
+                  dataIndex: 'resultId',
+                  render: (value: string | null) => businessNumber(value, '—'),
+                },
                 {
                   title: '来源采集判断',
                   render: (_, row) => outcomeLabels[row.sourceOutcome],
@@ -452,7 +452,7 @@ export function IssueDetailPanel({
                     title: '原决定与说明',
                     render: (_, row) => (
                       <pre className="message-code">
-                        {JSON.stringify(row.payload, null, 2)}
+                        {humanText(JSON.stringify(row.payload, null, 2))}
                       </pre>
                     ),
                   },
@@ -471,7 +471,7 @@ export function IssueDetailPanel({
           <details className="caption mt">
             <summary>对象标识与版本信息</summary>
             <p>
-              {base.id} · 当前版本 {base.rowVersion}
+              {businessNumber(base.id)} · 当前版本 {base.rowVersion}
             </p>
           </details>
         )}

@@ -4,6 +4,10 @@ import type { z } from 'zod';
 import type { SqlExecutor } from '../../../persistence/src/database.js';
 import { DomainError } from '../errors.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
+import {
+  assertActionManifest,
+  assertActionOwnership,
+} from './action-evidence.js';
 import { assertUiBlockage } from './ui-blockage.js';
 
 export async function readResultScope(
@@ -66,6 +70,7 @@ export async function assertResultEvidenceScope(
   item: z.infer<typeof resultItemSchema>,
 ) {
   assertResultStepEvidenceReferences(item);
+  await assertActionManifest(tx, runId, item);
   const ordinals = [
     ...(item.stepObservations ?? []).map((step) => step.ordinal),
     ...(item.observations ?? []).flatMap(
@@ -118,6 +123,7 @@ export async function assertResultEvidenceScope(
 export function assertResultStepEvidenceReferences(
   item: z.infer<typeof resultItemSchema>,
 ) {
+  assertActionOwnership(item);
   const focus = item.resultSummary?.focusActionOrdinal;
   if (
     focus !== undefined &&

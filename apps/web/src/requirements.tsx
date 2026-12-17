@@ -1,3 +1,4 @@
+import { businessNumber, routeLocation, publicLink } from './business-numbers';
 import { AppIcon } from './app-icon';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -474,7 +475,7 @@ export function RequirementsPage({
   }, [selectedId, historicalVersionId, project.id, panel]);
   useEffect(() => {
     function followLink() {
-      const [page, search] = window.location.hash.split('?');
+      const [page, search] = routeLocation.hash.split('?');
       if (page !== '#requirements') return;
       const query = new URLSearchParams(search);
       if (query.get('projectId') !== project.id) return;
@@ -502,12 +503,12 @@ export function RequirementsPage({
     setPanel(next);
     setHighlighted(id);
     setArchiveFeedback(undefined);
-    const url = new URLSearchParams(window.location.hash.split('?')[1]);
+    const url = new URLSearchParams(routeLocation.hash.split('?')[1]);
     if (project && url.has('requirementVersionId')) {
       url.delete('requirementVersionId');
       url.set('projectId', project.id);
       url.set('requirementId', id);
-      window.history.replaceState(null, '', `#requirements?${url}`);
+      routeLocation.replaceState(null, '', `#requirements?${url}`);
     }
     setHistoricalVersionId(undefined);
     setSelectedId(id);
@@ -721,11 +722,11 @@ export function RequirementsPage({
         setSelectedId(null);
         setDetail(null);
         setCollaborationBase(null);
-        const query = new URLSearchParams(window.location.hash.split('?')[1]);
+        const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
         if (query.get('requirementId') === target.id) {
           query.delete('requirementId');
           query.delete('requirementVersionId');
-          window.history.replaceState(null, '', `#requirements?${query}`);
+          routeLocation.replaceState(null, '', `#requirements?${query}`);
         }
       } else {
         await loadDetail(target.id);
@@ -811,7 +812,7 @@ export function RequirementsPage({
           },
         ],
       });
-      window.location.hash =
+      routeLocation.hash =
         'workspace?' +
         new URLSearchParams({ projectId: row.projectId, draft }).toString();
     });
@@ -922,7 +923,8 @@ export function RequirementsPage({
             {pendingDeletions.records.map((record) => (
               <div className="row wrap mt" key={record.commandId}>
                 <span className="grow caption mono">
-                  需求 {record.requirementId} · 原提交 {record.commandId}
+                  需求 {businessNumber(record.requirementId)} · 原提交{' '}
+                  {businessNumber(record.commandId)}
                 </span>
                 <Button
                   className="btn small"
@@ -1005,9 +1007,11 @@ export function RequirementsPage({
                           <span className="night-card-identity">
                             <span
                               className="night-card-number"
-                              title={row.businessNumber ?? row.id}
+                              title={
+                                row.businessNumber ?? businessNumber(row.id)
+                              }
                             >
-                              {row.businessNumber ?? row.id.slice(0, 8)}
+                              {row.businessNumber ?? businessNumber(row.id)}
                             </span>
                             <span className="night-card-version">
                               · v{row.latestVersionNo}
@@ -1096,7 +1100,7 @@ export function RequirementsPage({
                                 key === 'ui' ? 'UI' : 'API',
                               );
                             else if (key === 'issues')
-                              window.location.hash =
+                              routeLocation.hash =
                                 'issues?projectId=' +
                                 project.id +
                                 '&requirementId=' +
@@ -1180,10 +1184,14 @@ export function RequirementsPage({
                   <div className="night-asset-heading night-requirement-heading">
                     <div className="night-header-state">
                       <span
-                        title={currentRow.businessNumber ?? currentRow.id}
+                        title={
+                          currentRow.businessNumber ??
+                          businessNumber(currentRow.id)
+                        }
                         className="night-requirement-code"
                       >
-                        {currentRow.businessNumber ?? currentRow.id.slice(0, 8)}
+                        {currentRow.businessNumber ??
+                          businessNumber(currentRow.id)}
                       </span>
                       <RequirementStatus row={currentRow} />
                     </div>
@@ -1262,12 +1270,12 @@ export function RequirementsPage({
                     </Button>
                     <Button
                       icon={<AppIcon name="bug" />}
-                      href={
+                      href={publicLink(
                         '#issues?projectId=' +
-                        project.id +
-                        '&requirementId=' +
-                        currentRow.id
-                      }
+                          project.id +
+                          '&requirementId=' +
+                          currentRow.id,
+                      )}
                     >
                       查看缺陷
                     </Button>
@@ -1479,7 +1487,7 @@ export function RequirementsPage({
               </span>
               <span className="badge">
                 {detail.requirement.businessNumber ??
-                  `ID ${detail.requirement.id.slice(0, 8)}`}
+                  `${businessNumber(detail.requirement.id)}`}
               </span>
               {collaborationDirty && (
                 <span className="caption">有未保存修改</span>
@@ -1657,7 +1665,9 @@ export function RequirementsPage({
                 )}
                 {selectedVersion && (
                   <Button
-                    href={`#issues?projectId=${project.id}&requirementId=${detail.requirement.id}${historicalVersionId ? '&requirementVersion=' + selectedVersion.id : ''}`}
+                    href={publicLink(
+                      `#issues?projectId=${project.id}&requirementId=${detail.requirement.id}${historicalVersionId ? '&requirementVersion=' + selectedVersion.id : ''}`,
+                    )}
                   >
                     查看缺陷
                   </Button>
@@ -1932,14 +1942,12 @@ export function RequirementsPage({
             setCollaborationBase((current) =>
               current?.id === id ? null : current,
             );
-            const query = new URLSearchParams(
-              window.location.hash.split('?')[1],
-            );
+            const query = new URLSearchParams(routeLocation.hash.split('?')[1]);
             if (
-              window.location.hash.startsWith('#requirements') &&
+              routeLocation.hash.startsWith('#requirements') &&
               query.get('requirementId') === id
             )
-              window.location.hash = `requirements?projectId=${project.id}`;
+              routeLocation.hash = `requirements?projectId=${project.id}`;
             void load();
           }}
         />

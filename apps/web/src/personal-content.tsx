@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { PersonalResourceView } from './personal-resource-view';
 import { fileKindLabels, FileStatusTag } from './file-display-status';
 import { QueryPagination, ResultListState } from './result-list';
@@ -470,7 +471,7 @@ function PersonalDeleteDialog({
             <details>
               <summary>回执详情</summary>
               <p>
-                删除事件 <code>{receipt.deletionEventId}</code>
+                删除事件 <code>{businessNumber(receipt.deletionEventId)}</code>
               </p>
               <p>
                 后台文件清理
@@ -842,6 +843,7 @@ export function PersonalResourcesPanel({ projects }: { projects: Project[] }) {
           placeholder="搜索原件名称"
         />
         <Select
+          labelRender={businessOptionLabel}
           aria-label="个人资源关联范围"
           value={projectId}
           onChange={(projectId) =>

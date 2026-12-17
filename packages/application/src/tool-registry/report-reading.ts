@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from '../../../contracts/src/base.js';
+import { actionOwnership } from '../../../contracts/src/evidence-ownership.js';
 import { uiOutcomeSchema } from '../../../contracts/src/domain.js';
 import type { ActorContext } from '../../../contracts/src/identity.js';
 import { reportFactsSchema } from '../../../contracts/src/ui-results.js';
@@ -149,7 +150,12 @@ function readItem(item: Item, detail: z.infer<typeof itemDetail>) {
         reason: textPage(result?.content.reason ?? null, 0, 600),
         sideEffectCertainty: result?.content.sideEffectCertainty ?? null,
         evidenceReferenceCount: result?.content.evidenceRefs.length ?? 0,
-        evidenceGapCount: result?.content.evidenceGaps?.length ?? 0,
+        evidenceGapCount:
+          (result?.content.evidenceGaps?.length ?? 0) +
+          (result?.content.actionEvidence?.actions.reduce(
+            (count, a) => count + (a.gaps?.length ?? 0),
+            0,
+          ) ?? 0),
         totalSteps,
       };
     case 'text': {
@@ -164,6 +170,7 @@ function readItem(item: Item, detail: z.infer<typeof itemDetail>) {
     case 'steps': {
       const ordinals = Array.from({ length: totalSteps }, (_, i) => i + 1);
       const selected = page(ordinals, detail.offset);
+      const ownership = result ? actionOwnership(result.content) : undefined;
       return {
         ...selected,
         items: selected.items.map((ordinal) => {
@@ -180,6 +187,19 @@ function readItem(item: Item, detail: z.infer<typeof itemDetail>) {
             actual: textPage(observed?.actual ?? null, 0, 400),
             outcome: observed?.outcome ?? null,
             evidenceReferenceCount: observed?.evidenceRefs.length ?? 0,
+            ...(actions[ordinal - 1] !== undefined
+              ? {
+                  actualAction: textPage(actions[ordinal - 1] ?? null, 0, 300),
+                  actionEvidenceReferenceCount:
+                    ownership?.refs[ordinal - 1]?.size ?? 0,
+                  viewportRecorded:
+                    !!result?.content.actionEvidence?.actions[ordinal - 1]
+                      ?.viewport,
+                  captureGapCount:
+                    result?.content.actionEvidence?.actions[ordinal - 1]?.gaps
+                      ?.length ?? 0,
+                }
+              : {}),
           };
         }),
       };
@@ -389,6 +409,9 @@ export function registerReportReads(
         : null;
       const refs = new Set(item?.result?.content.evidenceRefs);
       const manual = item?.result?.manualStepEvidence ?? [];
+      const ownership = item?.result
+        ? actionOwnership(item.result.content)
+        : undefined;
       const manualIds = new Set(manual.map((entry) => entry.evidenceId));
       const linkedIds = new Set(
         item?.result
@@ -428,6 +451,13 @@ export function registerReportReads(
           type: file.manifest.type,
           completeness: file.manifest.captureCompleteness,
           source: file.manifest.source,
+          ...(ownership
+            ? {
+                actualActionOrdinals:
+                  ownership.owners.get(file.localEvidenceId) ?? [],
+                sharedEvidenceNotice: ownership.notice ?? null,
+              }
+            : {}),
           statusAtCapture: file.lastKnownFileStatus,
           downloadPath: file.downloadPath,
         })),

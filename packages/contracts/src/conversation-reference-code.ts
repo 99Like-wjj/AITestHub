@@ -1,11 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './base.js';
 
-/** A locator, never an access token. Read permission is checked by the server. */
-export function encodeConversationReference(conversationId: string): string {
-  return `ATHC1-${idSchema.parse(conversationId).toLowerCase().replaceAll('-', '')}`;
-}
-
 /** Data scope is deliberately absent: the human must select it for each send. */
 export function decodeConversationReference(value: string): {
   kind: 'conversation';
@@ -24,7 +19,7 @@ export function decodeConversationReference(value: string): {
 }
 
 export const conversationMarkdownExportSchema = z.strictObject({
-  filename: z.string().regex(/^aitesthub-conversation-[0-9a-f-]{36}\.md$/),
+  filename: z.string().regex(/^aitesthub-conversation-CHAT-\d{8}-\d{4,}\.md$/),
   markdown: z.string(),
   messageCount: z.number().int().nonnegative(),
   exportedAt: z.iso.datetime(),

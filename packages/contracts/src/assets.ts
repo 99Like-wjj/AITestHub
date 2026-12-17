@@ -300,6 +300,7 @@ export const assetNavigationSchema = z.strictObject({
     z.strictObject({
       id: idSchema,
       title: titleSchema,
+      number: z.string().nullable(),
       archived: z.boolean(),
       currentVersionId: idSchema,
       materialLock: requirementMaterialLockSchema.nullable(),

@@ -1,3 +1,4 @@
+import { businessNumber } from './business-numbers';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal } from 'antd';
@@ -171,8 +172,10 @@ function Occurrences({ items }: { items: Timeline['occurrences'] }) {
             {(item.runId || item.requestId) && (
               <details>
                 <summary>执行与请求编号</summary>
-                {item.runId && <div>执行 {item.runId}</div>}
-                {item.requestId && <div>请求 {item.requestId}</div>}
+                {item.runId && <div>执行 {businessNumber(item.runId)}</div>}
+                {item.requestId && (
+                  <div>请求 {businessNumber(item.requestId)}</div>
+                )}
               </details>
             )}
           </span>
@@ -284,8 +287,9 @@ function ScheduleHistory({
       </h3>
       <p>{scheduleSummary(schedule, environments)}</p>
       <details className="caption">
-        <summary>定时与绑定编号</summary>定时 {schedule.id} · 计划修订{' '}
-        {schedule.planRevisionId} · 环境 {schedule.environmentId}
+        <summary>定时与绑定编号</summary>定时 {businessNumber(schedule.id)} ·
+        计划修订 {businessNumber(schedule.planRevisionId)} · 环境{' '}
+        {businessNumber(schedule.environmentId)}
       </details>
       {planError && (
         <p className="caption" role="status">
@@ -321,9 +325,10 @@ function ScheduleHistory({
                   · {date(revision.createdAt)}
                 </p>
                 <details className="caption">
-                  <summary>修订与环境编号</summary>定时修订 {revision.id} ·
-                  计划修订 {revision.planRevisionId} · 环境{' '}
-                  {revision.environmentId}
+                  <summary>修订与环境编号</summary>定时修订{' '}
+                  {businessNumber(revision.id)} · 计划修订{' '}
+                  {businessNumber(revision.planRevisionId)} · 环境{' '}
+                  {businessNumber(revision.environmentId)}
                 </details>
               </div>
             </div>
@@ -467,7 +472,7 @@ function ScheduleEditor({
     const value = await command.run(
       operation,
       plan.id,
-      mode === 'copy' ? '复制为本人定时计划' : '保存定时配置',
+      mode === 'copy' ? '复制定时配置' : '保存定时配置',
       (key) => {
         const common = { commandId: key, environmentId, rule };
         const body =
@@ -521,7 +526,7 @@ function ScheduleEditor({
       <ModalFrame
         title={
           mode === 'copy'
-            ? '复制为我的接口定时计划'
+            ? '复制定时配置'
             : mode === 'create'
               ? '配置接口定时回归'
               : '编辑定时回归'
@@ -554,14 +559,14 @@ function ScheduleEditor({
         }
       >
         <p className="caption">
-          {plan.name} · {plan.id}
+          {plan.name} · {businessNumber(plan.id)}
         </p>
         {mode === 'copy' && (
           <div className="notice amber mt">
             将复制原计划的用例范围到本人名下，请设置未来的起始时间。
             <p className="caption">
               来源定时 r{schedule?.revisionNo} · 计划修订{' '}
-              {schedule?.planRevisionId}
+              {businessNumber(schedule?.planRevisionId)}
             </p>
           </div>
         )}
@@ -611,7 +616,7 @@ function ScheduleEditor({
                 >
                   {revisionOptions.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.label} · {item.id}
+                      {item.label} · {businessNumber(item.id)}
                     </option>
                   ))}
                 </select>
@@ -646,7 +651,7 @@ function ScheduleEditor({
                   readOnly
                   value={
                     environments.find((env) => env.id === environmentId)
-                      ?.content.name ?? environmentId
+                      ?.content.name ?? businessNumber(environmentId)
                   }
                 />
               )}
@@ -881,7 +886,7 @@ export function PlanScheduleSection({
             setMode('copy');
           }}
         >
-          复制为我的计划
+          复制定时配置
         </button>
       </>
     ) : (

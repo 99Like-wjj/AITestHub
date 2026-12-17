@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { lookupWebNumbers } from '../../../packages/application/src/business-numbers.js';
 import {
   All,
   Catch,
@@ -250,6 +251,8 @@ class ApiController {
         '个人 Key 仅用于官方 MCP 与专用文件通道。',
         403,
       );
+    if (path === 'business-numbers' && method === 'POST')
+      return res.json(await lookupWebNumbers(this.db, actor, body));
     if (path === 'me' && method === 'GET')
       return res.json(await this.identity.me(actor));
     if (path === 'me/workspace-preferences' && method === 'PUT')

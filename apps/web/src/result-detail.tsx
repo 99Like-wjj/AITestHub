@@ -38,6 +38,8 @@ import type { FileMetadata } from '../../../packages/contracts/src/files';
 import type { ReportProblemReviewScope } from '../../../packages/contracts/src/issues';
 import { api, ApiError, describeError } from './api';
 import { uploadProjectFile } from './file-channel';
+import { actionOwnership } from '../../../packages/contracts/src/evidence-ownership';
+import { businessNumber, humanText, publicLink } from './business-numbers';
 import { EvidenceViewer } from './evidence-viewer';
 import { EvidenceGallery } from './evidence-gallery';
 import type { EvidenceGalleryItem } from './evidence-gallery';
@@ -200,7 +202,7 @@ function EvidenceAddition({
         <Alert
           type="warning"
           showIcon
-          title={`补证回执未知：${commandId.current}`}
+          title={humanText(`补证回执未知：${commandId.current}`)}
           description="已禁重发；只读刷新当前结果核对关联，不新建标识重放未知操作。"
         />
       )}
@@ -260,7 +262,8 @@ function EvidenceAddition({
         </Form.Item>
       </Form>
       <Typography.Text type="secondary">
-        本地证据ID：{evidenceId.current} · 提交：{commandId.current}
+        本地证据ID：{businessNumber(evidenceId.current)} · 提交：
+        {businessNumber(commandId.current)}
       </Typography.Text>
     </Modal>
   );
@@ -423,16 +426,21 @@ export function ResultDetailPanel({
   const content =
     revision?.content ?? (viewingCurrent ? result?.content : undefined);
   const refs = new Set(content?.evidenceRefs ?? []);
+  const ownership = content ? actionOwnership(content) : undefined;
   const linkedEvidence = (result?.evidence ?? [])
     .filter((item) => refs.has(item.manifest.localEvidenceId))
     .map((item) => ({
       ...item,
+      relatedActions: ownership?.owners.get(item.manifest.localEvidenceId),
       source:
         item.source === 'manualAddition' ? item.source : item.manifest.source,
     }));
   const manualEvidence = (result?.evidence ?? []).filter(
     (item) =>
       item.source === 'manualAddition' &&
+      (item.addition?.revisionNo
+        ? item.addition.revisionNo === revision?.revisionNo
+        : viewingCurrent) &&
       !refs.has(item.manifest.localEvidenceId),
   );
   const assessment = result?.assessments.find(
@@ -592,7 +600,8 @@ export function ResultDetailPanel({
               )}
               {inline && content?.resultSummary && result.scopeItem && (
                 <p className="caption">
-                  用例 · {result.scopeItem.title} · {result.scopeItem.caseId}
+                  用例 · {result.scopeItem.title} ·{' '}
+                  {businessNumber(result.scopeItem.caseId)}
                 </p>
               )}
               {result.scopeItem?.requirementBasis && (
@@ -622,11 +631,13 @@ export function ResultDetailPanel({
               ) : null}
               {inline && !reportWorkbench && (
                 <small className="result-review-muted result-review-id">
-                  原执行 {result.runId}
+                  原执行 {businessNumber(result.runId)}
                 </small>
               )}
             </div>
-            {inline && returnTo && <Button href={returnTo}>返回缺陷</Button>}
+            {inline && returnTo && (
+              <Button href={publicLink(returnTo)}>返回缺陷</Button>
+            )}
           </div>
           {!archivedAssessment &&
             revision &&
@@ -690,10 +701,10 @@ export function ResultDetailPanel({
                       source.kind === 'sameResult'
                         ? source.assertionId
                         : source.kind === 'finding'
-                          ? source.problemId
+                          ? businessNumber(source.problemId)
                           : [
-                              source.resultId,
-                              source.revisionId,
+                              businessNumber(source.resultId),
+                              businessNumber(source.revisionId),
                               source.assertionId,
                             ]
                               .filter(Boolean)
@@ -702,7 +713,7 @@ export function ResultDetailPanel({
                       ' 上游 ' +
                       ref +
                       ' · ' +
-                      source.evidenceRefs.join('、') +
+                      `关联证据 ${source.evidenceRefs.length} 份` +
                       '。'
                     );
                   })}
@@ -731,6 +742,7 @@ export function ResultDetailPanel({
               key={`${result.id}:${resolvedKind ?? ''}`}
               defaultActiveKey={
                 reportWorkbench &&
+                !content.actualActions?.length &&
                 resolvedKind === 'UI' &&
                 !initialAction &&
                 !initialStep &&
@@ -785,6 +797,12 @@ export function ResultDetailPanel({
                   children: (
                     <div className="result-review-content result-step-evidence">
                       <h3>所选修订关联的证据</h3>
+                      {ownership?.notice && (
+                        <Alert type="info" title={ownership.notice} />
+                      )}
+                      <small className="caption">
+                        已核验仅表示文件校验通过。未标步骤的文件保留在整项清单。
+                      </small>
                       <EvidenceGallery
                         key={revisionId}
                         items={linkedEvidence}
@@ -796,17 +814,15 @@ export function ResultDetailPanel({
                           <EvidenceGapList gaps={content.evidenceGaps} />
                         </>
                       ) : null}
-                      {!archivedAssessment &&
-                        viewingCurrent &&
-                        manualEvidence.length > 0 && (
-                          <>
-                            <h3>人工补证</h3>
-                            <EvidenceGallery
-                              items={manualEvidence}
-                              onOpen={setEvidence}
-                            />
-                          </>
-                        )}
+                      {!archivedAssessment && manualEvidence.length > 0 && (
+                        <>
+                          <h3>人工补证</h3>
+                          <EvidenceGallery
+                            items={manualEvidence}
+                            onOpen={setEvidence}
+                          />
+                        </>
+                      )}
                     </div>
                   ),
                 },
@@ -864,7 +880,10 @@ export function ResultDetailPanel({
                             label: '冻结用例修订',
                             children: result.scopeItem?.revisionNo
                               ? 'r' + result.scopeItem.revisionNo
-                              : (result.scopeItem?.revisionId ?? '未记录修订'),
+                              : businessNumber(
+                                  result.scopeItem?.revisionId,
+                                  '未记录修订',
+                                ),
                           },
                           {
                             key: 'certainty',
@@ -976,7 +995,12 @@ export function ResultDetailPanel({
                                 ),
                               },
                               { title: '原因', dataIndex: 'reason' },
-                              { title: '操作者', dataIndex: 'actorId' },
+                              {
+                                title: '操作者',
+                                dataIndex: 'actorId',
+                                render: (value: string | null) =>
+                                  businessNumber(value, '—'),
+                              },
                               {
                                 title: '时间',
                                 dataIndex: 'createdAt',
@@ -1007,8 +1031,10 @@ export function ResultDetailPanel({
         <DetailDrawer
           open={resultId !== null}
           title={result?.scopeItem?.title ?? '结果事实、人工结论与证据'}
-          meta={result && `原执行 ${result.runId}`}
-          extra={returnTo && <Button href={returnTo}>返回缺陷</Button>}
+          meta={result && `原执行 ${businessNumber(result.runId)}`}
+          extra={
+            returnTo && <Button href={publicLink(returnTo)}>返回缺陷</Button>
+          }
           wide
           onClose={onClose}
         >
@@ -1065,7 +1091,7 @@ export function ResultDetailPanel({
         {uncertain && (
           <Alert
             type="warning"
-            title={`保存回执未知：${editor?.commandId ?? ''}`}
+            title={humanText(`保存回执未知：${editor?.commandId ?? ''}`)}
             description="已禁重发，请只读刷新结果核对原操作，不自动新建标识。"
             showIcon
           />
@@ -1167,6 +1193,7 @@ export function ResultDetailPanel({
       <EvidenceViewer
         fileId={evidence?.fileId ?? null}
         evidenceType={evidence?.manifest.type}
+        source={evidence?.source}
         onClose={() => setEvidence(null)}
       />
     </>

@@ -1,3 +1,4 @@
+import { businessOptionLabel, businessNumber } from './business-numbers';
 import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -127,7 +128,7 @@ export function AssetReviewPanel({
                 >
                   <Typography.Text type="secondary">
                     <BeijingTime value={opinion.createdAt} detail /> ·{' '}
-                    {opinion.createdBy}
+                    {businessNumber(opinion.createdBy)}
                   </Typography.Text>
                   {opinion.removedAt ? (
                     <Tag>已移除，历史保留</Tag>
@@ -161,8 +162,8 @@ export function AssetReviewPanel({
                         note.targetRevisionId && (
                         <Typography.Text type="secondary">
                           来自历史意见的说明 · 来源修订{' '}
-                          {note.sourceOpinionRevisionId.slice(0, 8)} → 目标修订{' '}
-                          {note.targetRevisionId.slice(0, 8)}
+                          {businessNumber(note.sourceOpinionRevisionId)} →
+                          目标修订 {businessNumber(note.targetRevisionId)}
                         </Typography.Text>
                       )}
                     </Space>
@@ -181,9 +182,9 @@ export function AssetReviewPanel({
                   <strong>历史意见处理说明</strong>
                   <span className="preserve-lines">{note.note}</span>
                   <Typography.Text type="secondary">
-                    来源修订 {note.sourceOpinionRevisionId.slice(0, 8)} → 本修订{' '}
-                    {note.targetRevisionId.slice(0, 8)}；原意见{' '}
-                    {note.opinionId.slice(0, 8)} 保留在原修订。
+                    来源修订 {businessNumber(note.sourceOpinionRevisionId)} →
+                    本修订 {businessNumber(note.targetRevisionId)}；原意见{' '}
+                    {businessNumber(note.opinionId)} 保留在原修订。
                   </Typography.Text>
                 </Space>
               ))}
@@ -278,6 +279,7 @@ export function AssetReviewPanel({
                     rules={[{ required: true, message: '请选择对应意见' }]}
                   >
                     <Select
+                      labelRender={businessOptionLabel}
                       disabled={pending}
                       options={data.opinions
                         .filter((opinion) => !opinion.removedAt)

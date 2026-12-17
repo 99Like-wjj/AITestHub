@@ -62,24 +62,6 @@ const composerTokenPattern = new RegExp(
   'gu',
 );
 
-export function replaceConversationReferenceCode(
-  raw: string,
-  code: string,
-  marker: string,
-) {
-  if (!/^ATHC1-[a-f0-9]{32}$/i.test(code)) return { text: raw, insertions: [] };
-  let text = '',
-    offset = 0;
-  const insertions: { start: number; end: number; text: string }[] = [];
-  for (const match of raw.matchAll(new RegExp('@?' + code + '\\b', 'gi'))) {
-    text += raw.slice(offset, match.index);
-    const start = text.length;
-    text += marker;
-    insertions.push({ start, end: text.length, text: marker });
-    offset = match.index + match[0].length;
-  }
-  return { text: text + raw.slice(offset), insertions };
-}
 export function parseInlineComposerTokens(
   raw: string,
   allowedReferences?: ReadonlySet<string>,

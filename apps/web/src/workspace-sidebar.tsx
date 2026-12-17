@@ -1,3 +1,4 @@
+import { humanText } from './business-numbers';
 import { ResultListState } from './result-list';
 import {
   Alert,
@@ -67,7 +68,7 @@ export function conversationPreviewMetadata(
   projects: readonly { id: string; name: string }[],
 ) {
   return {
-    name: conversation.alias ?? conversation.title,
+    name: humanText(conversation.alias ?? conversation.title),
     project:
       conversation.projectId === null
         ? '个人会话'
@@ -241,7 +242,7 @@ function ConversationRow({
           onClick={() => onOpen(conversation.id)}
         >
           <span className="sidebar-conversation-label">
-            {conversation.alias ?? conversation.title}
+            {humanText(conversation.alias ?? conversation.title)}
           </span>
           {personalBadge && conversation.projectId === null && (
             <span className="badge">个人</span>
@@ -263,7 +264,7 @@ function ConversationRow({
           conversation={conversation}
           onAction={onAction}
           disabled={pending}
-          label={`对话更多：${conversation.alias ?? conversation.title}`}
+          label={`对话更多：${humanText(conversation.alias ?? conversation.title)}`}
           onMenuOpenChange={(value) => {
             setMenuOpen(value);
             if (value) setPreviewOpen(false);
