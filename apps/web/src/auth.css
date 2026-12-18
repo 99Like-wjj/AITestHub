@@ -298,7 +298,6 @@
   --shine: rgba(222, 245, 255, 0.32);
   --input-edge: rgba(101, 135, 168, 0.34);
   --reflection: rgba(240, 250, 255, 0.69);
-  --disc: rgba(255, 255, 255, 0.19);
 }
 .night-auth main {
   display: grid;
@@ -337,7 +336,6 @@
     inset -0.45px -1px 0.85px var(--reflection),
     inset 0 0 11px rgba(192, 224, 255, 0.055);
   backdrop-filter: blur(2.25px) brightness(1.16) saturate(138%);
-  -webkit-backdrop-filter: blur(2.25px) brightness(1.16) saturate(138%);
   transition:
     opacity 0.28s ease,
     visibility 0.28s;
