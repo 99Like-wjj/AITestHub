@@ -1,6 +1,6 @@
 {
   "name": "aitesthub",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -41,6 +41,7 @@
     "@nestjs/core": "12.4.2",
     "@nestjs/platform-express": "12.4.2",
     "antd": "6.7.0",
+    "astronomy-engine": "2.1.19",
     "deepagents": "1.16.4",
     "drizzle-orm": "0.45.4",
     "fflate": "0.8.3",

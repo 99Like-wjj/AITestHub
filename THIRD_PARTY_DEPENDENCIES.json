@@ -1166,6 +1166,16 @@
       "description": "Error constructor for test and validation frameworks that implements standardized AssertionError specification."
     },
     {
+      "name": "astronomy-engine",
+      "versions": [
+        "2.1.19"
+      ],
+      "license": "MIT",
+      "author": "Donald Cross",
+      "homepage": "https://github.com/cosinekitty/astronomy#readme",
+      "description": "Astronomy calculation for Sun, Moon, and planets."
+    },
+    {
       "name": "aws-ssl-profiles",
       "versions": [
         "1.1.2"
