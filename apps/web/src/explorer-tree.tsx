@@ -135,6 +135,7 @@ export function ExplorerTree({
   selected,
   onSelect,
   search = '',
+  revealMatches = false,
   label,
   renderAction,
   onExpandedIdsChange,
@@ -145,6 +146,8 @@ export function ExplorerTree({
   selected: string | null;
   onSelect: (id: string) => void;
   search?: string;
+  /** Results already filtered by the server, including matches in document bodies. */
+  revealMatches?: boolean;
   label: string;
   renderAction?: (node: ExplorerNode) => ReactNode;
   onExpandedIdsChange?: (ids: string[]) => void;
@@ -183,7 +186,7 @@ export function ExplorerTree({
   const selectedPath = findExplorerPath(roots, selected);
   const isExpanded = (node: ExplorerNode) =>
     hasBranch(node) &&
-    ((Boolean(keyword) && Boolean(node.children?.length)) ||
+    (((Boolean(keyword) || revealMatches) && Boolean(node.children?.length)) ||
       (selectedPath.some((item) => item.id === node.id) &&
         !closedIds.has(node.id)) ||
       openIds.includes(node.id));
@@ -231,7 +234,7 @@ export function ExplorerTree({
     visible[0]?.node.id;
 
   function setOpen(node: ExplorerNode, open: boolean) {
-    if (keyword) return;
+    if (keyword || revealMatches) return;
     const nextOpen = new Set(openIds);
     const nextClosed = new Set(closedIds);
     if (open) {
@@ -281,7 +284,8 @@ export function ExplorerTree({
         else if (hasBranch(node)) setOpen(node, true);
         break;
       case 'ArrowLeft':
-        if (isExpanded(node) && !keyword) setOpen(node, false);
+        if (isExpanded(node) && !keyword && !revealMatches)
+          setOpen(node, false);
         else target = visible[index]?.parent;
         break;
       case 'Enter':

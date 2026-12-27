@@ -883,54 +883,23 @@
   font-size: 13px;
   color: var(--accent);
 }
-.report-workbench .report-module-group {
-  margin-inline-start: 6px;
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--line);
-}
-.report-workbench .report-scene-label {
-  align-items: center;
-  justify-content: flex-start;
-  font-size: 13px;
-  padding: 7px 3px;
-}
 .report-workbench .report-scene-label .anticon {
   font-size: 10px;
+  width: 14px;
+  justify-content: center;
   flex: none;
   color: var(--muted);
 }
-.report-workbench .report-scene-label small {
-  margin-inline-start: auto;
-  font-size: 11px;
-}
 .report-workbench .report-scene-label span:not(.anticon) {
-  text-overflow: ellipsis;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.report-workbench .report-item {
-  margin-block: 2px;
-  min-height: 44px;
-}
-.report-workbench .report-item strong {
-  font-weight: 500;
-  font-size: 13px;
   overflow-wrap: anywhere;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 .report-workbench .report-item-selected,
 .report-workbench .report-item-selected:hover {
   background: var(--accent-soft);
   border-color: transparent;
   color: var(--accent);
-}
-.report-workbench .report-item-select {
-  padding: 2px;
-  gap: 2px;
-}
-.report-workbench .report-item-select span {
-  font-size: 11px;
 }
 .report-workbench .report-case-list .result-pagination {
   flex: none;
@@ -1506,7 +1475,6 @@
 .night-plan-row h2,
 .night-plan-byline span,
 .night-report-tree :is(h3, h4),
-.report-workbench .report-item .night-item-text > :is(strong, span),
 .issue-standalone .issue-properties dd[title] {
   display: block;
   max-width: 100%;
@@ -1670,27 +1638,6 @@
 }
 .report-workbench .report-workbench-meta > .night-short-label {
   min-width: 0;
-}
-.report-workbench .night-report-tree .report-item-select {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.report-workbench .night-report-no {
-  min-width: 18px;
-  text-align: center;
-  flex: none;
-}
-.report-workbench .night-item-text {
-  min-width: 0;
-  text-align: left;
-  flex: 1;
-}
-.report-workbench .night-item-text strong {
-  color: var(--text);
-}
-.report-workbench .report-item-selected .night-item-text strong {
-  color: var(--accent);
 }
 .report-workbench .report-result-pane .result-review-title {
   display: grid;

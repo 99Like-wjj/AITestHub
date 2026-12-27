@@ -13,6 +13,13 @@ import {
   uiDeliveryGates,
   projectUiDelivery,
 } from '../results/delivery-state.js';
+// Resolve the run's original source, including when the plan has since been renamed.
+export const executionSourceJoins = `
+  LEFT JOIN app.plan_revisions pr ON pr.id=r.source_revision_id AND pr.project_id=r.project_id
+  LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id AND g.project_id=r.project_id
+  LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id AND prep.project_id=r.project_id`;
+export const executionSourceName = `COALESCE(pr.name,prep.name,r.scope_snapshot->>'title')`;
+
 const outcomes = [
   'passed',
   'failed',
@@ -93,10 +100,9 @@ export async function executionRecords(
     const rows = (
       await tx.query<RecordRow>(
         `WITH filtered AS MATERIALIZED(
-   SELECT r.id,r.created_at FROM app.runs r LEFT JOIN app.plan_revisions p ON p.id=r.source_revision_id
-   LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id
+   SELECT r.id,r.created_at FROM app.runs r ${executionSourceJoins}
    WHERE r.project_id=$1 AND (($7='archive' AND r.source='uiArchive') OR ($7='formal' AND r.source NOT IN('debug','uiArchive'))) AND ($2='all' OR r.kind=$2) AND ($3::text IS NULL OR r.state=$3)
-    AND ($4='' OR position(lower($4) in lower(COALESCE(p.name,prep.name,r.scope_snapshot->>'title','')||' '||app.business_code(r.id)||' '||coalesce(app.business_code(r.plan_id),'')||' '||coalesce((SELECT app.business_code(rpt.id) FROM app.reports rpt WHERE rpt.run_id=r.id LIMIT 1),'')))>0 OR EXISTS (
+    AND ($4='' OR position(lower($4) in lower(COALESCE(${executionSourceName},'')||' '||app.business_code(r.id)||' '||coalesce(app.business_code(r.plan_id),'')||' '||coalesce((SELECT app.business_code(rpt.id) FROM app.reports rpt WHERE rpt.run_id=r.id LIMIT 1),'')))>0 OR EXISTS (
       SELECT 1 FROM jsonb_array_elements(r.scope_snapshot->'items') item
       JOIN app.requirement_versions v ON v.id=(item->>'requirementVersionId')::uuid AND v.project_id=$1
       JOIN app.requirements req ON req.id=v.requirement_id AND req.project_id=$1
@@ -121,7 +127,7 @@ export async function executionRecords(
     )
   ),total AS(SELECT count(*)::text total FROM filtered),page AS(SELECT id FROM filtered ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6)
   SELECT r.id run_id,pr.plan_id,total.total,rep.id report_id,rep.current_revision_id report_revision_id,
-   COALESCE(pr.name,prep.name,r.scope_snapshot->>'title',CASE WHEN r.kind='UI' THEN '本地 UI 执行' ELSE '接口回归' END) name,r.kind,r.source,r.state,r.environment_id,er.content->>'name' environment_name,r.product_build,
+   COALESCE(${executionSourceName},CASE WHEN r.kind='UI' THEN '本地 UI 执行' ELSE '接口回归' END) name,r.kind,r.source,r.state,r.environment_id,er.content->>'name' environment_name,r.product_build,
    r.created_by,u.display_name creator_name,COALESCE(u.active AND m.active,false) creator_active,r.created_at,r.started_at,r.ended_at,
    jsonb_array_length(r.scope_snapshot->'items') total_items,
    CASE WHEN r.kind='UI' THEN CASE WHEN rep.id IS NULL THEN r.completed_items ELSE facts.reported_items-(facts.reported_stats->>'notExecuted')::integer END ELSE (SELECT count(*)::integer FROM app.run_items WHERE run_id=r.id AND outcome IN ('passed','failed')) END completed_items,
@@ -130,7 +136,7 @@ export async function executionRecords(
    r.cleanup_state,r.execution_provenance,r.progress_closed_at,r.last_progress_at,r.completed_items last_progress_items,current_case.id current_case_id,current_case.snapshot->'content'->>'title' current_case_title,current_case.ordinal current_case_ordinal,
    requirements.requirement_count,preview.requirement_preview,facts.invalid_results,facts.assessment_basis_changed,facts.original_stats,facts.reported_stats,facts.final_stats,facts.effective_stats,r.row_version
   FROM total LEFT JOIN page ON true LEFT JOIN app.runs r ON r.id=page.id
-   LEFT JOIN app.plan_revisions pr ON pr.id=r.source_revision_id LEFT JOIN app.retest_groups g ON g.id=r.source_revision_id LEFT JOIN app.retest_preparations prep ON prep.id=g.preparation_id
+   ${executionSourceJoins}
    LEFT JOIN app.test_configuration_revisions er ON er.id=r.environment_revision_id LEFT JOIN app.users u ON u.id=r.created_by LEFT JOIN app.project_members m ON m.project_id=r.project_id AND m.user_id=r.created_by
    LEFT JOIN app.reports rep ON rep.run_id=r.id
    LEFT JOIN LATERAL(SELECT i.id,i.snapshot,i.ordinal FROM app.run_items i WHERE i.run_id=r.id AND i.state='running' ORDER BY i.ordinal LIMIT 1)current_case ON true

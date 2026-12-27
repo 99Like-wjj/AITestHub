@@ -1,3 +1,4 @@
+import { AppIcon } from './app-icon';
 import { businessNumber } from './business-numbers';
 import {
   useEffect,
@@ -20,6 +21,54 @@ import type { z } from 'zod';
 import { api, describeError } from './api';
 import { QueryPagination, ResultListState } from './result-list';
 import './api-library-results.css';
+
+export function ApiLibraryPath({
+  label,
+  root,
+  path,
+  onSelect,
+  onBack,
+}: {
+  label: string;
+  root: string;
+  path: readonly { id: string; title: string }[];
+  onSelect: (id: string) => void;
+  onBack?: () => void;
+}) {
+  if (!onBack && (!path.length || path.at(-1)?.id === 'all')) return null;
+  const parents = path.slice(0, -1).filter((node) => node.id !== 'all');
+  return (
+    <div className="api-library-path">
+      <nav aria-label={label} className="api-catalog-breadcrumb">
+        <button type="button" onClick={() => onSelect('all')}>
+          {root}
+        </button>
+        {parents.map((node) => (
+          <span key={node.id}>
+            <AppIcon name="next" />
+            <button
+              type="button"
+              title={node.title}
+              onClick={() => onSelect(node.id)}
+            >
+              {node.title}
+            </button>
+          </span>
+        ))}
+      </nav>
+      {onBack && (
+        <Button
+          type="link"
+          size="small"
+          icon={<AppIcon name="back" />}
+          onClick={onBack}
+        >
+          返回列表
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export function useLibraryRead<T>(
   path: string,
@@ -67,6 +116,12 @@ export function useLibraryRead<T>(
   };
 }
 
+function libraryViewport(node: HTMLElement) {
+  const card = node.closest<HTMLElement>('.api-catalog-detail');
+  if (card && getComputedStyle(card).overflowY === 'auto') return card;
+  return node.closest<HTMLElement>('.page-content');
+}
+
 export function useLibraryPaging(input: unknown, enabled: boolean) {
   const key = JSON.stringify(input);
   const [view, setView] = useState({ key, page: 1, size: 10 });
@@ -84,15 +139,14 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
   const [fold, setFold] = useState({ scope: '', ids: new Set<string>() });
   const resultRef = useRef<HTMLDivElement>(null);
   function remember(id: string) {
+    const container = resultRef.current && libraryViewport(resultRef.current);
     const row = resultRef.current?.querySelector<HTMLElement>(
       `tr[data-row-key="${CSS.escape(id)}"]`,
     );
     anchor.current = {
       key: view.key,
       id,
-      y:
-        resultRef.current?.closest<HTMLElement>('.page-content')?.scrollTop ??
-        0,
+      y: container?.scrollTop ?? 0,
       ...(row ? { top: row.getBoundingClientRect().top } : {}),
     };
   }
@@ -106,7 +160,7 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
         const row = node.querySelector<HTMLElement>(
           `tr[data-row-key="${CSS.escape(saved.id)}"]`,
         );
-        const viewport = node.closest<HTMLElement>('.page-content');
+        const viewport = libraryViewport(node);
         viewport?.scrollTo({
           top:
             row && saved.top !== undefined
@@ -114,16 +168,15 @@ export function useLibraryPaging(input: unknown, enabled: boolean) {
               : saved.y,
           behavior: 'instant',
         });
+        focusResults.current = false;
         row
           ?.querySelector<HTMLButtonElement>('button.ant-btn-link')
           ?.focus({ preventScroll: true });
         return;
       }
     }
-    const viewportTop =
-      node.closest('.page-content')?.getBoundingClientRect().top ?? 0;
-    if (focusResults.current && node.getBoundingClientRect().top < viewportTop)
-      node.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const viewport = libraryViewport(node);
+    if (viewport && focusResults.current) viewport.scrollTop = 0;
     focusResults.current = false;
   }
   function change(page: number, size: number) {
@@ -210,7 +263,6 @@ export function ApiLibraryResults<R extends { id: string }>({
   unit,
   checked,
   onChecked,
-  activeId,
   emptyTitle,
   emptyDescription,
 }: {
@@ -226,7 +278,6 @@ export function ApiLibraryResults<R extends { id: string }>({
   unit: string;
   checked?: string[];
   onChecked?: (ids: string[]) => void;
-  activeId?: string | null;
   emptyTitle: string;
   emptyDescription?: string | undefined;
 }) {
@@ -237,17 +288,6 @@ export function ApiLibraryResults<R extends { id: string }>({
   useLayoutEffect(() => {
     if (data) paging.restored();
   }, [data, paging]);
-  useLayoutEffect(() => {
-    const viewport = paging.resultRef.current;
-    if (!viewport || !activeId || !data) return;
-    const row = viewport.querySelector<HTMLElement>('.night-api-active-row');
-    if (!row) return;
-    const area = viewport.getBoundingClientRect(),
-      box = row.getBoundingClientRect();
-    if (box.top < area.top) viewport.scrollTop += box.top - area.top;
-    else if (box.bottom > area.bottom)
-      viewport.scrollTop += box.bottom - area.bottom;
-  }, [activeId, data, paging.resultRef]);
   const groups = new Map<string, R[]>();
   for (const row of data?.rows ?? []) {
     const id = groupOf?.(row) ?? '';
@@ -347,9 +387,6 @@ export function ApiLibraryResults<R extends { id: string }>({
           {!closed.has(id) && (
             <Table<R>
               rowKey="id"
-              rowClassName={(row) =>
-                row.id === activeId ? 'night-api-active-row' : ''
-              }
               size="small"
               pagination={false}
               tableLayout="fixed"

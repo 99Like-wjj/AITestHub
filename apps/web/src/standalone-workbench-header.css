@@ -71,7 +71,19 @@
   color: var(--muted);
   font-weight: 400;
 }
+.standalone-workbench-project span {
+  flex-shrink: 0;
+  max-width: 35%;
+}
+.standalone-workbench-project span:only-child {
+  max-width: 100%;
+}
+.standalone-workbench-project strong:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .standalone-workbench-project svg.ico {
+  flex: none;
   margin-inline: 9px;
   width: 13px;
   height: 13px;

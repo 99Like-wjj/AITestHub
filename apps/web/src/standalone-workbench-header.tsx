@@ -2,7 +2,7 @@ import { publicLink } from './business-numbers';
 import { useContext } from 'react';
 import { workbenchTools, NightBrand } from './night-navigation';
 import { AppIcon } from './app-icon';
-import { Button } from 'antd';
+import { Button, Tooltip } from 'antd';
 import './standalone-workbench-header.css';
 
 type BackAction =
@@ -38,17 +38,14 @@ export function StandaloneWorkbenchHeader(
         </Button>
         <h1>{props.title}</h1>
       </div>
-      <div
-        className="standalone-workbench-project"
-        title={[props.projectName, props.objectLabel]
-          .filter(Boolean)
-          .join(' › ')}
-      >
-        <span>{props.projectName}</span>
+      <div className="standalone-workbench-project">
+        <span title={props.projectName}>{props.projectName}</span>
         {props.objectLabel && (
           <>
             <AppIcon name="next" />
-            <strong>{props.objectLabel}</strong>
+            <Tooltip title={props.objectLabel} trigger={['hover', 'focus']}>
+              <strong tabIndex={0}>{props.objectLabel}</strong>
+            </Tooltip>
           </>
         )}
       </div>

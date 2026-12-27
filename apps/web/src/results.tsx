@@ -640,7 +640,14 @@ export function ResultsPage({
             title={reportId ? '报告复核' : '结果与证据'}
             objectLabel={
               facts
-                ? businessNumber(facts.runId, '执行轮次')
+                ? (report?.executionName ??
+                  ('title' in facts.scope
+                    ? facts.scope.title
+                    : facts.scope.sourceType === 'debug'
+                      ? '接口调试'
+                      : facts.kind === 'UI'
+                        ? 'UI 测试报告'
+                        : '接口测试报告'))
                 : businessNumber(visibleResult?.id, '')
             }
             projectName={project.name}

@@ -31,22 +31,126 @@
   min-width: 0;
 }
 
-.api-catalog-breadcrumb {
+.api-library-path,
+.api-catalog-breadcrumb,
+.api-catalog-breadcrumb > span {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  max-width: 100%;
+  gap: 8px;
+}
+.api-library-path {
+  justify-content: space-between;
+  min-height: 44px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.api-catalog-breadcrumb {
+  font-size: 13px;
   color: var(--muted);
-  overflow-x: auto;
-  white-space: nowrap;
-  font-size: 12px;
 }
-
 .api-catalog-breadcrumb button {
-  padding-inline: 3px;
+  max-width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 28px;
 }
-
+.api-catalog-breadcrumb button:hover,
+.api-catalog-breadcrumb button:focus-visible {
+  color: var(--accent);
+}
+.api-catalog-breadcrumb > button,
+.api-library-path > button {
+  flex: none;
+}
+.api-catalog-breadcrumb > span:last-child {
+  flex-shrink: 0;
+  max-width: 55%;
+}
+.api-catalog-breadcrumb .ico {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.api-library-path > button .ico {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 620px) {
+  .api-library-path {
+    flex-wrap: wrap;
+  }
+  .api-catalog-breadcrumb {
+    width: 100%;
+  }
+}
+@media (min-width: 901px) {
+  .night-body
+    > .page-content:has(
+      > .night-api-library,
+      > .night-api-catalog-tabs .ant-tabs-content-active > .night-api-library
+    ),
+  .night-api-catalog-tabs:has(.ant-tabs-content-active > .night-api-library)
+    :is(.ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active):has(
+      .night-api-library
+    ) {
+    display: flex;
+    flex-direction: column;
+  }
+  .night-body
+    > .page-content
+    > .night-api-catalog-tabs:has(
+      .ant-tabs-content-active > .night-api-library
+    ),
+  .night-api-catalog-tabs
+    :is(.ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active):has(
+      .night-api-library
+    ),
+  .night-api-library.api-assets-layout {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .requirement-directory-layout.api-assets-layout.night-api-library {
+    min-height: 390px;
+    align-items: stretch;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .night-api-library.api-assets-layout > .asset-tree.requirement-directory {
+    min-height: 0;
+    height: 100%;
+    max-height: none;
+    position: static;
+  }
+  .night-api-library > .explorer-workspace-main {
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .night-api-library > .explorer-workspace-main > * {
+    flex: none;
+  }
+  .night-api-library > .explorer-workspace-main > .api-catalog-detail {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    padding-inline: 17px;
+  }
+}
 .api-catalog-detail {
   min-width: 0;
   padding: 0 15px 15px;

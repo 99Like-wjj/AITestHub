@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import {
   useLibraryRead,
   useLibraryPaging,
+  ApiLibraryPath,
   ApiLibraryResults,
   ApiRevisionDetails,
 } from './api-library-results';
@@ -351,7 +352,7 @@ function ApiCatalogView({
   const [checked, setChecked] = useState<string[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
-  const lastDirectory = useRef<string | null>(null);
+  const lastDirectory = useRef<string | null | undefined>(undefined);
   const selectionScope = useRef<string | null>(null);
   const [details, setDetails] = useState<ApiCatalogGetResult>();
 
@@ -416,22 +417,16 @@ function ApiCatalogView({
   );
   const browsing =
     !route.id || Boolean(selected && selected.kind !== 'interface');
-  const preview =
-    selected?.kind === 'interface' &&
-    route.tab === 'document' &&
-    !route.revisionId &&
-    !dirty;
-  const showResults = browsing || preview;
-  const directoryId = preview ? lastDirectory.current : route.id;
+  const directoryId = browsing ? route.id : null;
   const directoryNode = directoryId ? byId.get(directoryId) : undefined;
   const queryInput = { ...filters, directoryId: directoryId ?? undefined };
-  const paging = useLibraryPaging(queryInput, showResults);
+  const paging = useLibraryPaging(queryInput, browsing);
   const result = useLibraryRead(
     base + '/query',
     { ...queryInput, page: paging.page, pageSize: paging.size },
     catalogPageSchema,
     reload,
-    showResults,
+    browsing,
   );
   const resultsScope = JSON.stringify([
     paging.signature,
@@ -439,11 +434,11 @@ function ApiCatalogView({
     paging.size,
   ]);
   useEffect(() => {
-    if (showResults && selectionScope.current !== resultsScope) {
+    if (browsing && selectionScope.current !== resultsScope) {
       selectionScope.current = resultsScope;
       setChecked([]);
     }
-  }, [showResults, resultsScope]);
+  }, [browsing, resultsScope]);
   const crumbs = findExplorerPath(tree, route.id);
 
   useEffect(() => {
@@ -521,6 +516,15 @@ function ApiCatalogView({
     }
     if (id !== route.id || revisionId !== route.revisionId || tab !== route.tab)
       requestNavigation(() => navigate(id, tab, revisionId));
+  }
+  function returnToList() {
+    // null is a valid origin (all interfaces). A direct link has no saved origin.
+    const origin = lastDirectory.current;
+    if (origin === null || (origin && byId.has(origin))) select(origin);
+    else select(folder && byId.has(folder) ? folder : null);
+  }
+  function selectDirectory(id: string) {
+    select(id === 'all' ? null : id);
   }
   function create(nodeKind: EditKind, parentId?: string) {
     setDialog({
@@ -805,45 +809,11 @@ function ApiCatalogView({
               search={search}
               storageKey={`explorer:catalog:${userId}:${project.id}`}
               renderAction={directoryActions}
-              onSelect={(id) => select(id === 'all' ? null : id)}
+              onSelect={selectDirectory}
             />
           )}
         </RequirementDirectory>
         <div className="explorer-workspace-main api-catalog-stack">
-          {isInterface && !preview && (
-            <div>
-              <Button
-                size="small"
-                onClick={() => select(lastDirectory.current)}
-              >
-                ← 返回查询结果
-              </Button>
-            </div>
-          )}
-          {crumbs.length > 0 && (
-            <nav aria-label="当前接口路径" className="api-catalog-breadcrumb">
-              <Button type="link" size="small" onClick={() => select(null)}>
-                接口目录
-              </Button>
-              {crumbs.map((node) => (
-                <span key={node.id}>
-                  {' '}
-                  <span aria-hidden>›</span>{' '}
-                  {node.id === route.id ? (
-                    <b>{node.title}</b>
-                  ) : (
-                    <Button
-                      type="link"
-                      size="small"
-                      onClick={() => select(node.id)}
-                    >
-                      {node.title}
-                    </Button>
-                  )}
-                </span>
-              ))}
-            </nav>
-          )}
           {error && <Alert type="error" title={error} showIcon />}
           {detailError && (
             <Alert
@@ -859,13 +829,16 @@ function ApiCatalogView({
               }
               showIcon
               action={
-                savedRevision?.id === route.id &&
-                !route.revisionId && (
+                savedRevision?.id === route.id && !route.revisionId ? (
                   <Button
                     size="small"
                     onClick={() => setReload((count) => count + 1)}
                   >
                     刷新接口
+                  </Button>
+                ) : (
+                  <Button size="small" onClick={returnToList}>
+                    返回列表
                   </Button>
                 )
               }
@@ -881,11 +854,14 @@ function ApiCatalogView({
                   : '请先创建目标功能目录。'}
               </p>
             )}
-          {showResults && (
-            <section
-              className="card api-catalog-detail night-api-query"
-              data-preview={preview || undefined}
-            >
+          {browsing && (
+            <section className="card api-catalog-detail night-api-query">
+              <ApiLibraryPath
+                label="当前接口路径"
+                root="全部接口"
+                path={crumbs}
+                onSelect={selectDirectory}
+              />
               <header className="api-catalog-section-head">
                 <div>
                   <h2 title={directoryNode?.title}>
@@ -990,7 +966,6 @@ function ApiCatalogView({
                   )}
                 </ResultFilters>
                 <ApiLibraryResults<ApiCatalogNode>
-                  activeId={preview ? route.id : null}
                   reply={result}
                   paging={paging}
                   unit="个接口"
@@ -1096,7 +1071,17 @@ function ApiCatalogView({
           )}
           {isInterface &&
             (details && details.node.id === route.id && revision ? (
-              <section className="card api-catalog-detail">
+              <section
+                className="card api-catalog-detail"
+                key={details.node.id}
+              >
+                <ApiLibraryPath
+                  label="当前接口路径"
+                  root="全部接口"
+                  path={crumbs}
+                  onSelect={selectDirectory}
+                  onBack={returnToList}
+                />
                 <header className="api-catalog-section-head">
                   <div>
                     <h2>{isCurrent ? details.node.title : revision.title}</h2>
@@ -1130,14 +1115,6 @@ function ApiCatalogView({
                       )}
                   </div>
                   <Space wrap>
-                    {preview && (
-                      <Button
-                        type="text"
-                        onClick={() => select(lastDirectory.current)}
-                      >
-                        收起文档
-                      </Button>
-                    )}
                     {allowed && (
                       <Dropdown
                         trigger={['click']}
@@ -1187,10 +1164,7 @@ function ApiCatalogView({
                         <Button
                           type={dirty ? 'default' : 'primary'}
                           icon={<EditOutlined />}
-                          onClick={() => {
-                            if (preview) paging.remember(details.node.id);
-                            changeTab('edit');
-                          }}
+                          onClick={() => changeTab('edit')}
                         >
                           编辑
                         </Button>

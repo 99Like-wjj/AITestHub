@@ -6,7 +6,9 @@ import {
   publicLink,
 } from './business-numbers';
 import { executionProgress } from '../../../packages/contracts/src/execution-progress';
+import './case-directory.css';
 import './report-directory.css';
+import { AppIcon } from './app-icon';
 import { NightPaneGrip } from './night-pane';
 import { groupDirectory } from './asset-directory';
 import type { ReactNode } from 'react';
@@ -690,9 +692,12 @@ export function ReportWorkbench({
           <span className="night-report-no">
             {String(item.scopeItem.ordinal + 1).padStart(2, '0')}
           </span>
+          {caseReference(item) && (
+            <span className="report-case-number">{caseReference(item)}</span>
+          )}
+          <ResultOutcomeTag outcome={resultStatus(item)} />
           <span className="night-item-text">
             <strong>{item.scopeItem.content.title}</strong>
-            {caseReference(item) && <span>{caseReference(item)}</span>}
             {'dataRow' in item.scopeItem && item.scopeItem.dataRow && (
               <span>{item.scopeItem.dataRow.name}</span>
             )}
@@ -701,7 +706,6 @@ export function ReportWorkbench({
             )}
           </span>
         </button>
-        <ResultOutcomeTag outcome={resultStatus(item)} />
       </div>
     );
   }
@@ -1012,6 +1016,8 @@ export function ReportWorkbench({
     );
   }
   // Group only matching rows in a single pass. Never split a scene at a page boundary.
+  // Use the full frozen scope so a filter cannot change the directory hierarchy.
+  const showRequirements = new Set(facts.items.map(requirementKey)).size > 1;
   const sceneGroups = groupDirectory(matched, (item) => ({
     key: scenarioKey(item),
     title: item.scopeItem.scenario?.title ?? '独立单接口用例',
@@ -1037,6 +1043,9 @@ export function ReportWorkbench({
         onClick={() => toggleScene(key)}
       >
         <DownOutlined rotate={expanded(key) ? 0 : -90} />
+        <AppIcon
+          name={className === 'report-directory-module' ? 'stack' : 'file'}
+        />
         <span>{title}</span>
         <small>{directoryCounts.get(key) ?? 0}</small>
       </button>
@@ -1400,14 +1409,20 @@ export function ReportWorkbench({
                     }
                   : undefined;
             }).map((requirement) => (
-              <div key={requirement.key} className="report-requirement-group">
-                {requirement.title &&
+              <div
+                key={requirement.key}
+                className="report-requirement-group"
+                data-nested={showRequirements && !!requirement.title}
+              >
+                {showRequirements &&
+                  requirement.title &&
                   directoryButton(
                     'requirement:' + requirement.key,
                     requirement.title,
                     'report-directory-requirement',
                   )}
-                {(!requirement.title ||
+                {(!showRequirements ||
+                  !requirement.title ||
                   expanded('requirement:' + requirement.key)) &&
                   groupDirectory(
                     requirement.rows,
@@ -1444,6 +1459,9 @@ export function ReportWorkbench({
                             <button
                               type="button"
                               className="report-scene-label"
+                              data-current={
+                                focused && scenarioKey(focused) === group.id
+                              }
                               title={group.label}
                               aria-expanded={expanded(group.id)}
                               onClick={() => toggleScene(group.id)}
@@ -1451,6 +1469,7 @@ export function ReportWorkbench({
                               <DownOutlined
                                 rotate={expanded(group.id) ? 0 : -90}
                               />
+                              <AppIcon name="folder" />
                               <span>{group.label}</span>
                               <small
                                 title={`已执行 ${group.visible.filter(observed).length}/${group.visible.length}`}
@@ -1458,7 +1477,11 @@ export function ReportWorkbench({
                                 {group.visible.length}
                               </small>
                             </button>
-                            {expanded(group.id) && group.visible.map(renderRow)}
+                            {expanded(group.id) && (
+                              <div className="case-directory-branch">
+                                {group.visible.map(renderRow)}
+                              </div>
+                            )}
                           </section>
                         ))}
                     </div>
@@ -1555,7 +1578,8 @@ export function ReportWorkbench({
         className="night-execution-drawer"
       >
         <p className="caption">
-          统计时间 <BeijingTime value={facts.capturedAt} detail />
+          执行编号 {businessNumber(facts.runId, '未记录')} · 统计时间{' '}
+          <BeijingTime value={facts.capturedAt} detail />
         </p>
         <p className="row wrap">
           <strong>{progress.label}</strong>

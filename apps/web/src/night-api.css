@@ -4,7 +4,8 @@
   gap: 16px;
 }
 .night-api-library .explorer-tree {
-  --explorer-indent: 11px;
+  --explorer-indent: 16px;
+  --explorer-guide: color-mix(in srgb, var(--muted) 38%, transparent);
 }
 .night-api-library .explorer-row {
   min-height: 33px;
@@ -56,20 +57,25 @@
 .night-api-library .api-library-results .ant-btn-link:hover {
   color: var(--accent);
 }
-.night-api-query[data-preview] .api-library-results {
-  max-height: clamp(175px, 30vh, 340px);
-  overflow: auto;
+.night-api-library .explorer-tree ul > li::before {
+  border-inline-start-style: solid;
 }
-.night-api-query
-  .api-library-results
-  .night-api-active-row
-  > td.ant-table-cell {
+.night-api-library .explorer-tree ul > li::after {
+  border-block-start-style: solid;
+  inline-size: 10px;
+}
+.night-api-library .api-library-results tr:focus-within > td.ant-table-cell {
   background: var(--accent-soft);
 }
-.night-api-query .night-api-active-row .night-api-name .ant-btn-link {
+.night-api-library
+  .api-library-results
+  tr:focus-within
+  .night-api-name
+  .ant-btn-link {
   color: var(--accent);
 }
 .night-api-library .api-catalog-section-head code {
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .night-api-library .api-library-group-head small {

@@ -305,6 +305,7 @@ export const reportDetailSchema = z.strictObject({
     revisionId: idSchema,
     facts: reportFactsSchema,
     currentHandling: reportHandlingSchema,
+    executionName: z.string().min(1).optional(),
     canReview: z.boolean().optional(),
     humanRetests: z.array(z.strictObject({
       revisionId: idSchema,

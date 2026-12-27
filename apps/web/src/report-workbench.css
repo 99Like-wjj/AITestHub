@@ -47,8 +47,7 @@
 }
 
 .report-metrics :is(small, span),
-.report-scene-label small,
-.report-item-select span {
+.report-scene-label small {
   color: var(--muted);
   font-size: 12px;
 }

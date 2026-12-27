@@ -19,7 +19,11 @@ import { recordRetestVerifications } from '../retests/verifications.js';
 import { reportFactsSchema } from '../../../contracts/src/ui-results.js';
 import { reportExecutionScopeSchema } from '../../../contracts/src/ui-archives.js';
 import { audit } from '../events.js';
-import { executionRecords } from './records.js';
+import {
+  executionRecords,
+  executionSourceJoins,
+  executionSourceName,
+} from './records.js';
 import { reportHandling } from './handling.js';
 import { reportHandlingSchema } from '../../../contracts/src/report-handling.js';
 import {
@@ -359,10 +363,14 @@ export class ReportService {
       const report = (
         await tx.query<{
           run_id: string;
-        }>('SELECT run_id FROM app.reports WHERE project_id=$1 AND id=$2', [
-          projectId,
-          id,
-        ])
+          source_name: string | null;
+        }>(
+          `SELECT rep.run_id, ${executionSourceName} source_name
+           FROM app.reports rep JOIN app.runs r ON r.id=rep.run_id AND r.project_id=rep.project_id
+           ${executionSourceJoins}
+           WHERE rep.project_id=$1 AND rep.id=$2`,
+          [projectId, id],
+        )
       ).rows[0];
       if (!report)
         throw new DomainError('NOT_FOUND', '此项目内没有该报告。', 404);
@@ -394,6 +402,9 @@ export class ReportService {
           currentHandling: await reportHandling(tx, projectId, report.run_id),
           ...(actor.entrypoint === 'web'
             ? {
+                ...(report.source_name
+                  ? { executionName: report.source_name }
+                  : {}),
                 canReview: member.roles.includes('tester'),
                 humanRetests: (
                   await tx.query<{ revisionId: string; outcome: string }>(

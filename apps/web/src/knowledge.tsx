@@ -2053,25 +2053,40 @@ function ExportDialog({
   );
 }
 
+const knowledgeTreeLimit = 2000;
 function explorerNodes(nodes: KNode[]): ExplorerNode[] {
+  // Entries are limited across the entire tree. Don't show a partial count as a total.
+  const complete =
+    nodes.filter((node) => node.kind === 'entry').length < knowledgeTreeLimit;
   const children = new Map<string | null, KNode[]>();
   for (const node of nodes) {
     const key = node.parentId;
     children.set(key, [...(children.get(key) ?? []), node]);
   }
   const branch = (parentId: string | null): ExplorerNode[] =>
-    (children.get(parentId) ?? []).map((node) => ({
-      id: node.id,
-      title: node.title,
-      kind: node.kind === 'space' ? 'knowledge-space' : 'knowledge-entry',
-      ...(node.kind === 'entry' && node.revisionNo
-        ? { detail: `r${node.revisionNo}` }
-        : {}),
-      archived: node.archived,
-      branch: node.kind === 'space',
-
-      ...(node.kind === 'space' ? { children: branch(node.id) } : {}),
-    }));
+    (children.get(parentId) ?? []).map((node) => {
+      const entry = { id: node.id, title: node.title, archived: node.archived };
+      if (node.kind === 'entry')
+        return {
+          ...entry,
+          kind: 'knowledge-entry',
+          detail: 'r' + node.revisionNo,
+        };
+      const nested = branch(node.id);
+      const count =
+        node.entryCount +
+        nested.reduce(
+          (n, item) => n + (typeof item.count === 'number' ? item.count : 0),
+          0,
+        );
+      return {
+        ...entry,
+        kind: 'knowledge-space',
+        branch: true,
+        children: nested,
+        ...(complete ? { count } : {}),
+      };
+    });
   return branch(null);
 }
 
@@ -2225,7 +2240,7 @@ export function KnowledgePage({ project }: { project: Project }) {
     const params = new URLSearchParams({
       includeArchived: String(includeArchived),
       includeDeleted: String(includeDeleted),
-      limit: '2000',
+      limit: String(knowledgeTreeLimit),
     });
     async function fetchTree(term: string) {
       const request = new URLSearchParams(params);
@@ -2653,7 +2668,8 @@ export function KnowledgePage({ project }: { project: Project }) {
           </div>
           <ExplorerTree
             nodes={treeNodes}
-            key={searchKey}
+            key={treeKey}
+            revealMatches={Boolean(keyword)}
             selected={selected?.id ?? null}
             onSelect={(id) => {
               setSelectedId(id);

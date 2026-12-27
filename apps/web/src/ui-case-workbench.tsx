@@ -22,6 +22,7 @@ import {
   MoreOutlined,
 } from '@ant-design/icons';
 import { groupDirectory } from './asset-directory';
+import './case-directory.css';
 import {
   readSuggestionDrafts,
   writeSuggestionDrafts,
@@ -977,7 +978,7 @@ export function UiCaseWorkbench({
     setSearch('');
     requestAnimationFrame(() => {
       const node = document.querySelector<HTMLElement>(
-        '[data-ui-case-workbench] [aria-current="true"]',
+        '[data-ui-case-workbench] .ui-case-tree [aria-current="true"]',
       );
       for (
         let group = node?.closest('details');
@@ -1554,7 +1555,13 @@ export function UiCaseWorkbench({
                             (asset) => asset.parentId === parentId,
                           );
                           return (
-                            <details key={parentId ?? 'unknown'} open>
+                            <details
+                              key={JSON.stringify([
+                                parentId,
+                                Boolean(search.trim()),
+                              ])}
+                              open
+                            >
                               <summary>
                                 <AppIcon name="folder" />
                                 {parentId ? (
@@ -1590,47 +1597,50 @@ export function UiCaseWorkbench({
                                   </span>
                                 )}
                               </summary>
-                              {group.map((asset) => (
-                                <div
-                                  className="ui-case-directory-entry"
-                                  key={asset.id}
-                                >
-                                  {eligibleIds.has(asset.id) && (
-                                    <Checkbox
-                                      aria-label={'选择' + asset.title}
-                                      checked={selectedSet.has(asset.id)}
-                                      disabled={
-                                        busy || approving || Boolean(recovery)
-                                      }
-                                      onChange={(event) =>
-                                        setSelectedCases((previous) =>
-                                          event.target.checked
-                                            ? [...previous, asset.id]
-                                            : previous.filter(
-                                                (id) => id !== asset.id,
-                                              ),
-                                        )
-                                      }
-                                    />
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="ui-case-directory-case"
-                                    aria-current={asset.id === activeId}
-                                    disabled={busy || approving}
-                                    onClick={() => select(asset.id)}
+                              <div className="case-directory-branch">
+                                {group.map((asset) => (
+                                  <div
+                                    className="ui-case-directory-entry"
+                                    key={asset.id}
                                   >
-                                    <strong>{asset.title}</strong>
-                                    <span className="ui-case-directory-revision">
-                                      {businessNumber(asset.id)} · r
-                                      {asset.revisionNo}
-                                    </span>
-                                    <UiCaseStageBadge
-                                      stage={caseStage(asset)}
-                                    />
-                                  </button>
-                                </div>
-                              ))}
+                                    {eligibleIds.has(asset.id) && (
+                                      <Checkbox
+                                        aria-label={'选择' + asset.title}
+                                        checked={selectedSet.has(asset.id)}
+                                        disabled={
+                                          busy || approving || Boolean(recovery)
+                                        }
+                                        onChange={(event) =>
+                                          setSelectedCases((previous) =>
+                                            event.target.checked
+                                              ? [...previous, asset.id]
+                                              : previous.filter(
+                                                  (id) => id !== asset.id,
+                                                ),
+                                          )
+                                        }
+                                      />
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="ui-case-directory-case"
+                                      aria-current={asset.id === activeId}
+                                      disabled={busy || approving}
+                                      onClick={() => select(asset.id)}
+                                    >
+                                      <AppIcon name="file" />
+                                      <strong>{asset.title}</strong>
+                                      <span className="ui-case-directory-revision">
+                                        {businessNumber(asset.id)} · r
+                                        {asset.revisionNo}
+                                      </span>
+                                      <UiCaseStageBadge
+                                        stage={caseStage(asset)}
+                                      />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
                               {!group.length && (
                                 <p className="caption ui-case-library-no-rows">
                                   该场景暂无用例。

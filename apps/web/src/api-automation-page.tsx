@@ -7,6 +7,7 @@ import {
 import {
   useLibraryRead,
   useLibraryPaging,
+  ApiLibraryPath,
   ApiLibraryResults,
   ApiRevisionDetails,
 } from './api-library-results';
@@ -1082,32 +1083,6 @@ export function ApiAutomationPage({
           </RequirementDirectory>
         )}
         <div className="explorer-workspace-main api-catalog-stack">
-          {browsing && crumbs.some((item) => item.kind !== 'all') && (
-            <nav className="api-catalog-breadcrumb" aria-label="当前用例路径">
-              <Button type="link" size="small" onClick={() => select('all')}>
-                自动化目录
-              </Button>
-              {crumbs
-                .filter((item) => item.kind !== 'all')
-                .map((item) => (
-                  <span key={item.id}>
-                    {' '}
-                    <span aria-hidden>›</span>{' '}
-                    {item.id === selected ? (
-                      <strong>{item.title}</strong>
-                    ) : (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={() => select(item.id)}
-                      >
-                        {item.title}
-                      </Button>
-                    )}
-                  </span>
-                ))}
-            </nav>
-          )}
           {directory.error && (
             <Alert type="error" title={directory.error} showIcon />
           )}
@@ -1218,6 +1193,12 @@ export function ApiAutomationPage({
             ) : null
           ) : (
             <section className="card api-catalog-detail">
+              <ApiLibraryPath
+                label="当前用例路径"
+                root="全部用例"
+                path={crumbs}
+                onSelect={select}
+              />
               <header className="api-catalog-section-head">
                 <div>
                   <h2>
