@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { api, describeError } from './api';
 import { passwordSchema } from '../../../packages/contracts/src/identity';
-import type { mountOrbit } from './auth-orbit';
+import type { mountSky } from './login-sky/scene';
 import './auth.css';
 type AuthMode = 'login' | 'register' | 'help' | 'reset';
 
@@ -34,6 +34,8 @@ const shapes = {
   hide: 'M3 3l18 18M9 5.4A10 10 0 0 1 12 5c6.5 0 10 7 10 7s-1 2.2-3.4 4M15 18.6c-.95.27-2 .4-3 .4C5.5 19 2 12 2 12s1.2-2.8 4.4-5M10 10a3 3 0 0 0 4 4',
   key: 'M15 15a6 6 0 1 0-5.7-4.1L3 17v4h4v-3h3l3.1-3.2M16 8h.05',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  planet:
+    'M18.6 12a6.6 6.6 0 1 1-13.2 0 6.6 6.6 0 1 1 13.2 0M5.9 11C3.2 13.6 1.5 16.5 2.5 18c1.45 2.16 6.88.3 12.07-3.12C19.4 11.73 22.6 8 21.5 6.3c-.82-1.26-3.37-1.02-6.2-.03',
   pause: 'M8 5v14m8-14v14',
   play: 'M6 4.5 19 12 6 19.5z',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.1',
@@ -107,46 +109,64 @@ export function AuthPage({
   const [running, setRunning] = useState(
     () => !matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  const sky = useRef<HTMLCanvasElement>(null),
-    scene = useRef<HTMLCanvasElement>(null),
-    panel = useRef<HTMLElement>(null);
-  const orbit = useRef<ReturnType<typeof mountOrbit> | null>(null),
-    options = useRef({ bright, running, focused: false });
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const markers = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  const [ready, setReady] = useState(false);
+  const [labels, setLabels] = useState(false);
+  const [azimuth, setAzimuth] = useState(0);
+  const sky = useRef<ReturnType<typeof mountSky>>(null);
+  const settings = useRef({ running, labels, azimuth });
+  useEffect(() => {
+    settings.current = { running, labels, azimuth };
+    sky.current?.sync(settings.current);
+  }, [running, labels, azimuth]);
   useEffect(() => {
     const mq = matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setRunning(!mq.matches);
     mq.addEventListener('change', update);
     let disposed = false;
-    void import('./auth-orbit')
-      .then(({ mountOrbit }) => {
-        if (!disposed && sky.current && scene.current && panel.current)
-          orbit.current = mountOrbit(
-            sky.current,
-            scene.current,
+    const availability = (available: boolean) => {
+      if (disposed) return;
+      setReady(available);
+      if (!available) setLabels(false);
+    };
+    void import('./login-sky/scene')
+      .then(({ mountSky }) => {
+        if (
+          !disposed &&
+          root.current &&
+          canvas.current &&
+          panel.current &&
+          markers.current
+        )
+          sky.current = mountSky(
+            root.current,
+            canvas.current,
             panel.current,
-            options,
+            markers.current,
+            settings.current,
+            availability,
           );
       })
-      .catch(() => {
-        if (!disposed) setRunning(false);
-      });
+      .catch(() => availability(false));
     return () => {
       disposed = true;
       mq.removeEventListener('change', update);
-      orbit.current?.dispose();
-      orbit.current = null;
+      sky.current?.dispose();
+      sky.current = null;
     };
   }, []);
-  useEffect(() => {
-    options.current.bright = bright;
-    options.current.running = running;
-    orbit.current?.sync();
-  }, [bright, running]);
+  function closeMap() {
+    setLabels(false);
+    mapButton.current?.focus({ preventScroll: true });
+  }
   function clearPrivate() {
     setValues((v) => ({ ...empty, account: v.account }));
     setFeedback({});
     setShown({});
-    options.current.focused = false;
   }
   function changeMode(next: AuthMode) {
     if (pending) return;
@@ -166,7 +186,6 @@ export function AuthPage({
   }
   async function submit(values: AuthValues) {
     setPending(true);
-    orbit.current?.pulse();
     setError(undefined);
     try {
       if (mode === 'login') {
@@ -274,12 +293,6 @@ export function AuthPage({
                     : {}),
                 }));
             }}
-            onFocus={() => {
-              options.current.focused = true;
-            }}
-            onBlur={() => {
-              options.current.focused = false;
-            }}
           />
           {secret && (
             <button
@@ -303,11 +316,25 @@ export function AuthPage({
     );
   }
   return (
-    <div className="night-auth" data-theme={bright ? 'light' : 'dark'}>
+    <div
+      className="night-auth"
+      ref={root}
+      data-theme={bright ? 'light' : 'dark'}
+      data-map={labels}
+      data-sky={ready ? 'ready' : 'static'}
+      onKeyDown={(event) => {
+        if (labels && event.key === 'Escape') closeMap();
+      }}
+    >
       <div className="auth-scene" aria-hidden="true">
-        <canvas ref={sky} className="auth-ambient" />
-        <canvas ref={scene} className="auth-orbit" />
+        <canvas ref={canvas} />
       </div>
+      <div
+        className="auth-sky-markers"
+        ref={markers}
+        hidden={!labels}
+        aria-hidden="true"
+      />
       <header>
         <div className="auth-brand">
           <img src="/ath-night.svg" alt="" />
@@ -316,6 +343,18 @@ export function AuthPage({
         <div className="auth-controls">
           <button
             type="button"
+            hidden={!ready}
+            disabled={pending}
+            aria-pressed={labels}
+            ref={mapButton}
+            aria-label={labels ? '返回登录' : '查看星体'}
+            onClick={() => setLabels(!labels)}
+          >
+            <Icon name="planet" />
+          </button>
+          <button
+            type="button"
+            hidden={!ready}
             aria-label={running ? '暂停动效' : '开启动效'}
             onClick={() => setRunning((v) => !v)}
           >
@@ -334,6 +373,7 @@ export function AuthPage({
         <section
           className="auth-panel"
           ref={panel}
+          inert={labels}
           data-view={mode}
           aria-labelledby="welcome-title"
         >
@@ -420,6 +460,21 @@ export function AuthPage({
           )}
         </section>
       </main>
+      <div className="auth-sky-options" hidden={!labels}>
+        <label htmlFor="auth-azimuth">转动视角</label>
+        <input
+          id="auth-azimuth"
+          type="range"
+          min="-180"
+          max="180"
+          value={azimuth}
+          onChange={(event) => setAzimuth(event.currentTarget.valueAsNumber)}
+          aria-valuetext={azimuth + '°'}
+        />
+        <button type="button" onClick={closeMap}>
+          返回登录
+        </button>
+      </div>
     </div>
   );
 }
