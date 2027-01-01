@@ -14,6 +14,8 @@ export const sharedSkillRulesReadInputSchema = z.discriminatedUnion('skillId', [
       'entry',
       'business-rules',
       'coverage',
+      'implicit-rules',
+      'general-rule-capture',
       'ui-case-writing',
       'contracts',
       'review',

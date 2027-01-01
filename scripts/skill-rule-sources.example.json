@@ -3,18 +3,18 @@
   "sources": [
     {
       "skillId": "ath-case-design",
-      "version": "0.1.17",
-      "ruleVersion": "0.1.17",
+      "version": "0.1.18",
+      "ruleVersion": "0.1.18",
       "name": "用例设计与优化",
       "archives": [
         {
           "kind": "zip",
-          "path": "/absolute/path/ath-case-design-0.1.17.zip",
+          "path": "/absolute/path/ath-case-design-0.1.18.zip",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         {
           "kind": "tgz",
-          "path": "/absolute/path/aitesthub-case-design-skill-0.1.17.tgz",
+          "path": "/absolute/path/aitesthub-case-design-skill-0.1.18.tgz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       ],
@@ -22,6 +22,8 @@
         "entry": "SKILL.md",
         "business-rules": "references/business-rules.md",
         "coverage": "references/coverage.md",
+        "implicit-rules": "references/implicit-rules.md",
+        "general-rule-capture": "references/general-rule-capture.md",
         "ui-case-writing": "references/ui-case-writing.md",
         "contracts": "references/contracts.md",
         "review": "references/review.md",

@@ -13,6 +13,8 @@ const sections = {
   entry: '入口',
   'business-rules': '业务规则',
   coverage: '覆盖',
+  'implicit-rules': '隐式规则',
+  'general-rule-capture': '通用规则沉淀',
   'ui-case-writing': 'UI 用例写作',
   contracts: '契约',
   review: '评审',
