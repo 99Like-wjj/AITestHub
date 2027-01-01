@@ -206,6 +206,19 @@ pnpm build
 
 正式发行页提供源码归档、官方 MCP 客户端 0.1.16 和校验文件。已有实例升级前请备份数据库并核对迁移历史。0075、0076 为存量对象补齐业务编号，保留内部主键与冻结修订。应用与 Worker 应使用同一版本。
 
+## 问题反馈与联系
+
+欢迎通过 [GitHub Issues](https://github.com/99Like-wjj/AITestHub/issues) 或以下联系方式反馈问题、提出建议。请附上版本号、复现步骤和脱敏后的报错或截图，不要提交密码、令牌、密钥或公司内部资料。
+
+- 作者：[99Like-wjj](https://github.com/99Like-wjj)
+- 邮箱：[wjj990517@gmail.com](mailto:wjj990517@gmail.com)
+- 微信：A2326543144
+
+  <img src="docs/readme/wechat-contact-qr.png" alt="作者的微信联系二维码" width="240">
+
+- QQ：2326543144
+- X：[@99Like_ovo](https://x.com/99Like_ovo)
+
 <a id="contributing"></a>
 
 ## 贡献与许可

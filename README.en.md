@@ -206,6 +206,19 @@ To trace an operation in code, start with the workspace or MCP entry point and f
 
 The release includes the source archive, official MCP client 0.1.16 and checksums. For an existing deployment, back up the database and verify migration history before applying migrations 0075 and 0076. They assign business numbers to existing records while retaining internal keys and frozen revisions. Use the matching application and worker version.
 
+## Feedback and contact
+
+Report bugs or suggest improvements through [GitHub Issues](https://github.com/99Like-wjj/AITestHub/issues) or the contacts below. Include the version, reproduction steps, and redacted errors or screenshots. Do not submit passwords, tokens, keys, or confidential company information.
+
+- Author: [99Like-wjj](https://github.com/99Like-wjj)
+- Email: [wjj990517@gmail.com](mailto:wjj990517@gmail.com)
+- WeChat: A2326543144
+
+  <img src="docs/readme/wechat-contact-qr.png" alt="Author's WeChat contact QR code" width="240">
+
+- QQ: 2326543144
+- X: [@99Like_ovo](https://x.com/99Like_ovo)
+
 <a id="contributing"></a>
 
 ## Contributing and license
