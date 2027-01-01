@@ -173,7 +173,7 @@ When a claimed UI execution scope includes `resultPolicy: prerequisite-defect.v1
 
 **Official Skill packages**
 
-[ath-case-design 0.1.17](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/releases/download/v0.1.17/ath-case-design-0.1.17.zip) · [ath-web-execute 0.2.18](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/releases/download/v0.2.18/ath-web-execute-0.2.18.zip) · [ath-api-regression 0.1.9](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/releases/download/v0.1.9/ath-api-regression-0.1.9.zip) · [ath-project-knowledge 0.2.0](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/releases/download/v0.2.0/ath-project-knowledge-0.2.0.zip)
+[ath-case-design 0.1.18](https://github.com/99Like-wjj/AITestHub-CaseDesign-Skill/releases/download/v0.1.18/ath-case-design-0.1.18.zip) · [ath-web-execute 0.2.18](https://github.com/99Like-wjj/AITestHub-EgoTest-Skill/releases/download/v0.2.18/ath-web-execute-0.2.18.zip) · [ath-api-regression 0.1.9](https://github.com/99Like-wjj/AITestHub-ApiTest-Skill/releases/download/v0.1.9/ath-api-regression-0.1.9.zip) · [ath-project-knowledge 0.2.0](https://github.com/99Like-wjj/AITestHub-Knowledge-Skill/releases/download/v0.2.0/ath-project-knowledge-0.2.0.zip)
 
 Extract each complete folder into the skill directory for your host and start a new session. Keep credentials in the host configuration.
 
